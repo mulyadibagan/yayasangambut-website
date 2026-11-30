@@ -24,6 +24,37 @@ function fields(row){
 function form(row){
   return '<details><summary>Ubah rincian</summary><form method="post"><input type="hidden" name="id" value="'+esc(row.id)+'">'+fields(row)+' <button>Simpan</button></form></details>';
 }
+
+const months=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+function evidenceDate(label, year){
+  const parts=String(label).trim().split(/[ /]+/);
+  const month=months.indexOf(parts[1])+1 || Number(parts[1]);
+  return month>=1 && month<=12 ? String(Number(parts[0])).padStart(2,'0')+' '+months[month-1]+' '+year : label+' '+year;
+}
+function foreignAmount(value){
+  const match=/^([A-Z]{3})\s+(\d+(?:\.\d{3})*(?:,\d+)?)(?:\s*[–—-]\s*(\d+(?:\.\d{3})*(?:,\d+)?))?(?:\s*\([^)]*\))?$/.exec(value||'');
+  if(!match || match[1]==='IDR')return null;
+  return {currency:match[1],values:match.slice(2).filter(Boolean).map(n=>Number(n.replaceAll('.','').replace(',','.')))};
+}
+async function referenceRates(){
+  try{
+    const response=await fetch('https://api.frankfurter.dev/v1/latest',{signal:AbortSignal.timeout(4000),cf:{cacheEverything:true,cacheTtl:21600}});
+    if(!response.ok)return null;
+    const {rates,date}=await response.json();
+    if(!rates?.IDR || !/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
+    return {rates:{...rates,EUR:1},date};
+  }catch{return null;}
+}
+function conversion(value,reference){
+  const amount=foreignAmount(value);
+  if(!amount)return '';
+  const rate=reference?.rates[amount.currency];
+  if(!rate)return '<small>Kurs belum tersedia</small>';
+  const idr=amount.values.map(n=>'Rp'+Math.round(n*reference.rates.IDR/rate).toLocaleString('id-ID'));
+  const [year,month,day]=reference.date.split('-');
+  return '<small>≈ '+idr.join(' – ')+'</small><small>Kurs ECB · '+evidenceDate(day+'/'+month,year)+'</small>';
+}
+
 export async function proposals(env,url,req){
   await env.DB.prepare(schema).run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_proposal_details (proposal_id INTEGER PRIMARY KEY REFERENCES staff_proposals(id), amount TEXT NOT NULL, channel TEXT NOT NULL)').run();
@@ -56,9 +87,10 @@ export async function proposals(env,url,req){
   const {results:years}=await env.DB.prepare('SELECT DISTINCT year FROM staff_proposals ORDER BY year DESC').all();
   const year=Number(url.searchParams.get('tahun')||years[0]?.year||new Date().getFullYear());
   const {results:rows}=await env.DB.prepare('SELECT p.*, d.amount, d.channel FROM staff_proposals p LEFT JOIN staff_proposal_details d ON d.proposal_id=p.id WHERE year=? ORDER BY p.id').bind(Number.isInteger(year)?year:0).all();
+  const reference=rows.some(r=>foreignAmount(r.amount))?await referenceRates():null;
   const counts=[['Total proposal',rows.length],...decisions.map(d=>[d,rows.filter(r=>r.decision===d).length])];
   const summary='<section class="counts" aria-label="Ringkasan tahun terpilih">'+counts.map(([name,n])=>'<div><b>'+n+'</b><span>'+esc(name)+'</span></div>').join('')+'</section>';
-  const list=rows.length?'<div class="table-wrap" tabindex="0" role="region" aria-label="Tabel proposal"><table><thead><tr><th>Tanggal bukti</th><th>Donor dan program</th><th>Nilai proposal</th><th>Status pengajuan</th><th>Dokumen</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r.date_label)+' '+esc(r.year)+'</td><th scope="row">'+esc(r.donor)+'<small>'+esc(r.program)+'</small></th><td class="amount">'+esc(r.amount||'Belum terverifikasi')+'</td><td><span class="badge s'+decisions.indexOf(r.decision)+'">'+esc(r.decision)+'</span>'+(r.channel?'<small>'+esc(r.channel)+'</small>':'')+'</td><td class="docs">'+link(r.document,r.document_label||'Buka dokumen')+(r.proof?link(r.proof,'Bukti email'):'')+form(r)+'</td></tr>').join('')+'</tbody></table></div>':'<p>Belum ada proposal untuk tahun ini.</p>';
+  const list=rows.length?'<div class="table-wrap" tabindex="0" role="region" aria-label="Tabel proposal"><table><thead><tr><th>Tanggal bukti</th><th>Donor dan program</th><th>Nilai proposal</th><th>Status pengajuan</th><th>Dokumen</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(evidenceDate(r.date_label,r.year))+'</td><th scope="row">'+esc(r.donor)+'<small>'+esc(r.program)+'</small></th><td class="amount">'+esc(r.amount||'Belum terverifikasi')+conversion(r.amount,reference)+'</td><td><span class="badge s'+decisions.indexOf(r.decision)+'">'+esc(r.decision)+'</span>'+(r.channel?'<small>'+esc(r.channel)+'</small>':'')+'</td><td class="docs">'+link(r.document,r.document_label||'Buka dokumen')+(r.proof?link(r.proof,'Bukti email'):'')+form(r)+'</td></tr>').join('')+'</tbody></table></div>':'<p>Belum ada proposal untuk tahun ini.</p>';
   const add='<details><summary>Tambah proposal</summary><form method="post"><label>Tanggal pengajuan <input type="date" name="date" required></label><label>Donor <input name="donor" required></label><label>Nama program <input name="program" required></label>'+fields({document:'',decision:decisions[0]})+' <button>Simpan proposal</button></form></details>';
   const archive=years.length?'':'<details><summary>Impor arsip proposal</summary><form method="post"><label>Data arsip JSON <textarea name="archive" required></textarea></label><button>Impor</button></form></details>';
   const body=summary+'<div class="bar"><form><label>Tahun <select name="tahun">'+options(years.map(y=>y.year),year)+'</select></label> <button>Tampilkan</button></form>'+add+'</div>'+list+archive;
