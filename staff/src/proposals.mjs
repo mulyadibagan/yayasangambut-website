@@ -19,13 +19,14 @@ function documentUrl(value){
   return !value || /^https:\/\/(docs\.google\.com|drive\.google\.com|maearth\.com)\//.test(value);
 }
 function fields(row){
-  return '<label>Dokumen proposal <input type="url" name="document" value="'+esc(row.document)+'" placeholder="https://"></label> <label>Keputusan <select name="decision">'+options(decisions,row.decision)+'</select></label>';
+  return '<label>Nilai proposal dan mata uang <input name="amount" maxlength="100" placeholder="Misalnya IDR 100.000.000" value="'+esc(row.amount)+'"></label><label>Cara pengajuan <input name="channel" maxlength="80" value="'+esc(row.channel)+'"></label><label>Dokumen proposal <input type="url" name="document" value="'+esc(row.document)+'" placeholder="https://"></label> <label>Keputusan <select name="decision">'+options(decisions,row.decision)+'</select></label>';
 }
 function form(row){
-  return '<details><summary>Ubah status atau dokumen</summary><form method="post"><input type="hidden" name="id" value="'+esc(row.id)+'">'+fields(row)+' <button>Simpan</button></form></details>';
+  return '<details><summary>Ubah rincian</summary><form method="post"><input type="hidden" name="id" value="'+esc(row.id)+'">'+fields(row)+' <button>Simpan</button></form></details>';
 }
 export async function proposals(env,url,req){
   await env.DB.prepare(schema).run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_proposal_details (proposal_id INTEGER PRIMARY KEY REFERENCES staff_proposals(id), amount TEXT NOT NULL, channel TEXT NOT NULL)').run();
   if(req.method==='POST'){
     const f=await req.formData();
     const val=k=>String(f.get(k)||'').trim();
@@ -37,12 +38,15 @@ export async function proposals(env,url,req){
     }else{
       const decision=val('decision'), doc=val('document');
       if(!decisions.includes(decision)||!documentUrl(doc)||doc.length>4000)return new Response('Periksa keputusan dan tautan dokumen.',{status:400});
+      const amount=val('amount'), channel=val('channel');
+      if(amount.length>100||channel.length>80)return new Response('Nilai atau cara pengajuan terlalu panjang.',{status:400});
+      const details=env.DB.prepare('INSERT INTO staff_proposal_details(proposal_id,amount,channel) VALUES(?,?,?) ON CONFLICT(proposal_id) DO UPDATE SET amount=excluded.amount,channel=excluded.channel');
       if(f.has('id')){
-        await env.DB.prepare('UPDATE staff_proposals SET decision=?, document=?, document_label=CASE WHEN document=? THEN document_label ELSE ? END WHERE id=?').bind(decision,doc,doc,'Buka dokumen',val('id')).run();
+        await env.DB.batch([env.DB.prepare('UPDATE staff_proposals SET decision=?, document=?, document_label=CASE WHEN document=? THEN document_label ELSE ? END WHERE id=?').bind(decision,doc,doc,'Buka dokumen',val('id')),details.bind(val('id'),amount,channel)]);
       }else{
         const date=val('date'), donor=val('donor'), program=val('program');
         if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!donor||!program)return new Response('Lengkapi tanggal, donor, dan program.',{status:400});
-        const result=await env.DB.prepare('INSERT INTO staff_proposals(year,date_label,donor,program,stage,note,proof,document,document_label,decision) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(year,donor,program) DO NOTHING').bind(+date.slice(0,4),date.slice(8)+'/'+date.slice(5,7),donor,program,'Terkirim','','',doc,'Buka dokumen',decision).run();
+        const [result]=await env.DB.batch([env.DB.prepare('INSERT INTO staff_proposals(year,date_label,donor,program,stage,note,proof,document,document_label,decision) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(year,donor,program) DO NOTHING').bind(+date.slice(0,4),date.slice(8)+'/'+date.slice(5,7),donor,program,'Terkirim','','',doc,'Buka dokumen',decision),env.DB.prepare('INSERT INTO staff_proposal_details(proposal_id,amount,channel) SELECT last_insert_rowid(),?,? WHERE changes()=1').bind(amount,channel)]);
         if(!result.meta.changes)return new Response('Proposal sudah tercatat.',{status:409});
         url.searchParams.set('tahun',date.slice(0,4));
       }
@@ -51,10 +55,10 @@ export async function proposals(env,url,req){
   }
   const {results:years}=await env.DB.prepare('SELECT DISTINCT year FROM staff_proposals ORDER BY year DESC').all();
   const year=Number(url.searchParams.get('tahun')||years[0]?.year||new Date().getFullYear());
-  const {results:rows}=await env.DB.prepare('SELECT * FROM staff_proposals WHERE year=? ORDER BY id').bind(Number.isInteger(year)?year:0).all();
+  const {results:rows}=await env.DB.prepare('SELECT p.*, d.amount, d.channel FROM staff_proposals p LEFT JOIN staff_proposal_details d ON d.proposal_id=p.id WHERE year=? ORDER BY p.id').bind(Number.isInteger(year)?year:0).all();
   const counts=[['Total proposal',rows.length],...decisions.map(d=>[d,rows.filter(r=>r.decision===d).length])];
   const summary='<section class="counts" aria-label="Ringkasan tahun terpilih">'+counts.map(([name,n])=>'<div><b>'+n+'</b><span>'+esc(name)+'</span></div>').join('')+'</section>';
-  const list=rows.length?rows.map(r=>'<article><div class="record"><div><small>'+esc(r.donor)+'</small><h2>'+esc(r.program)+'</h2><small>Tanggal bukti · '+esc(r.date_label)+' '+esc(r.year)+'</small></div><div><span class="badge s'+decisions.indexOf(r.decision)+'">'+esc(r.decision)+'</span><small>'+esc(r.stage)+'</small></div><div class="docs">'+link(r.document,r.document_label||'Buka dokumen')+(r.proof?link(r.proof,'Bukti email'):'')+'</div></div>'+(r.note?'<p class="note">'+esc(r.note)+'</p>':'')+form(r)+'</article>').join(''):'<p>Belum ada proposal untuk tahun ini.</p>';
+  const list=rows.length?'<div class="table-wrap" tabindex="0" role="region" aria-label="Tabel proposal"><table><thead><tr><th>Tanggal bukti</th><th>Donor dan program</th><th>Nilai proposal</th><th>Status pengajuan</th><th>Dokumen</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r.date_label)+' '+esc(r.year)+'</td><th scope="row">'+esc(r.donor)+'<small>'+esc(r.program)+'</small></th><td class="amount">'+esc(r.amount||'Belum terverifikasi')+'</td><td><span class="badge s'+decisions.indexOf(r.decision)+'">'+esc(r.decision)+'</span>'+(r.channel?'<small>'+esc(r.channel)+'</small>':'')+'</td><td class="docs">'+link(r.document,r.document_label||'Buka dokumen')+(r.proof?link(r.proof,'Bukti email'):'')+form(r)+'</td></tr>').join('')+'</tbody></table></div>':'<p>Belum ada proposal untuk tahun ini.</p>';
   const add='<details><summary>Tambah proposal</summary><form method="post"><label>Tanggal pengajuan <input type="date" name="date" required></label><label>Donor <input name="donor" required></label><label>Nama program <input name="program" required></label>'+fields({document:'',decision:decisions[0]})+' <button>Simpan proposal</button></form></details>';
   const archive=years.length?'':'<details><summary>Impor arsip proposal</summary><form method="post"><label>Data arsip JSON <textarea name="archive" required></textarea></label><button>Impor</button></form></details>';
   const body=summary+'<div class="bar"><form><label>Tahun <select name="tahun">'+options(years.map(y=>y.year),year)+'</select></label> <button>Tampilkan</button></form>'+add+'</div>'+list+archive;
