@@ -340,7 +340,7 @@ async function route(req,env,ctx){
       .on('head',{element(element){element.append(`<link rel="stylesheet" href="/finance-shell.css?v=20261019-2"><link rel="icon" type="image/png" href="${brandIcon}"><link rel="apple-touch-icon" href="${brandIcon}"><meta name="theme-color" content="#123f32">`,{html:true});}})
       .transform(response);
   }
-  if(url.pathname==='/proposals' && req.method==='GET'){const u=await session(req,env);if(String(u.email).toLowerCase()!=='mulyadi@yayasangambut.org')fail(403,'Akses daftar proposal tidak diizinkan.');return proposals(env,url);}
+  if(url.pathname==='/proposals' && ['GET','POST'].includes(req.method)){const u=await session(req,env);if(String(u.email).toLowerCase()!=='mulyadi@yayasangambut.org')fail(403,'Akses daftar proposal tidak diizinkan.');return proposals(env,url,req);}
   if(url.pathname==='/surat'){const u=await session(req,env);if(!letterAccess(u))fail(403,'Akses surat tidak diizinkan.');return env.ASSETS.fetch(new Request(env.APP_ORIGIN+'/surat.html'));}
   if(url.pathname.startsWith('/api/')){if(!configured(env))fail(503,'Dashboard staf sedang disiapkan.');const u=await session(req,env);if(!u.email.endsWith('@'+env.GOOGLE_WORKSPACE_DOMAIN))fail(403,'Akses hanya untuk Keuangan KUPS.');return api(req,env,url,u);}
   if(url.pathname==='/robots.txt')return new Response('User-agent: *\nDisallow: /\n');
