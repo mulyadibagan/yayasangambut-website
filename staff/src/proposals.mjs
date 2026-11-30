@@ -22,14 +22,21 @@ function fields(row){
   return '<label>Nilai proposal dan mata uang <input name="amount" maxlength="100" placeholder="Misalnya IDR 100.000.000" value="'+esc(row.amount)+'"></label><label>Cara pengajuan <input name="channel" maxlength="80" value="'+esc(row.channel)+'"></label><label>Dokumen proposal <input type="url" name="document" value="'+esc(row.document)+'" placeholder="https://"></label> <label>Keputusan <select name="decision">'+options(decisions,row.decision)+'</select></label>';
 }
 function form(row){
-  return '<details><summary>Ubah rincian</summary><form method="post"><input type="hidden" name="id" value="'+esc(row.id)+'">'+fields(row)+' <button>Simpan</button></form></details>';
+  return '<details><summary>Ubah rincian</summary><form method="post"><input type="hidden" name="id" value="'+esc(row.id)+'"><label>Tanggal bukti <input type="date" name="evidence_date" value="'+esc(evidenceKey(row.date_label,row.year))+'"></label>'+fields(row)+' <button>Simpan</button></form></details>';
 }
 
 const months=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-function evidenceDate(label, year){
-  const parts=String(label).trim().split(/[ /]+/);
-  const month=months.indexOf(parts[1])+1 || Number(parts[1]);
-  return month>=1 && month<=12 ? String(Number(parts[0])).padStart(2,'0')+' '+months[month-1]+' '+year : label+' '+year;
+function evidenceKey(label, year){
+  const parts=String(label).trim().match(/^(\d{1,2})[ /]+([A-Za-z]{3}|\d{1,2})$/);
+  if(!parts)return '';
+  const day=Number(parts[1]);
+  const month=months.indexOf(parts[2])+1 || Number(parts[2]);
+  if(!Number.isInteger(month)||month<1||month>12||day<1||day>new Date(Date.UTC(year,month,0)).getUTCDate())return '';
+  return year+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+}
+function evidenceDate(label,year){
+  const key=evidenceKey(label,year);
+  return key?key.slice(8)+' '+months[Number(key.slice(5,7))-1]+' '+year:label+' '+year;
 }
 function foreignAmount(value){
   const match=/^([A-Z]{3})\s+(\d+(?:\.\d{3})*(?:,\d+)?)(?:\s*[–—-]\s*(\d+(?:\.\d{3})*(?:,\d+)?))?(?:\s*\([^)]*\))?$/.exec(value||'');
@@ -73,7 +80,10 @@ export async function proposals(env,url,req){
       if(amount.length>100||channel.length>80)return new Response('Nilai atau cara pengajuan terlalu panjang.',{status:400});
       const details=env.DB.prepare('INSERT INTO staff_proposal_details(proposal_id,amount,channel) VALUES(?,?,?) ON CONFLICT(proposal_id) DO UPDATE SET amount=excluded.amount,channel=excluded.channel');
       if(f.has('id')){
-        await env.DB.batch([env.DB.prepare('UPDATE staff_proposals SET decision=?, document=?, document_label=CASE WHEN document=? THEN document_label ELSE ? END WHERE id=?').bind(decision,doc,doc,'Buka dokumen',val('id')),details.bind(val('id'),amount,channel)]);
+        const date=val('evidence_date');
+        const label=date.slice(8)+'/'+date.slice(5,7);
+        if(date && (!/^\d{4}-\d{2}-\d{2}$/.test(date)||evidenceKey(label,Number(date.slice(0,4)))!==date))return new Response('Tanggal bukti tidak valid.',{status:400});
+        await env.DB.batch([env.DB.prepare('UPDATE staff_proposals SET year=COALESCE(?,year), date_label=COALESCE(?,date_label), decision=?, document=?, document_label=CASE WHEN document=? THEN document_label ELSE ? END WHERE id=?').bind(date?Number(date.slice(0,4)):null,date?label:null,decision,doc,doc,'Buka dokumen',val('id')),details.bind(val('id'),amount,channel)]);
       }else{
         const date=val('date'), donor=val('donor'), program=val('program');
         if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!donor||!program)return new Response('Lengkapi tanggal, donor, dan program.',{status:400});
@@ -87,6 +97,7 @@ export async function proposals(env,url,req){
   const {results:years}=await env.DB.prepare('SELECT DISTINCT year FROM staff_proposals ORDER BY year DESC').all();
   const year=Number(url.searchParams.get('tahun')||years[0]?.year||new Date().getFullYear());
   const {results:rows}=await env.DB.prepare('SELECT p.*, d.amount, d.channel FROM staff_proposals p LEFT JOIN staff_proposal_details d ON d.proposal_id=p.id WHERE year=? ORDER BY p.id').bind(Number.isInteger(year)?year:0).all();
+  rows.sort((a,b)=>(evidenceKey(a.date_label,a.year)||'9999').localeCompare(evidenceKey(b.date_label,b.year)||'9999') || a.id-b.id);
   const reference=rows.some(r=>foreignAmount(r.amount))?await referenceRates():null;
   const counts=[['Total proposal',rows.length],...decisions.map(d=>[d,rows.filter(r=>r.decision===d).length])];
   const summary='<section class="counts" aria-label="Ringkasan tahun terpilih">'+counts.map(([name,n])=>'<div><b>'+n+'</b><span>'+esc(name)+'</span></div>').join('')+'</section>';
