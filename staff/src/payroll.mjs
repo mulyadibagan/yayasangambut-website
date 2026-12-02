@@ -115,7 +115,15 @@ export async function payrollRoute(req,env,u,ctx){
  const match=path.match(/^\/finance\/payroll\/api\/([a-f0-9-]{36})(?:\/(submit|approve|return|files|payments|notify|cancel)(?:\/([a-f0-9-]{36}))?)?$/);
  if(!match)fail(404,'Halaman pengajuan tidak ditemukan.');
  const [,id,action,fileId]=match,row=await read(env,id);
- if(!action&&req.method==='GET')return Response.json(await detail(env,id));
+ if(!action&&req.method==='GET'){
+  const request=await detail(env,id);
+  const {results:withdrawals}=await q(env,`SELECT json_extract(entry.value,'$.row.postedAt') AS postedAt,
+    json_extract(entry.value,'$.row.description') AS description,json_extract(entry.value,'$.row.debit') AS amount
+    FROM finance_settings,json_each(setting_value) entry
+    WHERE setting_key='bank_statement_updates_v1' AND json_extract(entry.value,'$.row.payrollRequestId')=?
+    AND json_extract(entry.value,'$.row.debit')>0 ORDER BY json_extract(entry.value,'$.row.archiveIndex')`,id).all();
+  return Response.json({...request,withdrawals});
+ }
  if(action==='cancel'&&req.method==='POST'&&!fileId){
   if(row.cancelled_at)return Response.json(await detail(env,id));
   const data=await input(req);version(row,data.version);const reason=text(data.reason||'',1000,true),event=uuid(),at=now();
