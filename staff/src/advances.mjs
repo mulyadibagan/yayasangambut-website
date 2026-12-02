@@ -242,7 +242,15 @@ export async function advancesRoute(req,env,u,ctx){
  if(path===prefix+'/api/project'&&req.method==='GET'){
   const url=new URL(req.url),source=await projectSource(env,u,url.searchParams.get('id'));
   const records=(await q(env,'SELECT id,status,payload,report FROM yg_advance_requests').all()).results;
-  return json(projectCommitments(source,records,url.searchParams.get('exclude')));
+  const summary=projectCommitments(source,records,url.searchParams.get('exclude'));
+  const {results:reports}=await env.DB.prepare(`SELECT r.document_number AS number,r.actual_amount AS total,r.document_url AS url,r.status,
+    json_extract(entry.value,'$.lines') AS lines
+    FROM finance_settings s,json_each(s.setting_value) entry
+    JOIN finance_requests r ON r.id=entry.key
+    WHERE s.setting_key=? AND r.type='PJUM' AND r.status NOT IN ('Ditolak','Dibatalkan')
+    AND r.actual_amount=(SELECT sum(json_extract(line.value,'$.amount')) FROM json_each(entry.value,'$.lines') line)`)
+    .bind('project_report_lines:'+source.id).all();
+  return json({...summary,activityReports:reports.map(r=>({...r,lines:JSON.parse(r.lines)}))});
  }
  if(path===prefix+'/api'){
   if(req.method==='GET'){const rows=(await q(env,'SELECT *, '+aprilOrdinal+' FROM yg_advance_requests '+(manager(u)?'':'WHERE creator=? ')+'ORDER BY seq DESC LIMIT 500',...(manager(u)?[]:[u.id])).all()).results;const attachments=(await q(env,`SELECT f.request_id,f.id,f.purpose,${env.FINANCE_DRIVE_FOLDER_ID?"d.web_url":"NULL AS web_url"} FROM yg_advance_files f
