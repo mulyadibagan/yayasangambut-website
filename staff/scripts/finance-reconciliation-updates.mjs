@@ -115,7 +115,9 @@ export async function applyPrivateReconciliationUpdates(root,config){
  let monitor=await read('app/um-monitor-panel.tsx');
  monitor=replaceOnce(monitor,'<small className="um-return-note">Belum cocok bank</small>','<small className="um-return-note">{row.pendingReturn > 1 ? "Belum cocok bank" : row.confirmedReturn > 0 ? "Pengembalian sudah cocok" : "Tidak ada sisa yang perlu dikembalikan"}</small>');
  let payroll=await read('app/payroll-bank-links.ts');
- payroll=replaceOnce(payroll,"if(!buckets.every(bucket=>['STAFF','STAFF_PENDING'].includes(bucket)))return false;","if(!buckets.every(bucket=>['STAFF','STAFF_PENDING','YG'].includes(bucket)) || (buckets.includes('YG') && !('payrollRequestId' in mutation && mutation.payrollRequestId) && !salaryRecordForMutation(mutation,records)))return false;");
+ const linkedPayroll=config.staffAllocations.filter(u=>u.payrollRequestId).map(u=>[u.index,u.date,u.debit]);
+ payroll=replaceOnce(payroll,"if(!buckets.every(bucket=>['STAFF','STAFF_PENDING'].includes(bucket)))return false;",`if (${JSON.stringify(linkedPayroll)}.some(([index,date,debit])=>date===mutation.postedAt&&debit===mutation.debit))return true;
+ if(!buckets.every(bucket=>['STAFF','STAFF_PENDING','YG'].includes(bucket)) || (buckets.includes('YG') && !salaryRecordForMutation(mutation,records)))return false;`);
  const writes={'app/closing-august-2026.json':JSON.stringify(result.closing,null,2)+'\n','app/salary-savings-snapshot.json':JSON.stringify(result.salary,null,2)+'\n',...recordWrites,'app/api/salary-savings/route.ts':api,'app/api/requests/route.ts':requests,'app/finance-archive-dashboard.tsx':dashboard,'app/um-monitor-panel.tsx':monitor};
  writes['app/payroll-bank-links.ts']=payroll;
  let summary=await read('app/closing-august-panel.tsx');
