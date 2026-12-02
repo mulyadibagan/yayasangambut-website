@@ -18,6 +18,11 @@ export function reconcileStaffAllocations(closing,salary,updates){
   if(!e||e.reference!==u.reference||e.date!==u.date||cents(e.debit)!==cents(u.debit)||cents(e.credit)!==cents(u.credit)||!Array.isArray(u.rows)||!u.rows.length)fail();
   if(u.allocations!==undefined&&(!Array.isArray(u.allocations)||new Set(u.allocations.map(a=>a.bucket)).size!==u.allocations.length||u.allocations.some(a=>!['STAFF','YG'].includes(a.bucket)||!Number.isFinite(a.amount))||cents(sum(u.allocations,'amount'))!==cents(e.credit)-cents(e.debit)))fail();
   if(sum(u.rows,'paidAmount')!==e.debit||sum(u.rows,'claimAmount')!==e.credit)fail();
+  if(u.payrollRequestId){
+   for(const row of u.rows){
+    if(!c.staff.some(s=>s.name===row.staff))c.staff.push({name:row.staff,carry:0,claim:0,paid:0,usage:0,position:0,net:0,cash:0,oldAdvance:0,newAdvance:0});
+   }
+  }
   const ids=new Set();
   for(const r of u.rows){
    if(!r.savingId||ids.has(r.savingId)||!c.staff.some(x=>x.name===r.staff)||r.currency!=='IDR'||r.status!=='AVAILABLE'||!r.sourceDescription||!r.sourceUrl||![r.claimAmount,r.paidAmount,r.usageAmount,r.carryForward].every(n=>Number.isFinite(n)&&n>=0)||r.usageAmount||r.carryForward)fail();
