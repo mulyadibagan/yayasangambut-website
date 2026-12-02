@@ -6,6 +6,15 @@ export function invoiceMinor(value,currency){
  if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>1e12||!Number.isSafeInteger(minor)||minor/invoiceScale(currency)!==value)throw Error(currency==='IDR'?'Nominal IDR harus berupa rupiah bulat yang valid.':'Nominal '+currency+' maksimal dua angka desimal.');
  return minor;
 }
+export function invoiceFinalBalance(contract, actual, received, currency) {
+ const ceiling = invoiceMinor(contract, currency);
+ const expenses = invoiceMinor(actual, currency);
+ const payments = invoiceMinor(received, currency);
+ const balance = expenses - payments;
+ if (expenses > ceiling || balance <= 0) throw new Error('Realisasi harus dalam pagu kontrak dan saldo akhir harus positif.');
+ return balance;
+}
+
 export function invoiceInstallment(value,percentage,currency){
  const minor=invoiceMinor(value,currency),basis=Math.round(percentage*100);
  if(typeof percentage!=='number'||!Number.isFinite(percentage)||percentage<=0||percentage>100||basis/100!==percentage)throw Error('Persentase termin harus lebih dari 0 sampai 100, maksimal dua desimal.');

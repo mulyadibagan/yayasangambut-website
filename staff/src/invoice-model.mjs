@@ -1,4 +1,4 @@
-import {invoiceMinor,invoiceInstallment,invoiceScale} from '../public/invoice-money.js';
+import {invoiceMinor,invoiceInstallment,invoiceScale,invoiceFinalBalance} from '../public/invoice-money.js';
 import {fail} from './core.mjs';
 export const invoiceSeed={currency:'IDR',language:'id',number:'10/YG-RAPP/26',date:'2026-10-20',customer:'PT Riau Andalan Pulp and Paper',customer_code:'RAPP',customer_address:'',contract_ref:'',contract_amount:498000000,percentage:40,description:'Tagihan pembayaran termin kontrak PT Riau Andalan Pulp and Paper.',tax_status:'unknown',tax_mode:'unknown',vat:0,withholding:0,tax_note:'',npwp:'',organization_address:'Jalan Gulama No. 8, RT 01/RW 09, Kelurahan Tangkerang Barat, Kecamatan Marpoyan Damai, Kota Pekanbaru, Riau 28282',organization_contact:'official@yayasangambut.org | yayasangambut.org',bank:'',bank_address:'',swift:'',account:'',account_name:'Yayasan Gambut',notes:'',design_reviewed:false,number_reviewed:false};
 const txt=(b,k,n,required=false)=>{if(typeof b[k]!=='string')fail(400,'Kolom '+k+' harus berupa teks.');const s=b[k].trim();if(s.length>n||required&&!s)fail(400,'Lengkapi kolom '+k+' (maksimal '+n+' karakter).');return s;};
@@ -12,7 +12,17 @@ export function invoiceInput(b){
  if(!/^20\d{2}-\d{2}-\d{2}$/.test(d.date)||!Number.isFinite(Date.parse(d.date+'T12:00:00Z'))||new Date(d.date+'T12:00:00Z').toISOString().slice(0,10)!==d.date)fail(400,'Tanggal invoice tidak valid.');
  d.customer_code=d.customer_code.toUpperCase();if(!/^[A-Z0-9]{2,16}$/.test(d.customer_code))fail(400,'Kode pelanggan harus 2–16 huruf/angka.');
  const contractMinor=amount(b,'contract_amount',currency);d.contract_amount=contractMinor/scale;if(!contractMinor)fail(400,'Isi nilai kontrak.');
- d.percentage=b.percentage;let base;try{base=invoiceInstallment(d.contract_amount,b.percentage,currency);}catch(e){fail(400,e.message);}
+ d.billing_basis=b.billing_basis??'installment';
+ if(!['installment','final_balance'].includes(d.billing_basis))fail(400,'Pilih dasar tagihan yang valid.');
+ d.percentage=d.billing_basis==='installment'?b.percentage:null;
+ let base;
+ try {
+  if(d.billing_basis==='final_balance'){
+   base=invoiceFinalBalance(d.contract_amount,b.actual_expenditure,b.prior_payments,currency);
+   d.actual_expenditure=invoiceMinor(b.actual_expenditure,currency)/scale;
+   d.prior_payments=invoiceMinor(b.prior_payments,currency)/scale;
+  }else base=invoiceInstallment(d.contract_amount,d.percentage,currency);
+ }catch(e){fail(400,e.message);}
  d.tax_status=b.tax_status;d.tax_mode=b.tax_mode;
  if(!['unknown','non_pkp','pkp'].includes(d.tax_status)||!['unknown','no_vat','included','added'].includes(d.tax_mode))fail(400,'Pilihan perpajakan tidak valid.');
  const vat=amount(b,'vat',currency),withholding=amount(b,'withholding',currency);d.vat=vat/scale;d.withholding=withholding/scale;
