@@ -151,7 +151,10 @@ export async function readIntegratedFinance(env,archive){
  const reconciliation=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first();
  const sourceMetadata=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_archive_metadata_v1'").first();
  const history=setting?JSON.parse(setting.setting_value):null;
- if(history)history.verifiedReturns=reconciliation?(JSON.parse(reconciliation.setting_value).umReturns||[]):[];
+ if(history){
+  const config=reconciliation?JSON.parse(reconciliation.setting_value):{};
+  history.verifiedReturns=[...(config.umReturns||[]),...(config.reportedUmReturns||[])];
+ }
  const combined=mergeFinanceMetadata(archive,sourceMetadata?JSON.parse(sourceMetadata.setting_value):[]);
  return {...integrateFinance(combined,workflows,history),asOf:new Date().toISOString()};
 }
