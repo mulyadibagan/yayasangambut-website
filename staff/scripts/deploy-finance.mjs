@@ -96,6 +96,31 @@ const liveWorkflows=await query('SELECT * FROM yg_advance_requests ORDER BY seq'
 const projected=new Map(completedArchiveRows[0].results.map(r=>[r.id,r]));
 for(const row of workflowArchiveRows(liveArchive[0].results,liveWorkflows[0].results))projected.set(row.id,{...projected.get(row.id),...row,evidence_files:projected.get(row.id)?.evidence_files||row.evidence_files});
 const archiveAdditions=await applyAdvanceArchiveDisplay(root,[...projected.values()]);
+// Include reported email PJUM in the same project dossier as portal submissions.
+const emailReports=liveArchive[0].results.filter(r=>r.type==='PJUM'&&r.id.startsWith('PJUM-EMAIL-')&&r.parent_um_id&&r.document_url&&['Dilaporkan ke Riena','Pemeriksaan Keuangan','Menunggu Persetujuan','Disetujui'].includes(r.status));
+if(emailReports.length){
+ const rows=emailReports.filter(r=>!projected.has(r.id));
+ const yearSources=new Map();
+ for(const row of rows){
+  const year=String(row.submitted_at).slice(0,4);
+  if(!['2025','2026'].includes(year))continue;
+  const file=resolve(root,'app/gmail-'+year+'-records.ts');
+  const records=(await import(pathToFileURL(file).href+'?email-archive'))['gmail'+year+'Records'];
+  const shape=Object.fromEntries([...new Set(records.flatMap(r=>Object.keys(r)))].map(k=>[k,null]));
+  const report={...shape,id:row.id,type:'PJUM',code:row.code,title:row.title,project:row.project,submitter:row.submitter,submittedAt:row.submitted_at,amount:row.amount,status:row.status,parentUmId:row.parent_um_id,actualAmount:row.actual_amount,advanceAmount:row.advance_amount,balance:row.balance,documentNumber:row.document_number,pjumNumber:row.document_number,documentUrl:row.document_url,documentName:row.document_name,archiveFolderUrl:row.archive_folder_url,sourceEmailId:row.source_email_id||'',notes:row.notes,submissionVerified:true};
+  if(!records.some(r=>r.id===row.id))archiveAdditions.push({id:row.id,type:row.type,amount:row.amount});
+  const list=yearSources.get(file)||[];list.push(report);yearSources.set(file,list);
+ }
+ for(const [file,rows] of yearSources){
+  const name='gmail'+file.match(/gmail-(\d{4})-records/)[1]+'Records';
+  await writeFile(file,(await readFile(file,'utf8'))+'\nfor(const report of '+JSON.stringify(rows)+'){const found='+name+'.find(r=>r.id===report.id);if(found)Object.assign(found,report);else '+name+'.push(report as any);}\n');
+ }
+ const verified=resolve(root,'app/verified-pjum-reports.js');
+ const source=await readFile(verified,'utf8'),anchor='),completedPjumWorkflow);';
+ if(source.split(anchor).length!==2)throw Error('Email PJUM report projection changed.');
+ const byId=Object.fromEntries([...yearSources.values()].flat().map(r=>[r.id,r]));
+ await writeFile(verified,'const verifiedEmailReports='+JSON.stringify(byId)+';\n'+source.replace(anchor,'),completedPjumWorkflow).map(r=>verifiedEmailReports[r.id]?{...r,...verifiedEmailReports[r.id]}:r);'));
+}
 await applyTerminDisplay(root);
 await applyPayrollBridge(root);
 await applyFinanceReactShell(root);
