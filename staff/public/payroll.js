@@ -131,7 +131,14 @@ function renderPayments(){
 
  if(!r||r.status!=='approved')return;
 
- $('#payment-summary').textContent=(r.payment_status==='paid'?'Lunas':r.payment_status==='partial'?'Dibayar sebagian':'Belum dibayar')+' · Dibayar '+money(r.paid||0)+' · Sisa '+money(r.remaining??r.total);
+ const withdrawals=r.withdrawals||[];
+ const transferStatus=r.payment_status==='paid'?'Lunas':r.payment_status==='partial'?'Dibayar sebagian':'Belum ada bukti pembayaran per staf';
+ $('#payment-summary').textContent=transferStatus+' · Pembayaran tercatat '+money(r.paid||0)+' · Sisa '+money(r.remaining??r.total);
+ for(const withdrawal of withdrawals){
+  const entry=document.createElement('p');
+  entry.textContent='Penarikan bank · '+withdrawal.postedAt+' · '+money(withdrawal.amount)+' · '+withdrawal.description;
+  $('#payment-summary').append(entry);
+ }
 
  $('#payment-list').innerHTML=(r.payments||[]).map(p=>'<article class="file"><strong>'+esc(p.paid_date)+' · '+money(p.amount)+'</strong><p>Ref. '+esc(p.reference)+'</p>'+p.allocations.map(a=>esc(a.name)+': '+money(a.amount)).join('<br>')+'<p>'+p.proof_ids.map(fid=>'<a href="'+base+'/'+r.id+'/files/'+fid+'">Bukti transfer</a>').join(' · ')+'</p></article>').join('');
 
