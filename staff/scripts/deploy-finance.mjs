@@ -125,6 +125,18 @@ if(emailReports.length){
   const records=(await import(pathToFileURL(file).href+'?email-archive'))['gmail'+year+'Records'];
   const shape=Object.fromEntries([...new Set(records.flatMap(r=>Object.keys(r)))].map(k=>[k,null]));
   const report={...shape,id:row.id,type:'PJUM',code:row.code,title:row.title,project:row.project,submitter:row.submitter,submittedAt:row.submitted_at,amount:row.amount,status:row.status,parentUmId:row.parent_um_id,actualAmount:row.actual_amount,advanceAmount:row.advance_amount,balance:row.balance,documentNumber:row.document_number,pjumNumber:row.document_number,documentUrl:row.document_url,documentName:row.document_name,archiveFolderUrl:row.archive_folder_url,sourceEmailId:row.source_email_id||'',notes:row.notes,submissionVerified:true};
+  const config=reconciliationUpdates[0].results.length?JSON.parse(reconciliationUpdates[0].results[0].setting_value):{};
+  const bankEntries=bankUpdates[0].results.length?JSON.parse(bankUpdates[0].results[0].setting_value):[];
+  const returns=(config.reportedUmReturns||[]).filter(l=>l.pjumId===row.id&&l.umId===row.parent_um_id);
+  for(const link of returns){
+   const entry=bankEntries.find(b=>b.row.archiveIndex===link.index&&b.row.reference===link.reference&&b.row.postedAt===link.date);
+   if(!entry||entry.row.credit!==link.amount||!entry.allocations.some(a=>a.bucket===link.project&&a.amount===link.amount))throw Error('Project refund does not match its bank allocation.');
+  }
+  if(returns.length){
+   const returned=returns.reduce((sum,l)=>sum+l.amount,0);
+   if(returned>row.balance||new Set(returns.map(l=>l.index)).size!==returns.length)throw Error('Invalid duplicate or excessive refund.');
+   Object.assign(report,{bankStatus:'Cocok',bankAmount:returned,bankDate:returns.map(l=>l.date).join(' & '),bankNote:'Pengembalian cocok dengan mutasi bank.'});
+  }
   if(!records.some(r=>r.id===row.id))archiveAdditions.push({id:row.id,type:row.type,amount:row.amount});
   const list=yearSources.get(file)||[];list.push(report);yearSources.set(file,list);
  }
