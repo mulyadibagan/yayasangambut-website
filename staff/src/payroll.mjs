@@ -117,6 +117,9 @@ export async function payrollRoute(req,env,u,ctx){
  const [,id,action,fileId]=match,row=await read(env,id);
  if(!action&&req.method==='GET'){
   const request=await detail(env,id);
+  if(request.status!=='approved')return Response.json(request);
+  const bankRegister=await q(env,"SELECT 1 AS installed FROM sqlite_master WHERE type='table' AND name='finance_settings'").first();
+  if(!bankRegister)return Response.json({...request,withdrawals:[]});
   const {results:withdrawals}=await q(env,`SELECT json_extract(entry.value,'$.row.postedAt') AS postedAt,
     json_extract(entry.value,'$.row.description') AS description,json_extract(entry.value,'$.row.debit') AS amount
     FROM finance_settings,json_each(setting_value) entry
