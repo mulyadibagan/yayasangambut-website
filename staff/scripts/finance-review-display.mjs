@@ -50,6 +50,12 @@ export async function applyReviewDisplay(root,documents={receipts:[],records:[]}
  // Both the PPCF footer and general project footer must account for UM without PJUM.
  if(dossier.includes(summary))dossier=dossier.split(summary).join('{reportSummary(activities,unverifiedPjumCount)}');
  else if(!dossier.includes('reportSummary(activities,unverifiedPjumCount)'))throw Error('Report footer source drift');
+ // The Penabulu cash-flow table lists disbursed advances. Imported PJUM-only
+ // records remain in the archive and do not become cash-flow rows.
+ dossier=dossier.replace(/\{activities\.map\(/g,
+  "{(p.key==='PENABULU'?activities.filter(row=>row.advance>0):activities).map(");
+ dossier=dossier.replaceAll('{activities.length} paket UM/PJUM',
+  "{(p.key==='PENABULU'?activities.filter(row=>row.advance>0):activities).length} paket UM/PJUM");
  let timeline=await read('app/spm-cls-activity-review.tsx');
  timeline=replace(timeline,"import {financeAsOfUpper}","import {timelineMonth} from './finance-review-display.js';\nimport {financeAsOfIso,financeAsOfLong,financeAsOfUpper}");
  timeline=replace(timeline,"type TimelineTone=","const currentMonthIndex=timelineMonth(financeAsOfIso);\nconst currentMonthLabel=new Intl.DateTimeFormat('id-ID',{month:'long',timeZone:'UTC'}).format(new Date(financeAsOfIso+'T00:00:00Z'));\ntype TimelineTone=");
