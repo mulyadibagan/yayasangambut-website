@@ -58,6 +58,12 @@ export async function financeJournalRoute(req, env) {
     <td>${escape(entry.advance)}</td><td>${escape(entry.source)}</td><td>${escape(entry.stage)}</td>
     <td>${escape(entry.debit)}</td><td>${escape(entry.credit)}</td><td>${idr.format(entry.amount / 100)}</td>
   </tr>`).join('');
+  const reconciliationRows = project.requests.filter(request => request.paid).map(request => {
+    const balance = request.amount - Math.min(request.amount, request.approved) - request.refund;
+    const id = escape(request.number);
+    const amounts = [request.amount, request.approved, request.refund, balance];
+    return `<tr><th scope="row">${id}</th>${amounts.map(amount => `<td>${idr.format(amount / 100)}</td>`).join('')}</tr>`;
+  }).join('');
   const messages = [
     ...issues.map(number => `${number}: nominal penyelesaian perlu direkonsiliasi sebelum jurnal dapat disusun.`),
     ...warnings.map(warning => warning.reason),
@@ -87,6 +93,10 @@ dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:1re
 <dl>${summary.filter((_, index) => data.cashAvailable || index >= 3).map(([label, amount]) =>
     `<div><dt>${label}</dt><dd>${idr.format(amount / 100)}</dd></div>`).join('')}</dl>
 ${messages.length ? `<h3>Perlu diperiksa</h3><ul>${messages.map(message => `<li>${escape(message)}</li>`).join('')}</ul>` : ''}
+</section>
+<section><h2>Penyelesaian uang muka per pengajuan</h2>
+<div class="table-wrap"><table><thead><tr><th>UM</th><th>Pencairan</th><th>PJUM disetujui</th><th>Setoran terverifikasi</th><th>Sisa UM</th></tr></thead>
+<tbody>${reconciliationRows || '<tr><td colspan="5">Belum ada pencairan UM.</td></tr>'}</tbody></table></div>
 </section>
 <section><h2>Usulan jurnal</h2>
 <div class="table-wrap"><table><thead><tr><th>UM</th><th>Dokumen sumber</th><th>Tahap</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead>
