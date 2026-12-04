@@ -31,6 +31,20 @@ export async function applyAdvanceArchiveDisplay(root,rows){
  }
  await writeFile(resolve(root,'app/completed-pjum-workflow.json'),JSON.stringify(completed));
  await copyFile(new URL('./finance-completed-pjum.mjs',import.meta.url),resolve(root,'app/completed-pjum-workflow.js'));
+ // Reconcile the archived joint advance with the existing SPM-CLS bank debit.
+ const spmPath=resolve(root,'app/gmail-2026-records.ts');
+ const spmSource=await readFile(spmPath,'utf8');
+ const markerSpm='// Verified SPM-CLS joint advance bank link.';
+ if(!spmSource.includes(markerSpm))await writeFile(spmPath,spmSource+`
+${markerSpm}
+import {bankStatement2026 as spmBankStatement} from './bank-statement-2026.ts';
+const spmAdvanceMatches=gmail2026Records.filter(row=>row.type==='UM'&&row.documentNumber==='05/YG_SPMCLS/11/2026'&&row.amount===86160000);
+const spmDebitMatches=spmBankStatement.mutations.filter(row=>/^CK 699035\\b/.test(row.description)&&Number(row.debit)===86160000);
+if(spmAdvanceMatches.length===1&&spmDebitMatches.length===1){
+ Object.assign(spmAdvanceMatches[0],{status:'Dicairkan',bankStatus:'Cocok',bankAmount:86160000,
+  bankDate:spmDebitMatches[0].postedAt,bankReference:spmDebitMatches[0].reference==='-'?'699035':(spmDebitMatches[0].reference||'699035')});
+}
+`);
  const reportsPath=resolve(root,'app/verified-pjum-reports.js');
  let reports=await readFile(reportsPath,'utf8');
  if(!reports.includes("import {mergeCompletedPjumReports}")){
