@@ -30,6 +30,22 @@ export async function applyLiveFinanceIntegration(root,query){
   if(!Array.isArray(rows)||rows.some(r=>!r.id))throw Error('Arsip sumber Finance tidak valid.');
   sources.push(...rows);
  }
+ // Use the same verified submission evidence as the Penabulu project view.
+ const expectedPenabulu=new Map([['UM-2026-EMAIL-005',49915000],['UM-2026-EMAIL-025',4000000]]);
+ const verifiedPath=resolve(root,'app/verified-pjum-reports.js');
+ const verified=await readFile(verifiedPath,'utf8').catch(error=>{if(error.code!=='ENOENT')throw error;});
+ if(verified){
+  const {reconcileReportedAdvances}=await import(pathToFileURL(verifiedPath).href);
+  const reports=reconcileReportedAdvances(sources);
+  for(const [parent,amount] of expectedPenabulu){
+   const matches=reports.filter(row=>row.type==='PJUM'&&row.parentUmId===parent&&row.submissionVerified===true&&Number(row.actualAmount??row.amount)===amount);
+   if(matches.length!==1)continue;
+   const report={...matches[0],verifiedProjectSubmission:true};
+   const index=sources.findIndex(row=>row.id===report.id);
+   if(index<0)sources.push(report);
+   else sources[index]=report;
+  }
+ }
  await query("INSERT INTO finance_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value",['finance_archive_metadata_v1',JSON.stringify(sources)]);
  await copyFile(new URL('../finance-ui/integrated-finance.tsx',import.meta.url),resolve(root,'app/integrated-finance.tsx'));
  await copyFile(new URL('../finance-ui/paired-finance.js',import.meta.url),resolve(root,'app/paired-finance.js'));
