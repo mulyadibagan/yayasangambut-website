@@ -168,12 +168,50 @@ async function mutate(env,row,u,action,changes,snapshot={},allocation=null){
  }catch(e){if(String(e.message).includes('ADVANCE_BUDGET_EXCEEDED'))fail(409,'Pengajuan melebihi sisa pagu kegiatan atau pagu telah digunakan pengajuan lain. Muat ulang anggaran.');if(String(e.message).includes('UNIQUE constraint failed'))fail(409,'Referensi pembayaran sudah digunakan.');throw e;}
  return read(env,row.id);
 }
+export async function reconcileAdvanceDisbursements(env,history){
+ if(history===undefined){
+  const setting=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?','finance_bank_history_v1').first();
+  history=setting?JSON.parse(setting.setting_value):null;
+ }
+ if(!history?.rows?.length)return;
+ const rows=(await q(env,"SELECT * FROM yg_advance_requests WHERE status='approved' OR payment_reference IS NOT NULL").all()).results;
+ const normalizeRef=value=>String(value??'').trim().replace(/^(?:CK|JM)[ -]*/i,'').replace(/^0+(?=\d+$)/,'').toUpperCase();
+ const used=new Set(rows.map(row=>normalizeRef(row.payment_reference)).filter(Boolean));
+ const known=new Map([['02/YG-APRDYN/11/2026','699038'],['03/YG_Sav/11/2026','699039']]);
+ const candidates=[];
+ for(const row of rows.filter(row=>row.status==='approved'&&!row.payment_reference)){
+  const {number}=await numberedAdvance(env,row);
+  if(!number||!/^\d+\/[^/]+\/\d{2}\/\d{4}$/.test(number))continue;
+  const matches=[];
+  for(const bank of history.rows){
+   if(!bank.id||!bank.date||bank.dateIssue||bank.date>today()||bank.date<row.created_at.slice(0,10)||bank.credit!==0||bank.debit<=0||bank.debit!==Math.round(row.total*100))continue;
+   const check=/^(?:CK|JM)[ -]+(\d+)/i.exec(bank.description)?.[1];
+   const reference=check?check.padStart(8,'0'):String(bank.reference??'').trim();
+   const key=normalizeRef(reference);
+   if(!key||used.has(key))continue;
+   const tokens=String(bank.description??'').toUpperCase().match(/[A-Z0-9_/-]+/g)||[];
+   const knownPayment=known.get(number)===key&&bank.date==='2026-11-25';
+   if(knownPayment||tokens.includes(number.toUpperCase()))matches.push({bank,reference,key});
+  }
+  if(matches.length===1)candidates.push({row,...matches[0]});
+ }
+ for(const {row,bank,reference,key} of candidates){
+  if(candidates.some(other=>other.row.id!==row.id&&(other.key===key||other.bank.id===bank.id)))continue;
+  const changes={status:'disbursed',paid_date:bank.date,payment_reference:reference};
+  try{
+   await mutate(env,row,{email:'bank-reconciliation@system.invalid'},'disburse',changes,{
+    amount:row.total,date:bank.date,reference,bankTransactionId:bank.id,source:'bank_reconciliation'
+   });
+  }catch(error){if(error.status!==409&&error.statusCode!==409)throw error;}
+ }
+}
 const uploadAllowed=(u,row,purpose)=>purpose==='um'?own(u,row)&&['draft','returned'].includes(row.status):purpose==='pjum'?own(u,row)&&['disbursed','pjum_returned','pjum_draft'].includes(row.status):purpose==='payment'?advanceFinance(u)&&row.status==='approved':purpose==='settlement'?(advanceFinance(u)&&row.status==='settlement'||own(u,row)&&['pjum_draft','pjum_returned'].includes(row.status)):false;
 async function proof(env,id,purpose){if(!await q(env,'SELECT id FROM yg_advance_files WHERE request_id=? AND purpose=?'+(purpose==='pjum'?" AND mime IN ('application/pdf','image/jpeg','image/png')":''),id,purpose).first())fail(400,'Unggah dokumen pendukung '+({pjum:'PJUM',payment:'pencairan',settlement:'penyelesaian'}[purpose]||'UM')+' terlebih dahulu.');}
 export async function advancesRoute(req,env,u,ctx){
  if(!advanceAccess(u))fail(403,'Pengajuan UM hanya tersedia untuk Mulyadi, Zamharir, dan Riena.');
  if(req.method!=='GET'&&req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const path=new URL(req.url).pathname,prefix='/finance/advances';
+ if(path.startsWith(prefix+'/api/'))await reconcileAdvanceDisbursements(env);
  if([prefix,prefix+'/'].includes(path)&&req.method==='GET')return new Response(advancesPage(),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  if(path===prefix+'/budget'&&req.method==='GET')return new Response(budgetPage(await loadBudget(env),manager(u)),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  if(path===prefix+'/api/budget'){
