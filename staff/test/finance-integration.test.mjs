@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {integrateFinance,financeProject,financeIntegrationRoute,mergeFinanceMetadata} from '../src/finance-integration.mjs';
+import {accountLedger,financeJournalRoute,journalPreview} from '../src/finance-journal.mjs';
 import {workflowArchiveRows,applyLiveFinanceIntegration} from '../scripts/finance-live-integration.mjs';
 import {stripWorkflowArchive} from '../src/finance-budget-integration.mjs';
 import {projectCommitments} from '../src/advance-projects.mjs';
@@ -11,7 +12,30 @@ import {DatabaseSync} from 'node:sqlite';
 const bank={to:'2026-11-17',rows:[{id:'2026:1',year:'2026',project:'Aramco Phase 3',credit:100000,debit:0,reference:'IN'},{id:'2026:2',year:'2026',project:'ARC3',credit:0,debit:10000,reference:'PAY'},{id:'2026:3',year:'2026',project:'ARC3',credit:2000,debit:0,reference:'RETURN'}],coverage:[{year:'2026',opening:0,ending:92000,incoming:102000,outgoing:10000,difference:0}]};
 const row={id:'r',seq:1,creator_name:'Owner',status:'pjum_draft',created_at:'2026-11-01',total:100,actual:80,payload:JSON.stringify({project_id:'ARC3',activity:'Activity'}),report:JSON.stringify({report_date:'2026-11-17',report_number:'PJUM-2026-1',total:80,items:[{subtotal:80}]}),payment_reference:'PAY',paid_date:'2026-11-01',settlement_reference:'RETURN'};
 
-test('historical closed PJUM is recognized and reporting status is distinct from disbursement',async()=>{
+test('journal follows approval and matched returns, with linked source documents and balanced account movements',async()=>{
+ const closed={...row,status:'closed'};
+ const project=integrateFinance([],[closed],bank).projects.find(p=>p.id==='ARC3');
+ const {entries,issues}=journalPreview(project);
+ assert.deepEqual(issues,[]);
+ assert.deepEqual(entries.map(entry=>entry.amount),[10000,8000,2000]);
+ assert.equal(entries[1].reports[0].number,'PJUM-2026-1');
+ const accounts=accountLedger(entries);
+ const advance=accounts.find(account=>account.name==='Uang muka kegiatan');
+ assert.deepEqual([advance.debit,advance.credit],[10000,10000]);
+ assert.deepEqual(advance.lines.map(line=>[line.entry.requestId,line.debit,line.credit]),[[entries[0].requestId,10000,0],[entries[1].requestId,0,8000],[entries[2].requestId,0,2000]]);
+ assert.equal(accounts.reduce((sum,account)=>sum+account.debit,0),20000);
+ assert.equal(accounts.reduce((sum,account)=>sum+account.credit,0),20000);
+ const draft=integrateFinance([],[row],bank).projects.find(p=>p.id==='ARC3');
+ assert.deepEqual(journalPreview(draft).entries.map(entry=>entry.stage),['Pencairan UM']);
+ const env={DB:{prepare:sql=>({all:async()=>({results:sql.includes('yg_advance_requests')?[closed]:[]}),first:async()=>sql.includes('finance_bank_history_v1')?{setting_value:JSON.stringify(bank)}:null})}};
+ const response=await financeJournalRoute(new Request('https://staff.example/finance/journal?project=ARC3'),env);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+ const html=await response.text();
+ assert.match(html,/href="https:\/\/staff\.example\/finance\/advances\?id=r">PJUM-2026-1<\/a>/);
+ assert.match(html,/id="buku-besar"/);
+ assert.match(html,/href="\?project=ARC3&amp;um=[^"&]+#jurnal"/);
+});test('historical closed PJUM is recognized and reporting status is distinct from disbursement',async()=>{
  const {legacyAdvances}=await import('../src/advance-legacy.mjs');
  const archive=[{id:'old',type:'UM',amount:100,project:'ARC3',status:'Dicairkan',submitter:'Owner'},{id:'report',type:'PJUM',parentUmId:'old',amount:100,project:'ARC3',status:'Ditutup'},{id:'pending',type:'UM',amount:50,project:'ARC3',status:'Dicairkan'}];
  const data=integrateFinance(archive,[],bank);
