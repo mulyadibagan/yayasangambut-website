@@ -373,7 +373,24 @@ export async function advancesRoute(req,env,u,ctx){
  if(['return','report_return'].includes(action))changes.note=string(body.note,4000);
  else if(['check','approve','report_check','report_approve'].includes(action))changes.note=string(body.note||'',4000,false);
  if(action==='disburse'){
-  await proof(env,id,'payment');changes.paid_date=date(body.date);if(changes.paid_date>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}))fail(400,'Tanggal pencairan tidak boleh di masa depan.');changes.payment_reference=string(body.reference,160);snapshot.amount=row.total;snapshot.date=changes.paid_date;snapshot.reference=changes.payment_reference;
+  changes.paid_date=date(body.date);
+  if(changes.paid_date>today())fail(400,'Tanggal pencairan tidak boleh di masa depan.');
+  changes.payment_reference=string(body.reference,160);
+  const normalizeRef=value=>String(value??'').trim().replace(/^(?:CK|JM)[ -]*/i,'').replace(/^0+(?=\d+$)/,'');
+  const reference=normalizeRef(changes.payment_reference);
+  const setting=await q(env,"SELECT setting_value FROM finance_settings WHERE setting_key=?", 'finance_bank_history_v1').first();
+  const matches=(setting?JSON.parse(setting.setting_value).rows??[]:[]).filter(bank=>
+   /^[A-Za-z0-9][A-Za-z0-9/-]*$/.test(reference)&&bank.date===changes.paid_date&&!bank.dateIssue&&bank.credit===0&&bank.debit===Math.round(row.total*100)&&
+   [bank.reference,/^(?:CK|JM)[ -]+(\d+)/i.exec(bank.description)?.[1]].some(value=>normalizeRef(value)===reference));
+  if(matches.length===1){
+   const bank=matches[0];
+   const canonical=/^(?:CK|JM)[ -]+(\d+)/i.exec(bank.description)?.[1];
+   if(canonical)changes.payment_reference=canonical.padStart(8,'0');
+   snapshot.bankTransactionId=bank.id;
+  }else{
+   await proof(env,id,'payment');
+  }
+  snapshot.amount=row.total;snapshot.date=changes.paid_date;snapshot.reference=changes.payment_reference;
  }
  if(action==='report'){const data=advanceInput(body,true);changes.report=JSON.stringify(data);changes.actual=data.total;Object.assign(snapshot,data);}
  if(action==='report_submit'){
