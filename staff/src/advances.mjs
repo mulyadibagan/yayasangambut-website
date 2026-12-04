@@ -217,7 +217,7 @@ export async function advancesRoute(req,env,u,ctx){
  if(!advanceAccess(u))fail(403,'Pengajuan UM hanya tersedia untuk Mulyadi, Zamharir, dan Riena.');
  if(req.method!=='GET'&&req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const path=new URL(req.url).pathname,prefix='/finance/advances';
- if(path.startsWith(prefix+'/api/'))await reconcileAdvanceDisbursements(env);
+ if(req.method==='GET'&&path===prefix+'/api')await reconcileAdvanceDisbursements(env);
  if([prefix,prefix+'/'].includes(path)&&req.method==='GET')return new Response(advancesPage(),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  if(path===prefix+'/budget'&&req.method==='GET')return new Response(budgetPage(await loadBudget(env),manager(u)),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  if(path===prefix+'/api/budget'){
