@@ -95,10 +95,9 @@ export function projectReceiptDonor(project){
  const label=projectLabel(project);
  const key=label.toLowerCase().replace(/[^a-z0-9]/g,'');
  if(/^aramco(?:phase(?:[123]|i{1,3}|1dan2|1and2))?$/.test(key))return 'Aramco';
- if(/^(?:gec|globalenvironmentcentre|spm(?:cls(?:riau)?|gskyg|gec(?:20)?\d{2}|yg(?:20\d{2})?|(?:20)?\d{2})|g31bgklsyg|bgklsyg|cdp(?:2022)?|mahfsatraining|fcpmangrove|sagu|iucnpeatauger|apmsreview|takesmpem)$/.test(key))return 'GEC';
+ if(/^(?:gec|globalenvironmentcentre|spm(?:cls(?:riau)?|gskyg|gec(?:20)?\d{2}|yg(?:20\d{2})?|(?:20)?\d{2})|g31bgklsyg|bgklsyg|cdp(?:2022)?|mahfsatraining|fcpmangrove|sagu|iucnpeatauger|apmsreview|takesmpem|rspo|rspobmps(?:distribution|kalteng))$/.test(key))return 'GEC';
  if(/^aliansikolibri(?:corefund20\d{2})?$/.test(key)||/^corefund20\d{2}$/.test(key)||key==='restorasiimboputui')return 'Aliansi Kolibri';
  if(/^(?:bpdp(?:ks)?(?:bengkalis|siak)?|bpdpksbengkalissiak)$/.test(key))return 'BPDPKS';
- if(/^(?:rspo|rspobmps(?:distribution|kalteng))$/.test(key))return 'RSPO';
  if(/^(?:wilmar|wilmarcarbon(?:assessment)?)$/.test(key))return 'Wilmar';
  return label;
 }
