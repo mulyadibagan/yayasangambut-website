@@ -146,7 +146,6 @@ export function integrateFinance(archive,workflows,history){
 
 export async function readIntegratedFinance(env,archive){
  if(!archive)archive=(await env.DB.prepare('SELECT * FROM finance_requests').all()).results;
- const workflows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
  const setting=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();
  const reconciliation=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first();
  const sourceMetadata=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_archive_metadata_v1'").first();
@@ -155,6 +154,11 @@ export async function readIntegratedFinance(env,archive){
   const config=reconciliation?JSON.parse(reconciliation.setting_value):{};
   history.verifiedReturns=[...(config.umReturns||[]),...(config.reportedUmReturns||[])];
  }
+ if(history?.rows?.length){
+  const {reconcileAdvanceDisbursements}=await import('./advances.mjs');
+  await reconcileAdvanceDisbursements(env,history);
+ }
+ const workflows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
  const combined=mergeFinanceMetadata(archive,sourceMetadata?JSON.parse(sourceMetadata.setting_value):[]);
  return {...integrateFinance(combined,workflows,history),asOf:new Date().toISOString()};
 }
