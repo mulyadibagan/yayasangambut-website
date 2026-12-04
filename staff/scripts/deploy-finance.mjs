@@ -18,6 +18,7 @@ import {applyTerminDisplay} from './finance-termin-display.mjs';
 import {applyPayrollBridge} from './finance-payroll-bridge.mjs';
 import {applyFinanceReactShell} from './finance-react-shell.mjs';
 import {applyUmReturnIntegration} from './finance-um-return-display.mjs';
+import {applySpmJointAdvance} from './finance-spm-joint-advance.mjs';
 import {applyReviewDisplay} from './finance-review-display.mjs';
 import {applyFinancePresentation} from './finance-presentation.mjs';
 const root=resolve('finance-runtime');
@@ -31,20 +32,6 @@ const extracted=spawnSync('tar',['-xzf','-','-C',root],{input:archive});
 if(extracted.status!==0)throw Error('Cannot extract private finance archive.');
 function run(cmd,args,cwd=root){const r=spawnSync(cmd,args,{cwd,stdio:'inherit',env:{...process.env,CI:'true',WRANGLER_SEND_METRICS:'false'}});if(r.status!==0)throw Error('Finance preparation failed: '+cmd);}
 run('npm',['ci','--ignore-scripts']);
-
-// Report only source structure needed to locate the SPM-CLS budget renderer.
-for(const file of await readdir(resolve(root,'app'))){
- if(!/\.(tsx?|jsx?)$/.test(file)||!/project|spm|budget/i.test(file))continue;
- const source=await readFile(resolve(root,'app',file),'utf8');
- const index=source.indexOf('UM kumulatif');
- if(index<0)continue;
- const render=source.slice(index,index+5500);
- const fields=[...new Set(render.match(/\b(?:row|item|activity|entry|totals|summary)\??\.[A-Za-z_$][\w$]*/g)||[])];
- const iterators=[...new Set(render.match(/\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\.map\(\s*\(?[A-Za-z_$][\w$]*/g)||[])];
- const imports=[...source.matchAll(/from ['"](\.\/[a-z][a-z0-9-]*(?:\.[a-z]+)?)['"]/g)].map(m=>m[1]).filter(p=>/spm|budget|dossier|report|records/.test(p));
- console.log('SPM-CLS budget renderer structure '+JSON.stringify({file,fields,iterators,imports}));
-}
-
 const account=process.env.CLOUDFLARE_ACCOUNT_ID,database=process.env.STAFF_D1_DATABASE_ID;
 if(!/^[a-f0-9]{32}$/i.test(account||'')||!/^[-a-f0-9]{36}$/i.test(database||''))throw Error('Invalid account or database configuration.');
 const base=`https://api.cloudflare.com/client/v4/accounts/${account}`;
@@ -173,6 +160,7 @@ await (await import('./finance-email-telemetry.mjs')).applyEmailTelemetry(root);
 await applyFinancePresentation(root);
 await applyDonationSalary(root);
 await applyLiveFinanceIntegration(root,query);
+await applySpmJointAdvance(root);
 run('npm',['run','build']);
 // Verify new bank-derived donation archives independently of the fixed historical fixture.
 const updatedBank=(await import(pathToFileURL(resolve(root,'app/bank-statement-2026.ts')).href+'?verified-updates')).bankStatement2026;
