@@ -1,4 +1,4 @@
-import {readFile,writeFile,copyFile} from 'node:fs/promises';
+import {readFile,writeFile,copyFile,stat} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 
@@ -35,7 +35,8 @@ export async function applyAdvanceArchiveDisplay(root,rows){
  const spmPath=resolve(root,'app/gmail-2026-records.ts');
  const spmSource=await readFile(spmPath,'utf8');
  const markerSpm='// Verified SPM-CLS joint advance bank link.';
- if(!spmSource.includes(markerSpm))await writeFile(spmPath,spmSource+`
+ const bankSource=await stat(resolve(root,'app/bank-statement-2026.ts'),{throwIfNoEntry:false});
+ if(bankSource?.isFile()&&!spmSource.includes(markerSpm))await writeFile(spmPath,spmSource+`
 ${markerSpm}
 import {bankStatement2026 as spmBankStatement} from './bank-statement-2026.ts';
 const spmAdvanceMatches=gmail2026Records.filter(row=>row.type==='UM'&&row.documentNumber==='05/YG_SPMCLS/11/2026'&&row.amount===86160000);
