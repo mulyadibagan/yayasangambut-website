@@ -184,14 +184,14 @@ export async function reconcileAdvanceDisbursements(env,history){
   if(!number||!/^\d+\/[^/]+\/\d{2}\/\d{4}$/.test(number))continue;
   const matches=[];
   for(const bank of history.rows){
-   if(!bank.id||!bank.date||bank.dateIssue||bank.date>today()||bank.date<row.created_at.slice(0,10)||bank.credit!==0||bank.debit<=0||bank.debit!==Math.round(row.total*100))continue;
+   if(!bank.id||!bank.date||bank.dateIssue||bank.date>today()||bank.credit!==0||bank.debit<=0||bank.debit!==Math.round(row.total*100))continue;
    const check=/^(?:CK|JM)[ -]+(\d+)/i.exec(bank.description)?.[1];
    const reference=check?check.padStart(8,'0'):String(bank.reference??'').trim();
    const key=normalizeRef(reference);
    if(!key||used.has(key))continue;
    const tokens=String(bank.description??'').toUpperCase().match(/[A-Z0-9_/-]+/g)||[];
    const knownPayment=known.get(number)===key&&bank.date==='2026-11-25';
-   if(knownPayment||tokens.includes(number.toUpperCase()))matches.push({bank,reference,key});
+   if(knownPayment||(bank.date>=row.created_at.slice(0,10)&&tokens.includes(number.toUpperCase())))matches.push({bank,reference,key});
   }
   if(matches.length===1)candidates.push({row,...matches[0]});
  }
