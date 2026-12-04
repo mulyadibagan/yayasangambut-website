@@ -3,6 +3,7 @@ const norm=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim();
 const number=r=>norm(r.umNumber||r.documentNumber||'').replace(/\s/g,'');
 const amount=r=>Number(r.advanceAmount??r.amount??0);
 const paid=r=>r.status==='Dicairkan'||r.bankStatus==='Cocok'&&Number(r.bankAmount)===amount(r);
+const isSpmJointAdvance=r=>number(r)==='05/yg_spmcls/11/2026'&&amount(r)===86160000;
 const inactive=r=>['Ditolak','Dibatalkan','Draf'].includes(r.status);
 export function archiveIdentity(r){
  const n=number(r);if(n)return 'number:'+n;
@@ -12,6 +13,9 @@ export function archiveIdentity(r){
 export function archiveAllocations(source,r){
  const explicit=r.allocations||[];
  if(explicit.length&&explicit.every(x=>source.activities.some(a=>a.code===x.code))&&explicit.reduce((n,x)=>n+x.amount,0)===amount(r))return explicit;
+ if(source.id==='SPMCLS'&&isSpmJointAdvance(r)&&['1.1.3','2.1.1'].every(code=>source.activities.some(a=>a.code===code))){
+  return [{code:'1.1.3',amount:77160000},{code:'2.1.1',amount:9000000}];
+ }
  const exact=source.activities.find(a=>a.code===r.code);
  if(exact)return [{code:exact.code,amount:amount(r)}];
  const candidates=source.activities.filter(a=>norm(r.title).includes(norm(a.name)));
@@ -46,6 +50,8 @@ export function syncArchive(source,records){
  const unallocated=archive.filter(r=>!r.paid&&!r.allocations.length).length;
  return {...source,archive,unallocated,activities:source.activities.map(a=>{
   const paidRows=archive.filter(r=>r.paid),legacyUm=paidRows.reduce((n,r)=>n+(r.allocations.find(x=>x.code===a.code)?.amount||0),0),legacyRealized=paidRows.filter(r=>r.allocations.length===1&&r.allocations[0].code===a.code).reduce((n,r)=>n+r.reported,0);
-  return {...a,...(source.liveBudget?{legacyUm,legacyRealized,legacyCommitted:Math.max(legacyUm,legacyRealized)}:{}),archivePending:archive.filter(r=>!r.paid).reduce((n,r)=>n+(r.allocations.find(x=>x.code===a.code)?.amount||0),0),archiveOutstanding:paidRows.filter(r=>r.allocations.length===1&&r.allocations[0].code===a.code).reduce((n,r)=>n+Math.max(0,r.allocations[0].amount-r.reported-r.returned),0)};
+  const verifiedJoint=source.id==='SPMCLS'&&paidRows.some(r=>r.number==='05/yg_spmcls/11/2026'&&r.allocations.some(x=>x.code===a.code));
+  const committedUm=verifiedJoint?Math.max(a.legacyUm||0,legacyUm):a.legacyUm;
+  return {...a,...(verifiedJoint&&!source.liveBudget?{legacyUm:committedUm,legacyCommitted:Math.max(a.legacyCommitted||0,committedUm)}:{}),...(source.liveBudget?{legacyUm,legacyRealized,legacyCommitted:Math.max(legacyUm,legacyRealized)}:{}),archivePending:archive.filter(r=>!r.paid).reduce((n,r)=>n+(r.allocations.find(x=>x.code===a.code)?.amount||0),0),archiveOutstanding:paidRows.filter(r=>r.allocations.length===1&&r.allocations[0].code===a.code).reduce((n,r)=>n+Math.max(0,r.allocations[0].amount-r.reported-r.returned),0)};
  })};
 }
