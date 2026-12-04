@@ -168,13 +168,19 @@ async function mutate(env,row,u,action,changes,snapshot={},allocation=null){
  }catch(e){if(String(e.message).includes('ADVANCE_BUDGET_EXCEEDED'))fail(409,'Pengajuan melebihi sisa pagu kegiatan atau pagu telah digunakan pengajuan lain. Muat ulang anggaran.');if(String(e.message).includes('UNIQUE constraint failed'))fail(409,'Referensi pembayaran sudah digunakan.');throw e;}
  return read(env,row.id);
 }
-export async function reconcileAdvanceDisbursements(env,history){
- if(history===undefined){
-  const setting=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?','finance_bank_history_v1').first();
-  history=setting?JSON.parse(setting.setting_value):null;
+async function advanceBankHistory(env){
+ try{
+  const setting=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();
+  return setting?JSON.parse(setting.setting_value):null;
+ }catch(error){
+  if(/no such table: finance_settings\b/.test(String(error.message)))return null;
+  throw error;
  }
+}
+export async function reconcileAdvanceDisbursements(env,history){
+ if(history===undefined)history=await advanceBankHistory(env);
  if(!history?.rows?.length)return;
- const rows=(await q(env,"SELECT * FROM yg_advance_requests WHERE status='approved' OR payment_reference IS NOT NULL").all()).results;
+ const rows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
  const normalizeRef=value=>String(value??'').trim().replace(/^(?:CK|JM)[ -]*/i,'').replace(/^0+(?=\d+$)/,'').toUpperCase();
  const used=new Set(rows.map(row=>normalizeRef(row.payment_reference)).filter(Boolean));
  const known=new Map([['02/YG-APRDYN/11/2026','699038'],['03/YG_Sav/11/2026','699039']]);
@@ -416,8 +422,8 @@ export async function advancesRoute(req,env,u,ctx){
   changes.payment_reference=string(body.reference,160);
   const normalizeRef=value=>String(value??'').trim().replace(/^(?:CK|JM)[ -]*/i,'').replace(/^0+(?=\d+$)/,'');
   const reference=normalizeRef(changes.payment_reference);
-  const setting=await q(env,"SELECT setting_value FROM finance_settings WHERE setting_key=?", 'finance_bank_history_v1').first();
-  const matches=(setting?JSON.parse(setting.setting_value).rows??[]:[]).filter(bank=>
+  const history=await advanceBankHistory(env);
+  const matches=(history?.rows??[]).filter(bank=>
    /^[A-Za-z0-9][A-Za-z0-9/-]*$/.test(reference)&&bank.date===changes.paid_date&&!bank.dateIssue&&bank.credit===0&&bank.debit===Math.round(row.total*100)&&
    [bank.reference,/^(?:CK|JM)[ -]+(\d+)/i.exec(bank.description)?.[1]].some(value=>normalizeRef(value)===reference));
   if(matches.length===1){
