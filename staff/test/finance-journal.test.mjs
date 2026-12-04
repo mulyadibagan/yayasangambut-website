@@ -20,7 +20,8 @@ test('a PJUM clears the advance and only a verified return debits bank', () => {
   const cleared = preview(10000, 7500, 2500, 0);
   assert.deepEqual(cleared.entries.at(-1), {
     stage: 'Setoran kembali terverifikasi', debit: 'Bank', credit: 'Uang muka kegiatan',
-    amount: 2500, source: '01/PJUM', advance: '01/UM',
+    amount: 2500, source: '01/PJUM', advance: '01/UM', requestId: 'um-1',
+    reports: [{number: '01/PJUM', approved: true}],
   });
 });
 

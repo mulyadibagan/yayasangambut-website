@@ -50,14 +50,16 @@ export function journalPreview(project) {
     }
 
     const add = (stage, debit, credit, amount, reports = []) => {
-      if (amount > 0) entries.push({stage, debit, credit, amount, reports, advance: request.number, requestId: request.id});
+      if (amount > 0) entries.push({stage, debit, credit, amount, reports,
+        source: reports.map(report => report.number).join(', ') || request.number,
+        advance: request.number, requestId: request.id});
     };
     const appliedAdvance = Math.min(request.amount, request.approved);
     add('Pencairan UM', advance, bank, request.amount);
     add('Realisasi PJUM', expense, advance, appliedAdvance, approvedReports);
     add('Selisih lebih PJUM', expense, payable, request.approved - appliedAdvance, approvedReports);
-    add('Setoran kembali terverifikasi', bank, advance, request.refund);
-    add('Penggantian biaya terverifikasi', payable, bank, request.reimbursement);
+    add('Setoran kembali terverifikasi', bank, advance, request.refund, approvedReports);
+    add('Penggantian biaya terverifikasi', payable, bank, request.reimbursement, approvedReports);
   }
   return {entries, issues};
 }
@@ -145,7 +147,7 @@ ${messages.length ? `<h3>Perlu diperiksa</h3><ul>${messages.map(message => `<li>
 <tbody>${reconciliationRows || '<tr><td colspan="5">Belum ada pencairan UM.</td></tr>'}</tbody></table></div>
 </section>
 <section id="jurnal"><h2>Usulan jurnal</h2>
-<div class="table-wrap"><table><thead><tr><th>UM</th><th>Dokumen sumber</th><th>Tahap</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead>
+<div class="table-wrap"><table><thead><tr><th>UM</th><th>Dokumen terkait</th><th>Tahap</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead>
 <tbody>${rows || '<tr><td colspan="6">Belum ada usulan jurnal untuk proyek ini.</td></tr>'}</tbody></table></div>
 <p>Total jurnal · Debit ${money(journalTotal)} · Kredit ${money(journalTotal)}</p>
 </section>
