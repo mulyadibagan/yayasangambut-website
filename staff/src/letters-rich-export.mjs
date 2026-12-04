@@ -1,7 +1,8 @@
+import {decreeDocument} from '../public/letter-decree.js';
 import {isMou,mouDocument} from '../public/letter-mou.js';
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
 import {cleanDocument,plainDocument,escapeText,taskDocument} from '../public/letter-content.js';
-const content=r=>isMou(r.data)?mouDocument(r.data,r.number):r.data.kind==='SPT'?taskDocument(r.data):r.data.bodyFormat==='rich-v1'?cleanDocument(r.data.bodyDoc):plainDocument(r.data.body);
+const content=r=>r.data.kind==='SK'?decreeDocument(r.data,r.number):isMou(r.data)?mouDocument(r.data,r.number):r.data.kind==='SPT'?taskDocument(r.data):r.data.bodyFormat==='rich-v1'?cleanDocument(r.data.bodyDoc):plainDocument(r.data.body);
 const xml=escapeText;
 export function richWord(r,dateLabel){
  let num=0;const numbering=[];
@@ -17,11 +18,11 @@ export function richWord(r,dateLabel){
  let body=r.status==='issued'?'':simple('DRAFT - BELUM TERBIT',{runs:[{text:'DRAFT - BELUM TERBIT',bold:true}]});
  if(r.data.kind==='SPT')body+=simple(dateLabel(r.data.date),{align:'right',space:0},{keep:true})+simple('SURAT PERINTAH TUGAS',{align:'center',space:0,runs:[{text:'SURAT PERINTAH TUGAS',bold:true}]},{keep:true})+simple('Nomor: '+(r.number||'Belum dialokasikan'),{align:'center',space:18},{keep:true});
  else if(['PNY','SKR'].includes(r.data.kind))body+=simple(r.data.kind==='SKR'?r.data.subject.toLocaleUpperCase('id-ID'):r.data.subject,{align:'center',space:6,runs:[{text:r.data.kind==='SKR'?r.data.subject.toLocaleUpperCase('id-ID'):r.data.subject,bold:true}]},{size:26,keep:true})+simple('Nomor: '+(r.number||'Belum dialokasikan'),{align:'center',space:12},{keep:true});
- else if(isMou(r.data)){}
+ else if(isMou(r.data)||r.data.kind==='SK'){}
  else{body+=simple(`Nomor Surat\t: ${r.number||'Belum dialokasikan'}\t${dateLabel(r.data.date)}`,{space:0},{tabs:true,keep:true})+simple('Perihal\t: '+r.data.subject,{space:0},{tabs:true,keep:true})+simple('Lampiran\t: '+(r.data.attachments||'-'),{space:15},{tabs:true,keep:true});for(const t of ['Kepada Yth.',r.data.recipient,r.data.institution,r.data.address||'Di tempat'].filter(Boolean))body+=simple(t,{space:0},{keep:true});body+=simple('',{space:10});}
  body+=content(r).blocks.map(block).join('');
  const statement=['PNY','SKR'].includes(r.data.kind),align=statement?'right':'left';
- if(!isMou(r.data)){body+=simple(statement?`${r.data.statementPlace||'Pekanbaru'}, ${dateLabel(r.data.date)}`:'Hormat kami,',{align,space:r.data.kind==='SKR'?6:70},{before:180,keep:true});
+ if(!isMou(r.data)){body+=simple(statement?`${r.data.statementPlace||'Pekanbaru'}, ${dateLabel(r.data.date)}`:r.data.kind==='SK'?'Yayasan Gambut':'Hormat kami,',{align,space:r.data.kind==='SKR'?6:70},{before:180,keep:true});
  if(r.data.kind==='SKR')body+=simple('Dibuat oleh,',{align,space:64},{keep:true});
  body+=simple('Mulyadi',{align,runs:[{text:'Mulyadi',bold:true}],space:0},{keep:true})+simple('Direktur Yayasan Gambut',{align,space:0});
  }
@@ -57,10 +58,10 @@ export async function richPdf(r,logoBytes,letterhead,signatureBytes,dateLabel){
  start();if(r.status!=='issued')simple('DRAFT - BELUM TERBIT',{runs:[{text:'DRAFT - BELUM TERBIT',bold:true}]});
  if(r.data.kind==='SPT'){simple(dateLabel(r.data.date),{align:'right',space:0});simple('SURAT PERINTAH TUGAS',{align:'center',runs:[{text:'SURAT PERINTAH TUGAS',bold:true}],space:0});simple('Nomor: '+(r.number||'Belum dialokasikan'),{align:'center',space:18});}
  else if(['PNY','SKR'].includes(r.data.kind)){simple(r.data.kind==='SKR'?r.data.subject.toLocaleUpperCase('id-ID'):r.data.subject,{align:'center',fontSize:13,runs:[{text:r.data.kind==='SKR'?r.data.subject.toLocaleUpperCase('id-ID'):r.data.subject,bold:true}],space:6});simple('Nomor: '+(r.number||'Belum dialokasikan'),{align:'center',space:12});}
- else if(isMou(r.data)){}
+ else if(isMou(r.data)||r.data.kind==='SK'){}
  else{const date=dateLabel(r.data.date);page.drawText(date,{x:right-fonts.normal.widthOfTextAtSize(date,size),y:y-size,size,font:fonts.normal});simple('Nomor Surat: '+(r.number||'Belum dialokasikan'),{space:0},{available:width-115});simple('Perihal: '+r.data.subject,{space:0});simple('Lampiran: '+(r.data.attachments||'-'),{space:15});for(const t of ['Kepada Yth.',r.data.recipient,r.data.institution,r.data.address||'Di tempat'].filter(Boolean))simple(t,{space:0});y-=10;}
  for(const b of content(r).blocks){if(b.type==='paragraph')paragraph(b);else if(b.type==='list')b.items.forEach((item,i)=>paragraph(item,{marker:b.ordered?(b.start+i)+'.':'\u2022'}));else table(b);}
- if(!isMou(r.data)){const statement=['PNY','SKR'].includes(r.data.kind),x=statement?right-225:left,w=statement?225:width,closing=statement?`${r.data.statementPlace||'Pekanbaru'}, ${dateLabel(r.data.date)}`:'Hormat kami,';ensure(10+lines({runs:[{text:closing}]},w).length*leading+84+leading*2+(r.data.kind==='SKR'?leading:0));y-=10;
+ if(!isMou(r.data)){const statement=['PNY','SKR'].includes(r.data.kind),x=statement?right-225:left,w=statement?225:width,closing=statement?`${r.data.statementPlace||'Pekanbaru'}, ${dateLabel(r.data.date)}`:r.data.kind==='SK'?'Yayasan Gambut':'Hormat kami,';ensure(10+lines({runs:[{text:closing}]},w).length*leading+84+leading*2+(r.data.kind==='SKR'?leading:0));y-=10;
  simple(closing,{align:statement?'right':'left',space:0},{x,available:w});
  if(r.data.kind==='SKR')simple('Dibuat oleh,',{align:'right',space:0},{x,available:w});
  if(signature)page.drawImage(signature,{x:statement?right-105:left-6,y:y-88,width:105,height:105});y-=84;
