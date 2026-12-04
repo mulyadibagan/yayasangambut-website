@@ -18,6 +18,33 @@ export function verifiedSpmAdvance(records, mutations) {
   return {...requests[0], year: 2026, bankDate: debits[0].postedAt, bankStatus: 'Cocok', status: 'Dicairkan'};
 }
 
+export function spmSecondInstallment(rows) {
+  const matches = rows.filter(row => normalize(row.project).replace(/-/g, '') === 'SPMCLS' &&
+    row.date === '2026-11-13' && row.credit === 13796400000 &&
+    /\b(?:pencairan\s+kedua|termin\s*(?:2|kedua))\b/i.test(row.description) &&
+    /\b11\/YG-GEC\/26\b/i.test(row.description));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+async function applySecondInstallment(app, rows) {
+  const receipt = spmSecondInstallment(rows);
+  if (!receipt) throw Error('SPM-CLS second installment requires one matching bank credit.');
+  const budgetPath = resolve(app, 'spm-cls-budget.ts');
+  const viewPath = resolve(app, 'spm-cls-activity-review.tsx');
+  const [budget, view] = await Promise.all([readFile(budgetPath, 'utf8'), readFile(viewPath, 'utf8')]);
+  const milestone = /^([^\n]*Termin kedua · 40%[^\n]*)$/m;
+  const previous = budget.match(milestone)?.[1];
+  const alert = /<p className="spm-reporting-alert"><b>Perlu konfirmasi ke GEC:<\/b>[^<]*<\/p>/;
+  const date = new Intl.DateTimeFormat('id-ID', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'}).format(new Date(receipt.date));
+  if (!previous?.includes('status: "Perlu disiapkan"') || !alert.test(view)) throw Error('SPM-CLS donor schedule source changed.');
+  const updated = previous.replace('status: "Perlu disiapkan"', 'status: "Selesai"')
+    .replace(/note: "[^"]*"/, `note: "Diterima ${date} · Invoice 11/YG-GEC/26 · cocok dengan mutasi bank"`);
+  await Promise.all([
+    writeFile(budgetPath, budget.replace(milestone, () => updated)),
+    writeFile(viewPath, view.replace(alert, message => `{spmClsMilestones.some(item=>item.label.startsWith('Termin kedua')&&item.status!=='Selesai')&&${message}}`)),
+  ]);
+}
+
 export async function applySpmJointAdvance(root) {
   const app = resolve(root, 'app');
   const source = name => pathToFileURL(resolve(app, name)).href;
@@ -53,4 +80,5 @@ function withSpmJointAdvance(records:SpmBudgetRecord[], include2026:boolean):Spm
   await writeFile(path, content.replace(signature, helper + signature.replace('managementActual=0', 'managementActual=0,include2026=false'))
     .replace(anchor, 'const scoped=withSpmJointAdvance(records,include2026).filter(isSpmClsRecord)')
     .replace(call, 'spmClsBudgetRows(records,managementActual,year===2026)'));
+  await applySecondInstallment(app, history.rows);
 }
