@@ -5,18 +5,37 @@ import history from './finance-history.json';
 import {aprilCash} from './april-cash-policy';
 const money=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
 const date=(s:string)=>s?new Date(s+'T12:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}):'—';
+// Contract end dates for projects with a confirmed reporting period.
+const projectEnds: Record<string,string> = {
+ 'Aramco Phase 3':'2026-12-31',
+ 'Penabulu':'2027-02-28',
+ 'SPM-CLS':'2027-03-31',
+ 'APRIL Dayun':'2027-09-14',
+};
+function orderedProjects(nodes:ReactNode){
+ const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
+ function end(node:ReactNode){
+  if(!isValidElement<{children?:ReactNode}>(node))return '';
+  const title=Children.toArray(node.props.children).map(child=>
+    isValidElement<{children?:ReactNode}>(child)?child.props.children:child)
+   .filter(child=>typeof child==='string').join(' ').trim();
+  const match=Object.keys(projectEnds).find(name=>title===name||title.startsWith(name+' '));
+  return match&&projectEnds[match]>=today?projectEnds[match]:'';
+ }
+ return Children.toArray(nodes).sort((a,b)=>(end(a)||'9999').localeCompare(end(b)||'9999'));
+}
 export function AprilProjectShell({children}:{children:ReactNode}){
  const [active,setActive]=useState(false);
  function controls(node:ReactNode):ReactNode{return Children.map(node,child=>{
   if(!isValidElement(child))return child;const el=child as ReactElement<any>,p=el.props;
-  if(el.type==='select')return cloneElement(el,{value:active?'__APRIL':p.value,onChange:(e:any)=>{if(e.target.value==='__APRIL')setActive(true);else{setActive(false);p.onChange?.(e);}}},p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>);
+  if(el.type==='select')return cloneElement(el,{value:active?'__APRIL':p.value,onChange:(e:any)=>{if(e.target.value==='__APRIL')setActive(true);else{setActive(false);p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>]));
   return p.children?cloneElement(el,{},controls(p.children)):el;
  });}
  function tabs(node:ReactNode):ReactNode{return Children.map(node,child=>{if(!isValidElement(child))return child;const el=child as ReactElement<any>;return cloneElement(el,el.props.role==='tab'?{'aria-selected':active?false:el.props['aria-selected'],onClick:(e:any)=>{setActive(false);el.props.onClick?.(e);}}:{},el.props.children);});}
  return <section className="project-dossier">{Children.map(children,child=>{
   if(!isValidElement(child))return active?null:child;const el=child as ReactElement<any>;
   if(el.props.className==='dossier-topbar')return controls(el);
-  if(el.props.className==='dossier-project-rail')return <Fragment>{cloneElement(el,{},tabs(el.props.children),<button type="button" role="tab" aria-selected={active} onClick={()=>setActive(true)}><b>APRIL Dayun</b><small>2026–2027</small></button>)}{active&&<AprilCashflow />}</Fragment>;
+  if(el.props.className==='dossier-project-rail')return <Fragment>{cloneElement(el,{},orderedProjects([tabs(el.props.children),<button key="APRIL" type="button" role="tab" aria-selected={active} onClick={()=>setActive(true)}><b>APRIL Dayun</b><small>2026–2027</small></button>]))}{active&&<AprilCashflow />}</Fragment>;
   if(el.type==='style')return el;
   return active?null:el;
  })}<style>{'.dossier-rollforward .april-metric-value{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.april-budget-detail{margin:16px 0;border-top:1px solid #dbe3de;padding-top:16px}.april-budget-detail summary{cursor:pointer;font-weight:700}.april-budget-detail table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:12px}.april-budget-detail th,.april-budget-detail td{padding:10px 12px;border-bottom:1px solid #e3e9e5;text-align:left}.april-budget-detail .amount{text-align:right;white-space:nowrap}.april-budget-detail .scroll{overflow:auto}@media(max-width:640px){.april-budget-detail th,.april-budget-detail td{padding:8px}}'}</style></section>;
