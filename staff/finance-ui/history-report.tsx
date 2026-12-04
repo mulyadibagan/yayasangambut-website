@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useMemo,useState,type FormEvent} from 'react';
 import source from './finance-history.json';
-import {summarize,summarizeProjectReceipts} from './finance-history-policy.js';
+import {projectReceiptDonor,summarize,summarizeProjectReceipts} from './finance-history-policy.js';
 import './finance-history.css';
 const money=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100);
 const date=(s:string)=>!s?'Tanggal belum pasti':new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(s+'T00:00:00Z'));
@@ -81,7 +81,7 @@ export function ProjectIncomeSummary({full=false}:{full?:boolean}){
   if(name)query.set('project',name);
   return '/finance/project-income'+(query.size?'?'+query:'')+(name?'#project-receipt-transactions':'');
  };
- const transactions=useMemo(()=>full?combined.rows.filter(row=>row.projectIncome&&(!year||row.year===year)&&(!project||row.project===project)).sort((a,b)=>Number(b.year)-Number(a.year)):[],[combined,year,project,full]);
+ const transactions=useMemo(()=>full?combined.rows.filter(row=>row.projectIncome&&(!year||row.year===year)&&(!project||(row.project===project||projectReceiptDonor(row.project)===project))).sort((a,b)=>Number(b.year)-Number(a.year)):[],[combined,year,project,full]);
  async function saveHistory(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   setSaving(true);setMessage('');
@@ -122,16 +122,16 @@ export function ProjectIncomeSummary({full=false}:{full?:boolean}){
     <tbody>{report.years.map((entry:{year:string;incoming:number})=><tr key={entry.year}><th><button type="button" aria-pressed={year===entry.year} onClick={()=>{setYear(entry.year);setProject('');}}>{entry.year}</button></th><td>{money(entry.incoming)}</td><td>{entry.year<'2022'?'Histori proyek':'Mutasi rekening'}</td></tr>)}</tbody>
    </table></div>
   </details>
-  <h3>Rincian per proyek</h3>
-  <div className="history-scroll"><table><thead><tr><th scope="col">Proyek</th><th scope="col">Penerimaan</th><th scope="col">Jumlah</th></tr></thead>
-   <tbody>{report.projects.map((entry:{label:string;incoming:number;count:number})=><tr key={entry.label}><th><a href={details(entry.label)}>{entry.label}</a></th><td>{money(entry.incoming)}</td><td>{entry.count}</td></tr>)}
-   {!report.projects.length&&<tr><td colSpan={3}>Belum ada penerimaan proyek teridentifikasi pada periode ini.</td></tr>}</tbody>
+  <h3>Rincian per donor</h3>
+  <div className="history-scroll"><table><thead><tr><th scope="col">Donor</th><th scope="col">Penerimaan</th><th scope="col">Jumlah</th></tr></thead>
+   <tbody>{report.donors.map((entry:{label:string;incoming:number;count:number})=><tr key={entry.label}><th><a href={details(entry.label)}>{entry.label}</a></th><td>{money(entry.incoming)}</td><td>{entry.count}</td></tr>)}
+   {!report.donors.length&&<tr><td colSpan={3}>Belum ada penerimaan proyek teridentifikasi pada periode ini.</td></tr>}</tbody>
   </table></div>
   <p className="history-note project-receipts-note">Histori 2020–2021 berasal dari rekap penerimaan proyek. Mulai 2022, nilai penerimaan mengikuti mutasi rekening.</p>
   {!full&&<a className="project-receipts-link" href="/finance/project-income">Buka laporan penerimaan proyek →</a>}
   {full&&<section id="project-receipt-transactions" className="history-transactions">
    <h3>Rincian penerimaan{project?' · '+project:''}</h3>
-   {project&&<button type="button" onClick={()=>setProject('')}>Semua proyek</button>}
+   {project&&<button type="button" onClick={()=>setProject('')}>Semua donor</button>}
    <div className="history-scroll"><table><thead><tr><th>Tahun</th><th>Proyek</th><th>Tanggal</th><th>Uraian / referensi</th><th>Penerimaan</th></tr></thead>
     <tbody>{transactions.map(row=><tr key={row.id}><td>{row.year}</td><th>{row.project}</th><td>{row.rawDate||'—'}</td><td>{row.description}{row.reference&&<small>{row.year<'2022'?'Baris histori ':'Referensi '}{row.reference}</small>}</td><td>{money(row.credit)}</td></tr>)}</tbody>
    </table></div>

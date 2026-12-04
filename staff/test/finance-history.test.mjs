@@ -96,3 +96,20 @@ test('replaces the project income section while retaining adjacent dashboard ite
  assert.match(changed,/<ProjectIncomeSummary \/><section>Saldo bank<\/section>/);
  assert.ok(!changed.includes('transaksi teridentifikasi'));
 });
+
+test('receipt donor rollup keeps transaction values, merges aliases and counts a split once',()=>{
+ const rows=[
+  ['2026:1:0','ARC3',100],['2026:1:1','Aramco Phase 1 dan 2',50],
+  ['2024:2','SPMGEC24',200],['2026:3','SPM-CLS',300],
+  ['2020:1','TAKE-SMPEM',400],['2025:5','Core Fund 2025',500],
+  ['2026:6','Aliansi Kolibri · Core Fund 2026',600],['2026:7','PPCF',700],
+ ].map(([id,project,credit])=>({id,project,credit,debit:0,year:id.slice(0,4),projectIncome:true}));
+ const report={coverage:[],rows};
+ const result=summarizeProjectReceipts(report);
+ assert.deepEqual(Object.fromEntries(result.donors.map(x=>[x.label,[x.incoming,x.count]])),
+  {'Aliansi Kolibri':[1100,2],GEC:[900,3],PPCF:[700,1],Aramco:[150,1]});
+ assert.equal(result.incoming,2850);
+ assert.equal(result.count,7);
+ assert.deepEqual(summarizeProjectReceipts(report,'2024').donors.map(x=>[x.label,x.incoming]),[['GEC',200]]);
+ assert.equal(rows[0].project,'ARC3');
+});
