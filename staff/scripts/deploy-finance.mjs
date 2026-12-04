@@ -161,6 +161,16 @@ await applyFinancePresentation(root);
 await applyDonationSalary(root);
 await applyLiveFinanceIntegration(root,query);
 await applySpmJointAdvance(root);
+const penabuluDossierPath=resolve(root,'app/project-dossier.tsx');
+const penabuluDossier=await readFile(penabuluDossierPath,'utf8');
+const penabuluPanel=/<PenabuluLinkedPanel\b[^>]*\/>/;
+if(!penabuluPanel.test(penabuluDossier))throw Error('Penabulu project panel source changed.');
+const penabuluImport=/(import PenabuluLinkedPanel[^\r\n]+\r?\n)/;
+if(!penabuluImport.test(penabuluDossier))throw Error('Penabulu project panel import changed.');
+await writeFile(penabuluDossierPath,penabuluDossier.replace(penabuluImport,"$1import PenabuluWorkplan from './penabulu-workplan';\n")
+ .replace(penabuluPanel,panel=>'<>'+panel+'<PenabuluWorkplan /></>'));
+await copyFile(new URL('../finance-ui/penabulu-workplan.tsx',import.meta.url),resolve(root,'app/penabulu-workplan.tsx'));
+
 run('npm',['run','build']);
 // Verify new bank-derived donation archives independently of the fixed historical fixture.
 const updatedBank=(await import(pathToFileURL(resolve(root,'app/bank-statement-2026.ts')).href+'?verified-updates')).bankStatement2026;

@@ -64,6 +64,17 @@ export function journalPreview(project) {
   return {entries, issues};
 }
 
+export function submittedJournalEntries(requests) {
+  return requests.filter(request => request.paid && request.underReview > 0).flatMap(request => {
+    const reports = request.reports.filter(report => report.submitted && !report.approved);
+    const remainingAdvance = Math.max(0, request.amount - request.approved - request.refund);
+    const applied = Math.min(remainingAdvance, request.underReview);
+    return [[advance, applied], [payable, request.underReview - applied]]
+      .filter(([, amount]) => amount > 0)
+      .map(([credit, amount]) => ({requestId: request.id, advance: request.number, reports, debit: expense, credit, amount}));
+  });
+}
+
 export async function financeJournalRoute(req, env) {
   const headers = {'Cache-Control': 'private, no-store'};
   if (req.method !== 'GET') {
@@ -101,6 +112,13 @@ export async function financeJournalRoute(req, env) {
     </tr>`).join('')}</tbody>
     <tfoot><tr><th scope="row" colspan="3">Total mutasi akun</th><td>${money(debit)}</td><td>${money(credit)}</td></tr></tfoot></table></div>
   </details>`).join('');
+  const submitted = submittedJournalEntries(selectedRequests);
+  const submittedTotal = submitted.reduce((sum, entry) => sum + entry.amount, 0);
+  const submittedRows = submitted.map(entry => '<tr><th scope="row">' + escape(entry.advance) + '</th><td>' +
+    entry.reports.map(report => sourceLink(report.number, report.url, url.origin)).join(', ') +
+    '</td><td>' + escape(entry.debit) + '</td><td>' + escape(entry.credit) + '</td><td>' + money(entry.amount) + '</td></tr>').join('');
+  const submittedAccounts = accountLedger(submitted).map(account => '<tr><th scope="row">' +
+    escape(account.name) + '</th><td>' + money(account.debit) + '</td><td>' + money(account.credit) + '</td></tr>').join('');
   const journalTotal = entries.reduce((total, entry) => total + entry.amount, 0);
   const reconciliationRows = selectedRequests.filter(request => request.paid).map(request => {
     const balance = request.amount - Math.min(request.amount, request.approved) - request.refund;
@@ -150,9 +168,11 @@ ${messages.length ? `<h3>Perlu diperiksa</h3><ul>${messages.map(message => `<li>
 <div class="table-wrap"><table><thead><tr><th>UM</th><th>Dokumen terkait</th><th>Tahap</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead>
 <tbody>${rows || '<tr><td colspan="6">Belum ada usulan jurnal untuk proyek ini.</td></tr>'}</tbody></table></div>
 <p>Total jurnal · Debit ${money(journalTotal)} · Kredit ${money(journalTotal)}</p>
+${submitted.length ? `<h3>Draf jurnal PJUM menunggu persetujuan</h3><div class="table-wrap"><table><thead><tr><th>UM</th><th>PJUM terkait</th><th>Debit</th><th>Kredit</th><th>Nominal</th></tr></thead><tbody>${submittedRows}</tbody></table></div><p>Total nominal per sisi ${money(submittedTotal)}</p>` : ''}
 </section>
 <section id="buku-besar"><h2>Buku besar UM/PJUM</h2>
 <p>Rincian mutasi berasal dari usulan jurnal dan memakai akun sementara. Saldo awal dan tanggal buku menunggu penetapan Finance.</p>
 ${ledger || '<p>Belum ada mutasi akun.</p>'}
+${submitted.length ? `<h3>Mutasi draf menunggu persetujuan</h3><p>Mutasi draf belum masuk saldo buku besar.</p><div class="table-wrap"><table><thead><tr><th>Akun sementara</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>${submittedAccounts}</tbody></table></div>` : ''}
 </section></main></body></html>`, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
 }
