@@ -113,3 +113,13 @@ test('receipt donor rollup keeps transaction values, merges aliases and counts a
  assert.deepEqual(summarizeProjectReceipts(report,'2024').donors.map(x=>[x.label,x.incoming]),[['GEC',200]]);
  assert.equal(rows[0].project,'ARC3');
 });
+
+test('historical CDP and other partner projects count as GEC without changing receipt records',()=>{
+ const names=['CDP','CDP 2022','MAHFSA Training','FCP Mangrove','Sagu','IUCN Peat Auger'];
+ const rows=names.map((project,index)=>({id:'2022:'+index,project,credit:100,debit:0,year:'2022',projectIncome:true}));
+ rows.push({id:'2022:6',project:'PPCF',credit:200,debit:0,year:'2022',projectIncome:true});
+ const result=summarizeProjectReceipts({coverage:[],rows},'2022');
+ assert.deepEqual(result.donors.map(({label,incoming,count})=>[label,incoming,count]),[['GEC',600,6],['PPCF',200,1]]);
+ assert.equal(result.incoming,800);
+ assert.deepEqual(rows.slice(0,6).map(row=>row.project),names);
+});
