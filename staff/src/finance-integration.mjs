@@ -42,7 +42,8 @@ export function mergeFinanceMetadata(archive,sources){
 
 // A read model only: identifiers link the existing records; no bank transaction
 // or allocation is created from UM/PJUM amounts or uploaded transfer images.
-export function integrateFinance(archive,workflows,history){
+export function integrateFinance(archive,workflows,history,approvalEvents=[]){
+ const approvalDates=new Map(approvalEvents.map(event=>[event.request_id,event.created_at]));
  const records=new Map(archive.map(raw=>{const r=financeRecord(raw);return [r.id,r];})),warnings=[];
  const official=new Map(),redirect=new Map(),linkedSources=new Set(workflows.map(r=>r.legacy_id).filter(Boolean));
  for(const [id,r]of records){
@@ -81,7 +82,7 @@ export function integrateFinance(archive,workflows,history){
    if(cents(other.actualAmount??other.amount)===cents(row.actual)){previousReport={...other,...previousReport};records.delete(otherId);redirect.set(otherId,id);}
    else warnings.push({id:otherId,reason:'Nomor PJUM sama tetapi nominal berbeda; perlu rekonsiliasi.'});
   }
-  records.set(id,{...previousReport,id,type:'PJUM',code:[...new Set((report.items||[]).map(i=>i.activity_code).filter(Boolean))].join(', '),parentUmId:parentId,title:p.activity,project,submitter:row.creator_name,amount:row.actual,actualAmount:row.actual,advanceAmount:row.total,balance:row.total-row.actual,documentNumber:report.report_number||number,submittedAt:report.report_date,workflowId:row.id,workflowStatus:row.status,submissionVerified:submitted,status:approved?'Disetujui':row.status==='pjum_checked'?'Menunggu Persetujuan':row.status==='pjum_submitted'?'Dilaporkan ke Riena':row.status==='pjum_returned'?'Perlu Revisi':'Draf',documentUrl:previousReport?.documentUrl||'/finance/advances?id='+row.id,settlementReference:row.status==='closed'?row.settlement_reference:null});
+  records.set(id,{...previousReport,id,type:'PJUM',code:[...new Set((report.items||[]).map(i=>i.activity_code).filter(Boolean))].join(', '),parentUmId:parentId,title:p.activity,project,submitter:row.creator_name,amount:row.actual,actualAmount:row.actual,advanceAmount:row.total,balance:row.total-row.actual,documentNumber:report.report_number||number,submittedAt:report.report_date,workflowId:row.id,workflowStatus:row.status,submissionVerified:submitted,approvalDate:approved?approvalDates.get(row.id):null,status:approved?'Disetujui':row.status==='pjum_checked'?'Menunggu Persetujuan':row.status==='pjum_submitted'?'Dilaporkan ke Riena':row.status==='pjum_returned'?'Perlu Revisi':'Draf',documentUrl:previousReport?.documentUrl||'/finance/advances?id='+row.id,settlementReference:row.status==='closed'?row.settlement_reference:null});
  }
  const list=[...records.values()],groups=new Map(),usedRefunds=new Set(),allocatedReturns=new Map();
  const group=value=>{const id=financeProject(value);if(!groups.has(id))groups.set(id,{id,umPaid:0,pjumApproved:0,pjumUnderReview:0,pjumDraft:0,refundVerified:0,reimbursementVerified:0,outstanding:0,overrun:0,cashIn:0,cashOut:0,netCash:0,requests:[]});return groups.get(id);};
@@ -91,16 +92,21 @@ export function integrateFinance(archive,workflows,history){
   const a=cents(um.advanceAmount??um.amount),realized=approved.reduce((n,r)=>n+cents(r.actualAmount??r.amount),0);
   const pending=review.reduce((n,r)=>n+cents(r.actualAmount??r.amount),0),draft=reports.filter(r=>r.status==='Draf'||r.status==='Perlu Revisi').reduce((n,r)=>n+cents(r.actualAmount??r.amount),0);
   let refund=0,reimbursement=0;
+  const settlements=[];
+  const addSettlement=(kind,report,amount,date,reference)=>{
+   if(kind==='refund')refund+=amount;else reimbursement+=amount;
+   settlements.push({kind,reportId:report.id,amount,date:date||null,reference:reference||null});
+  };
   for(const r of reports.filter(p=>!['Draf','Ditolak','Dibatalkan'].includes(p.status))){
    const shortfall=Math.max(0,cents(r.actualAmount??r.amount)-cents(r.advanceAmount??um.amount));
    if(shortfall&&isApproved(r)){
     const reference=r.settlementReference||r.bankReference;
     const matched=(history?.rows||[]).filter(b=>reference&&norm(b.reference)===norm(reference)&&financeProject(b.project)===g.id&&b.debit===shortfall);
-    if(matched.length===1&&!usedRefunds.has(matched[0].id)){reimbursement+=shortfall;usedRefunds.add(matched[0].id);}
+    if(matched.length===1&&!usedRefunds.has(matched[0].id)){addSettlement('reimbursement',r,shortfall,!matched[0].dateIssue&&matched[0].date,matched[0].reference);usedRefunds.add(matched[0].id);}
     else warnings.push({id:r.id,reason:'Pelunasan kekurangan belum cocok dengan mutasi bank.'});
    }
    const expected=Math.max(0,cents(r.advanceAmount??um.amount)-cents(r.actualAmount??r.amount));if(!expected)continue;
-   if(r.sourceVerifiedReturn===true&&r.bankStatus==='Cocok'&&cents(r.bankAmount)>0&&cents(r.bankAmount)<=expected&&!usedRefunds.has('source:'+r.id)){refund+=cents(r.bankAmount);usedRefunds.add('source:'+r.id);continue;}
+   if(r.sourceVerifiedReturn===true&&r.bankStatus==='Cocok'&&cents(r.bankAmount)>0&&cents(r.bankAmount)<=expected&&!usedRefunds.has('source:'+r.id)){addSettlement('refund',r,cents(r.bankAmount),r.bankDate,r.bankReference);usedRefunds.add('source:'+r.id);continue;}
    const links=(history?.verifiedReturns||[]).filter(l=>(l.pjumId===r.id||redirect.get(l.pjumId)===r.id)&&(l.umId===um.id||redirect.get(l.umId)===um.id)&&financeProject(l.project)===g.id);
    let validated=0;
    for(const link of links){
@@ -109,20 +115,21 @@ export function integrateFinance(archive,workflows,history){
     if(matches.length!==1||usedRefunds.has(matches[0].id)||validated+amount>expected)continue;
     const bank=matches[0],claimed=allocatedReturns.get(bank.id)||0;if(claimed+amount>bank.credit)continue;
     allocatedReturns.set(bank.id,claimed+amount);validated+=amount;
+    addSettlement('refund',r,amount,!bank.dateIssue&&bank.date,bank.reference);
    }
-   if(validated){refund+=validated;continue;}
+   if(validated)continue;
    const reference=r.settlementReference||r.bankReference;
    const matched=(history?.rows||[]).filter(b=>reference&&norm(b.reference)===norm(reference)&&financeProject(b.project)===g.id&&b.credit===expected);
-   if(matched.length===1&&!usedRefunds.has(matched[0].id)&&!allocatedReturns.has(matched[0].id)){refund+=expected;usedRefunds.add(matched[0].id);}
-   else if(!history&&r.bankStatus==='Cocok'&&cents(r.bankAmount)===expected&&!usedRefunds.has('archive:'+reference)){refund+=expected;usedRefunds.add('archive:'+reference);}
+   if(matched.length===1&&!usedRefunds.has(matched[0].id)&&!allocatedReturns.has(matched[0].id)){addSettlement('refund',r,expected,!matched[0].dateIssue&&matched[0].date,matched[0].reference);usedRefunds.add(matched[0].id);}
+   else if(!history&&r.bankStatus==='Cocok'&&cents(r.bankAmount)===expected&&!usedRefunds.has('archive:'+reference)){addSettlement('refund',r,expected,r.bankDate,reference);usedRefunds.add('archive:'+reference);}
    else warnings.push({id:r.id,reason:'Pengembalian sisa UM belum cocok dengan mutasi bank.'});
   }
   const paid=isPaid(um);g.umPaid+=paid?a:0;g.pjumApproved+=realized;g.pjumUnderReview+=pending;g.pjumDraft+=draft;g.refundVerified+=refund;g.reimbursementVerified+=reimbursement;
   g.outstanding+=paid?Math.max(0,a-realized-refund):0;g.overrun+=paid?Math.max(0,realized-a-reimbursement):0;
   const reportingStatus=review.length?'Dalam pemeriksaan':reports.some(r=>r.status==='Perlu Revisi')?'Perlu revisi':reports.some(r=>r.status==='Draf')?'Draf PJUM':approved.length?'PJUM disetujui':reports.length?'Status PJUM perlu diperiksa':'PJUM belum tercatat';
   const reported=realized+pending;
-  const pairedReports=reports.map(r=>({id:r.id,number:r.documentNumber||r.pjumNumber||r.id,date:r.submittedAt||null,status:r.status,workflowStatus:r.workflowStatus||null,amount:cents(r.actualAmount??r.amount),approved:isApproved(r),submitted:isApproved(r)||review.includes(r),url:r.workflowId?'/finance/advances?id='+r.workflowId:r.documentUrl||null}));
-  g.requests.push({id:um.id,number:um.documentNumber||um.code||um.id,title:um.title,submitter:um.submitter,date:um.submittedAt||null,reportingStatus,status:um.workflowStatus||um.status,amount:a,paid,approved:realized,underReview:pending,draft,reported,reports:pairedReports,refund,reimbursement,unaccounted:paid?Math.max(0,a-reported-refund):0,difference:paid&&pairedReports.some(r=>r.submitted)?a-reported:null,outstanding:paid?Math.max(0,a-realized-refund):0,url:um.workflowId?'/finance/advances?id='+um.workflowId:um.documentUrl||null});
+  const pairedReports=reports.map(r=>({id:r.id,number:r.documentNumber||r.pjumNumber||r.id,date:r.submittedAt||null,approvalDate:r.approvalDate||null,status:r.status,workflowStatus:r.workflowStatus||null,amount:cents(r.actualAmount??r.amount),approved:isApproved(r),submitted:isApproved(r)||review.includes(r),url:r.workflowId?'/finance/advances?id='+r.workflowId:r.documentUrl||null}));
+  g.requests.push({id:um.id,number:um.documentNumber||um.code||um.id,title:um.title,submitter:um.submitter,date:um.submittedAt||null,paymentDate:um.paymentDate||(um.bankStatus==='Cocok'&&cents(um.bankAmount)===a?um.bankDate:null)||null,reportingStatus,status:um.workflowStatus||um.status,amount:a,paid,approved:realized,underReview:pending,draft,reported,reports:pairedReports,refund,reimbursement,settlements,unaccounted:paid?Math.max(0,a-reported-refund):0,difference:paid&&pairedReports.some(r=>r.submitted)?a-reported:null,outstanding:paid?Math.max(0,a-realized-refund):0,url:um.workflowId?'/finance/advances?id='+um.workflowId:um.documentUrl||null});
  }
  const linked=new Set(list.filter(r=>r.type==='UM').map(r=>r.id));
  for(const r of list.filter(r=>r.type==='PJUM'&&!linked.has(r.parentUmId)))warnings.push({id:r.id,reason:'PJUM belum memiliki UM asal yang cocok.'});
@@ -144,7 +151,7 @@ export function integrateFinance(archive,workflows,history){
  return {records:list,projects,totals,warnings,cashAvailable:!!history,bankAsOf:history?.to||null,bankClosing:coverage.at(-1)?.ending??null,coverage};
 }
 
-export async function readIntegratedFinance(env,archive){
+export async function readIntegratedFinance(env,archive,{includeApprovalEvents=false}={}){
  if(!archive)archive=(await env.DB.prepare('SELECT * FROM finance_requests').all()).results;
  const setting=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();
  const reconciliation=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first();
@@ -160,7 +167,8 @@ export async function readIntegratedFinance(env,archive){
  }
  const workflows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
  const combined=mergeFinanceMetadata(archive,sourceMetadata?JSON.parse(sourceMetadata.setting_value):[]);
- return {...integrateFinance(combined,workflows,history),asOf:new Date().toISOString()};
+ const events=includeApprovalEvents?(await env.DB.prepare("SELECT request_id, created_at FROM yg_advance_events WHERE action='report_approve' ORDER BY version").all()).results:[];
+ return {...integrateFinance(combined,workflows,history,events),asOf:new Date().toISOString()};
 }
 export async function financeIntegrationRoute(req,env,user){
  if(!financeDashboardAccess(user))return new Response('Akses ditolak',{status:403});

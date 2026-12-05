@@ -9,6 +9,18 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({
 })[character]);
 const idr = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR'});
 const money = amount => idr.format(amount / 100);
+const dateWib = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Jakarta'});
+function evidenceDate(value) {
+  if (!value) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? dateWib.format(date) : null;
+}
+
+function netMovement(debit, credit) {
+  if (debit === credit) return money(0);
+  return money(Math.abs(debit - credit)) + (debit > credit ? ' D' : ' K');
+}
 
 function sourceLink(number, url, origin) {
   if (url) {
@@ -49,18 +61,31 @@ export function journalPreview(project) {
       continue;
     }
 
-    const add = (stage, debit, credit, amount, reports = []) => {
+    const add = (stage, debit, credit, amount, reports = [], date, bankReference) => {
       if (amount > 0) entries.push({stage, debit, credit, amount, reports,
         source: reports.map(report => report.number).join(', ') || request.number,
-        advance: request.number, requestId: request.id});
+        advance: request.number, requestId: request.id,
+        ...(date ? {date} : {}), ...(bankReference ? {bankReference} : {})});
     };
     const appliedAdvance = Math.min(request.amount, request.approved);
-    add('Pencairan UM', advance, bank, request.amount);
-    add('Realisasi PJUM', expense, advance, appliedAdvance, approvedReports);
-    add('Selisih lebih PJUM', expense, payable, request.approved - appliedAdvance, approvedReports);
-    add('Setoran kembali terverifikasi', bank, advance, request.refund, approvedReports);
-    add('Penggantian biaya terverifikasi', payable, bank, request.reimbursement, approvedReports);
+    add('Pencairan UM', advance, bank, request.amount, [], evidenceDate(request.paymentDate));
+    const approvalDates = approvedReports.map(report => evidenceDate(report.approvalDate));
+    const approvalDate = approvalDates.every(date => date && date === approvalDates[0])
+      ? approvalDates[0] : null;
+    add('Realisasi PJUM', expense, advance, appliedAdvance, approvedReports, approvalDate);
+    add('Selisih lebih PJUM', expense, payable, request.approved - appliedAdvance, approvedReports, approvalDate);
+    for (const settlement of request.settlements ?? [
+      {kind: 'refund', amount: request.refund}, {kind: 'reimbursement', amount: request.reimbursement},
+    ]) {
+      const reports = settlement.reportId
+        ? request.reports.filter(report => report.id === settlement.reportId) : approvedReports;
+      const isRefund = settlement.kind === 'refund';
+      add(isRefund ? 'Setoran kembali terverifikasi' : 'Penggantian biaya terverifikasi',
+        isRefund ? bank : payable, isRefund ? advance : bank,
+        settlement.amount, reports, evidenceDate(settlement.date), settlement.reference);
+    }
   }
+  entries.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
   return {entries, issues};
 }
 
@@ -81,7 +106,7 @@ export async function financeJournalRoute(req, env) {
     return new Response('Metode tidak didukung.', {status: 405, headers: {...headers, Allow: 'GET'}});
   }
 
-  const data = await readIntegratedFinance(env);
+  const data = await readIntegratedFinance(env, undefined, {includeApprovalEvents: true});
   const url = new URL(req.url);
   const projectId = url.searchParams.get('project') || data.projects.find(item => item.id === 'PENABULU')?.id || data.projects[0]?.id;
   const project = data.projects.find(item => item.id === projectId);
@@ -98,20 +123,31 @@ export async function financeJournalRoute(req, env) {
   const warnings = data.warnings.filter(warning => projectSources.has(warning.id));
   const options = data.projects.map(item =>
     `<option value="${escape(item.id)}"${item === project ? ' selected' : ''}>${escape(item.id)}</option>`).join('');
+  const dateCell = entry => escape(entry.date || 'Belum terverifikasi');
   const rows = entries.map(entry => `<tr>
-    <td>${sourceLink(entry.advance, requests.get(entry.requestId).url, url.origin)}</td>
-    <td>${entry.reports.length ? entry.reports.map(report => sourceLink(report.number, report.url, url.origin)).join(', ') : sourceLink(entry.advance, requests.get(entry.requestId).url, url.origin)}</td><td>${escape(entry.stage)}</td>
+    <td>${dateCell(entry)}</td><td>${sourceLink(entry.advance, requests.get(entry.requestId).url, url.origin)}</td>
+    <td>${entry.reports.length ? entry.reports.map(report => sourceLink(report.number, report.url, url.origin)).join(', ') : sourceLink(entry.advance, requests.get(entry.requestId).url, url.origin)}</td><td>${escape(entry.stage)}${entry.bankReference ? `<br><small>Ref. ${escape(entry.bankReference)}</small>` : ''}</td>
     <td>${escape(entry.debit)}</td><td>${escape(entry.credit)}</td><td>${idr.format(entry.amount / 100)}</td>
   </tr>`).join('');
-  const ledger = accountLedger(entries).map(({name, debit, credit, lines}) => `<details>
-    <summary>${escape(name)} · Debit ${money(debit)} · Kredit ${money(credit)}</summary>
-    <div class="table-wrap"><table><thead><tr><th>UM</th><th>Tahap</th><th>Akun lawan</th><th>Debit</th><th>Kredit</th></tr></thead>
-    <tbody>${lines.map(line => `<tr>
+  const ledger = accountLedger(entries).map(({name, debit, credit, lines}) => {
+    let runningDebit = 0;
+    let runningCredit = 0;
+    return `<details>
+    <summary>${escape(name)} · Debit ${money(debit)} · Kredit ${money(credit)} · Mutasi bersih ${netMovement(debit, credit)}</summary>
+    <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>UM</th><th>Tahap</th><th>Akun lawan</th><th>Debit</th><th>Kredit</th><th>Mutasi kumulatif</th></tr></thead>
+    <tbody>${lines.map(line => {
+      if (line.entry.date) {
+        runningDebit += line.debit;
+        runningCredit += line.credit;
+      }
+      return `<tr>
+      <td>${dateCell(line.entry)}</td>
       <td><a href="?${escape(new URLSearchParams({project: projectId, um: line.entry.requestId}))}#jurnal">${escape(line.entry.advance)}</a></td>
-      <td>${escape(line.entry.stage)}</td><td>${escape(line.counterpart)}</td><td>${money(line.debit)}</td><td>${money(line.credit)}</td>
-    </tr>`).join('')}</tbody>
-    <tfoot><tr><th scope="row" colspan="3">Total mutasi akun</th><td>${money(debit)}</td><td>${money(credit)}</td></tr></tfoot></table></div>
-  </details>`).join('');
+      <td>${escape(line.entry.stage)}</td><td>${escape(line.counterpart)}</td><td>${money(line.debit)}</td><td>${money(line.credit)}</td><td>${line.entry.date ? netMovement(runningDebit, runningCredit) : '—'}</td>
+    </tr>`; }).join('')}</tbody>
+    <tfoot><tr><th scope="row" colspan="4">Total mutasi akun</th><td>${money(debit)}</td><td>${money(credit)}</td><td>${netMovement(debit, credit)}</td></tr></tfoot></table></div>
+  </details>`;
+  }).join('');
   const submitted = submittedJournalEntries(selectedRequests);
   const submittedTotal = submitted.reduce((sum, entry) => sum + entry.amount, 0);
   const submittedRows = submitted.map(entry => '<tr><th scope="row">' + escape(entry.advance) + '</th><td>' +
@@ -165,13 +201,13 @@ ${messages.length ? `<h3>Perlu diperiksa</h3><ul>${messages.map(message => `<li>
 <tbody>${reconciliationRows || '<tr><td colspan="5">Belum ada pencairan UM.</td></tr>'}</tbody></table></div>
 </section>
 <section id="jurnal"><h2>Usulan jurnal</h2>
-<div class="table-wrap"><table><thead><tr><th>UM</th><th>Dokumen terkait</th><th>Tahap</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead>
-<tbody>${rows || '<tr><td colspan="6">Belum ada usulan jurnal untuk proyek ini.</td></tr>'}</tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Tanggal sumber</th><th>UM</th><th>Dokumen terkait</th><th>Tahap</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead>
+<tbody>${rows || '<tr><td colspan="7">Belum ada usulan jurnal untuk proyek ini.</td></tr>'}</tbody></table></div>
 <p>Total jurnal · Debit ${money(journalTotal)} · Kredit ${money(journalTotal)}</p>
 ${submitted.length ? `<h3>Draf jurnal PJUM menunggu persetujuan</h3><div class="table-wrap"><table><thead><tr><th>UM</th><th>PJUM terkait</th><th>Debit</th><th>Kredit</th><th>Nominal</th></tr></thead><tbody>${submittedRows}</tbody></table></div><p>Total nominal per sisi ${money(submittedTotal)}</p>` : ''}
 </section>
 <section id="buku-besar"><h2>Buku besar UM/PJUM</h2>
-<p>Rincian mutasi berasal dari usulan jurnal dan memakai akun sementara. Saldo awal dan tanggal buku menunggu penetapan Finance.</p>
+<p>Mutasi kumulatif mengikuti tanggal sumber terverifikasi. Total mutasi akun mencakup baris tanpa tanggal. D berarti debit dan K berarti kredit. Kode akun resmi dan saldo awal menunggu penetapan Finance.</p>
 ${ledger || '<p>Belum ada mutasi akun.</p>'}
 ${submitted.length ? `<h3>Mutasi draf menunggu persetujuan</h3><p>Mutasi draf belum masuk saldo buku besar.</p><div class="table-wrap"><table><thead><tr><th>Akun sementara</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>${submittedAccounts}</tbody></table></div>` : ''}
 </section></main></body></html>`, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
