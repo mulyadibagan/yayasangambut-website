@@ -129,7 +129,8 @@ export async function financeJournalRoute(req, env) {
     <td>${entry.reports.length ? entry.reports.map(report => sourceLink(report.number, report.url, url.origin)).join(', ') : sourceLink(entry.advance, requests.get(entry.requestId).url, url.origin)}</td><td>${escape(entry.stage)}${entry.bankReference ? `<br><small>Ref. ${escape(entry.bankReference)}</small>` : ''}</td>
     <td>${escape(entry.debit)}</td><td>${escape(entry.credit)}</td><td>${idr.format(entry.amount / 100)}</td>
   </tr>`).join('');
-  const ledger = accountLedger(entries).map(({name, debit, credit, lines}) => {
+  const accounts = accountLedger(entries);
+  const ledger = accounts.map(({name, debit, credit, lines}) => {
     let runningDebit = 0;
     let runningCredit = 0;
     return `<details>
@@ -156,6 +157,11 @@ export async function financeJournalRoute(req, env) {
   const submittedAccounts = accountLedger(submitted).map(account => '<tr><th scope="row">' +
     escape(account.name) + '</th><td>' + money(account.debit) + '</td><td>' + money(account.credit) + '</td></tr>').join('');
   const journalTotal = entries.reduce((total, entry) => total + entry.amount, 0);
+  const undated = entries.filter(entry => !entry.date);
+  const undatedRows = undated.map(entry => `<tr>
+    <th scope="row"><a href="?${escape(new URLSearchParams({project: projectId, um: entry.requestId}))}#jurnal">${escape(entry.advance)}</a></th>
+    <td>${escape(entry.source)}</td><td>${escape(entry.stage)}</td><td>${money(entry.amount)}</td>
+  </tr>`).join('');
   const reconciliationRows = selectedRequests.filter(request => request.paid).map(request => {
     const balance = request.amount - Math.min(request.amount, request.approved) - request.refund;
     const id = escape(request.number);
@@ -217,7 +223,7 @@ dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font
 <p>Pratinjau pencairan UM, realisasi PJUM, dan penyelesaian terverifikasi.</p></div>
 <form method="get" class="filter"><label for="project">Proyek<select name="project" id="project">${options}</select></label><button>Tampilkan</button></form>
 </header>
-<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a></nav>
+<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}
 <section id="ringkasan"><h2>Ringkasan proyek</h2>
 <p class="note">${data.cashAvailable ? 'Arus kas mengikuti register bank. Saldo akhir memerlukan saldo awal proyek.' : 'Register bank belum tersedia.'}</p>
@@ -239,5 +245,18 @@ ${submitted.length ? `<h3>Draf jurnal PJUM menunggu persetujuan</h3><div class="
 <p class="note">Mutasi kumulatif mengikuti tanggal sumber terverifikasi. Total mutasi akun mencakup baris tanpa tanggal. D berarti debit dan K berarti kredit. Kode akun resmi dan saldo awal menunggu penetapan Finance.</p>
 ${ledger || '<p>Belum ada mutasi akun.</p>'}
 ${submitted.length ? `<h3>Mutasi draf menunggu persetujuan</h3><p>Mutasi draf belum masuk saldo buku besar.</p><div class="table-wrap"><table><thead><tr><th>Akun sementara</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>${submittedAccounts}</tbody></table></div>` : ''}
+</section>
+<section id="pemeriksaan"><h2>Kesiapan pembukuan</h2>
+<p class="note">Pemeriksaan otomatis untuk usulan jurnal UM/PJUM yang ditampilkan.</p>
+<dl>
+  <div><dt>Baris dengan tanggal sumber</dt><dd>${entries.length - undated.length} dari ${entries.length}</dd></div>
+  <div><dt>Baris tanpa tanggal sumber</dt><dd>${undated.length}</dd></div>
+  <div><dt>Akun sementara perlu dipadankan</dt><dd>${accounts.length}</dd></div>
+  <div><dt>Saldo awal buku besar</dt><dd>Belum ditetapkan</dd></div>
+</dl>
+${undated.length ? `<details open><summary>Telusuri transaksi tanpa tanggal sumber</summary>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Transaksi tanpa tanggal sumber"><table>
+<thead><tr><th>UM</th><th>Referensi dokumen</th><th>Tahap</th><th>Nominal</th></tr></thead><tbody>${undatedRows}</tbody>
+</table></div></details>` : ''}
 </section></main></body></html>`, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
 }
