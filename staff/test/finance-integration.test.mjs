@@ -137,3 +137,19 @@ test('explicit UM number pairs a historical report only with one matching projec
  const ambiguous=integrateFinance([{...um,documentNumber:undefined,umNumber:undefined,code:um.umNumber},{...um,id:'u2',documentNumber:undefined,umNumber:undefined,code:um.umNumber},report],[],null);
  assert.equal(ambiguous.records.find(x=>x.id==='p').parentUmId,undefined);
 });
+
+test('journal dates come from payment, PJUM approval in WIB, and linked bank movement',()=>{
+ const history={...bank,rows:bank.rows.map(entry=>entry.reference==='RETURN'?{
+  ...entry,date:'2026-11-19',
+ }:entry)};
+ const project=integrateFinance([],[{...row,status:'closed'}],history,[
+  {request_id:row.id,created_at:'2026-11-17T18:00:00Z'},
+ ]).projects.find(p=>p.id==='ARC3');
+ const {entries}=journalPreview(project);
+ assert.deepEqual(entries.map(entry=>entry.date),['2026-11-01','2026-11-18','2026-11-19']);
+ assert.equal(entries[2].reports[0].number,'PJUM-2026-1');
+ assert.equal(entries[2].bankReference,'RETURN');
+ const withoutApproval=journalPreview(integrateFinance([],[{...row,status:'closed'}],history).projects[0]).entries;
+ assert.equal(withoutApproval.at(-1).stage,'Realisasi PJUM');
+ assert.equal(withoutApproval.at(-1).date,undefined);
+});
