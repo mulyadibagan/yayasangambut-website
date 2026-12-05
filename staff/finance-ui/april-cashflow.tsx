@@ -4,6 +4,11 @@ import type {ReactNode,ReactElement} from 'react';
 import history from './finance-history.json';
 import {aprilCash} from './april-cash-policy';
 const money=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
+type ActivityBudget={
+ code:string;name:string;management:boolean;annualBudget:number;periodBudget:number;
+ legacyUm:number;disbursed:number;reported:number;pending:number;remaining:number|null;
+};
+const percent=(amount:number,pagu:number)=>pagu>0?new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:1}).format(amount/pagu):'—';
 const date=(s:string)=>s?new Date(s+'T12:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}):'—';
 // Contract end dates for projects with a confirmed reporting period.
 const projectEnds: Record<string,string> = {
@@ -61,7 +66,9 @@ function AprilAdvances(){
 export default function AprilCashflow(){
  const [budget,setBudget]=useState<any>(null),[error,setError]=useState('');
  useEffect(()=>{const c=new AbortController();fetch('/finance/advances/api/project?id=APRIL',{cache:'no-store',signal:c.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Anggaran belum dapat dimuat.');setBudget(b);}).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>c.abort();},[]);
- const cash=aprilCash(history.rows),s=budget?.budgetSummary,rows=budget?.activities||[];
+ const cash=aprilCash(history.rows),s=budget?.budgetSummary,rows:ActivityBudget[]=budget?.activities||[];
+ const receipts=cash.rows.filter(row=>row.credit>0);
+ const activities=rows.filter(row=>!row.management);
  const [selected,setSelected]=useState<string|null>(null);
  const metrics=[
   {label:'Dana masuk',amount:cash.incoming,transactions:cash.rows.filter((row:any)=>row.credit!==0)},
@@ -84,7 +91,21 @@ export default function AprilCashflow(){
  {s&&<><section className="linked-project-status"><div><h3>Pagu proposal · 12 bulan</h3><strong>{money(s.servicesTotal+s.annualActivitiesTotal)}</strong><p>Kegiatan {money(s.annualActivitiesTotal)} · jasa pendampingan {money(s.servicesTotal)}</p></div><div><h3>Jasa pendampingan</h3><strong>{money(s.servicesTotal)}</strong><p>Anggaran 12 bulan. Pembayaran gaji aktual dicatat terpisah.</p></div><div><h3>Kegiatan termin berjalan</h3><strong>{money(s.periodTotal)}</strong><p>{date(s.periodStart)} – {date(s.periodEnd)}</p></div></section></>}
  <AprilAdvances />
  <nav aria-label="Layanan APRIL Dayun"><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a></nav>
- {s&&<>{[true,false].map(jasa=><details className="april-budget-detail" key={String(jasa)}><summary>{jasa?'Rincian jasa pendampingan':'Rincian anggaran kegiatan'}</summary><div className="scroll"><table><thead><tr><th>No.</th><th>Komponen</th><th className="amount">{jasa?'Anggaran 12 bulan':'Termin berjalan'}</th></tr></thead><tbody>{rows.filter((r:any)=>!!r.management===jasa).map((r:any,i:number)=><tr key={r.code}><td>{i+1}</td><td>{r.code} · {r.name}</td><td className="amount">{money(jasa?r.annualBudget:r.periodBudget)}</td></tr>)}</tbody></table></div></details>)}</>}
+ <section className="april-budget-detail"><h3>Pencairan dana proyek</h3>
+  {receipts.length===0?<p>Belum ada penerimaan APRIL Dayun pada register bank.</p>:<div className="scroll"><table>
+   <thead><tr><th>Tanggal dana masuk</th><th>Keterangan mutasi</th><th className="amount">Dana cair</th></tr></thead>
+   <tbody>{receipts.map(row=><tr key={row.id}><td>{row.date?date(row.date):row.rawDate}</td><td>{row.description}</td><td className="amount">{money(row.credit/100)}</td></tr>)}</tbody>
+   <tfoot><tr><th colSpan={2}>Total diterima</th><td className="amount">{money(cash.incoming/100)}</td></tr></tfoot>
+  </table></div>}
+ </section>
+ {s&&<><section className="april-budget-detail"><h3>Serapan per kegiatan</h3>
+  <p>PJUM dilaporkan mencakup laporan yang masih diperiksa. Persentase membandingkan nilai PJUM dilaporkan dengan pagu termin. Sisa pagu memperhitungkan komitmen UM.</p>
+  <div className="scroll"><table><thead><tr><th>Kegiatan</th><th className="amount">Pagu proposal</th><th className="amount">Pagu termin</th><th className="amount">UM cair</th><th className="amount">PJUM dilaporkan</th><th className="amount">Serapan termin</th><th className="amount">Sisa pagu termin</th></tr></thead>
+   <tbody>{activities.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td><td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reported)}</td><td className="amount">{percent(row.reported,row.periodBudget)}</td><td className="amount">{row.remaining===null?'—':money(row.remaining)}</td></tr>)}</tbody>
+  </table></div>
+ </section>
+ <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{rows.filter(row=>row.management).map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div></details></>}
+
 
  {cash.rows.length>0&&<details className="april-budget-detail"><summary>Mutasi rekening</summary><div className="scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Masuk</th><th>Keluar</th></tr></thead><tbody>{cash.rows.map((r:any)=><tr key={r.id}><td>{r.date||r.rawDate}</td><td>{r.description}</td><td>{money(r.credit/100)}</td><td>{money(r.debit/100)}</td></tr>)}</tbody></table></div></details>}
  </>;
