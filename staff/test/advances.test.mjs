@@ -15,7 +15,7 @@ function setup(){const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_k
 async function call(env,user,path='',method='GET',data){return advancesRoute(new Request(origin+prefix+path,{method,headers:{Origin:origin,'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})}),env,users[user]);}
 const body=async r=>r.json();
 async function reject(fn,status){await assert.rejects(fn,e=>e.status===status);}
-async function upload(env,user,row,purpose,pages=1){const {PDFDocument}=await import('pdf-lib');const pdf=await PDFDocument.create();for(let i=0;i<pages;i++)pdf.addPage();const proof=await pdf.save();const r=await advancesRoute(new Request(origin+prefix+'/'+row.id+'/files?'+new URLSearchParams({purpose,name:'bukti.pdf',version:row.version}),{method:'POST',headers:{Origin:origin},body:proof}),env,users[user]);return r.json();}
+async function upload(env,user,row,purpose,pages=1){const {PDFDocument}=await import('pdf-lib');const pdf=await PDFDocument.create();const fixtureDate=new Date('2026-11-01T00:00:00Z');pdf.setCreationDate(fixtureDate);pdf.setModificationDate(fixtureDate);for(let i=0;i<pages;i++)pdf.addPage();const proof=await pdf.save();const r=await advancesRoute(new Request(origin+prefix+'/'+row.id+'/files?'+new URLSearchParams({purpose,name:'bukti.pdf',version:row.version}),{method:'POST',headers:{Origin:origin},body:proof}),env,users[user]);return r.json();}
 
 test('PDF preview stays private and inline only when requested; default download remains available',async()=>{
  const {env}=setup();let row=await body(await call(env,'staff','','POST',sample));row=await upload(env,'staff',row,'um');const path='/'+row.id+'/files/'+row.files[0].id;
