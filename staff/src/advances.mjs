@@ -330,6 +330,28 @@ export async function advancesRoute(req,env,u,ctx){
    const imagePage=new URL(req.url).searchParams.get('image_page');if(imagePage!==null){const image=await receiptImage(new Uint8Array(await object.arrayBuffer()),file.mime,Number(imagePage));if(image.error)fail(422,image.error);return new Response(image.bytes,{headers:{'Content-Type':image.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});}
   return new Response(object.body,{headers:{'Content-Type':file.mime,'Content-Disposition':(new URL(req.url).searchParams.get('preview')==='1'&&['application/pdf','image/jpeg','image/png'].includes(file.mime)?"inline":"attachment")+"; filename*=UTF-8''"+encodeURIComponent(file.filename),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
  }
+ if(['um_pdf','pjum_pdf'].includes(action)&&req.method==='GET'){
+  const request=await numberedAdvance(env,row),pjum=action==='pjum_pdf';
+  const {advanceDetailPdf}=await import('./advance-detail-pdf.mjs');
+  let items,total,number=request.number,source='Sumber: rincian pengajuan tersimpan';
+  if(pjum){
+   const file=await q(env,"SELECT storage_key FROM yg_advance_files WHERE request_id=? AND purpose='pjum' AND mime=? ORDER BY created_at DESC LIMIT 1",id,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').first();
+   const object=file&&await env.MEDIA.get(file.storage_key);
+   if(!object)fail(404,'Excel rincian PJUM belum tersedia.');
+   const {importPjumExcel}=await import('./pjum-excel.mjs');
+   const parsed=importPjumExcel(new Uint8Array(await object.arrayBuffer()));
+   ({items,total}=parsed);
+   number=parsed.report_number||number;
+   source='Sumber: sheet PJUM dari Excel terlampir';
+  }else{
+   if(row.legacy_id)fail(404,'Gunakan Excel asli pada arsip UM untuk mencetak rincian.');
+   items=request.payload.items;
+   total=request.total;
+  }
+  const kind=pjum?'PJUM':'UM';
+  const bytes=await advanceDetailPdf({kind,number,project:request.payload.project,activity:request.payload.activity,items,total,source});
+  return new Response(bytes,{headers:{'Content-Type':'application/pdf','Content-Disposition':'inline; filename="Rincian-'+kind+'.pdf"','Cache-Control':'private, no-store'}});
+ }
  if(action==='excel'&&req.method==='GET'){
   const template=await env.ASSETS.fetch(new Request(env.APP_ORIGIN+'/um-template-yg.xlsx'));
   if(!template.ok)fail(503,'Template Excel UM belum tersedia.');
