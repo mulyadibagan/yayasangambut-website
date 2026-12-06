@@ -21,6 +21,11 @@ export function officialAdvanceNumber(row,payload,aprilOrdinal){
 }
 const cents=v=>{const n=Number(v??0);if(!Number.isFinite(n)||n<0||!Number.isSafeInteger(Math.round(n*100)))throw Error('Nominal Finance tidak valid.');return Math.round(n*100);};
 const isPaid=r=>r.workflowPaid===true||r.status==='Dicairkan'||r.bankStatus==='Cocok'&&cents(r.bankAmount)===cents(r.advanceAmount??r.amount);
+function advanceWorkbook(um, amount) {
+ if(financeProject(um.project)==='SPMCLS'&&norm(um.documentNumber)==='05ygspmcls112026'&&amount===8616000000)
+  return 'https://docs.google.com/spreadsheets/d/10-Wo4r7t8THQu5_T7rpZLjNKQ746XyLN/edit';
+ return /\.xls[xm]?$/i.test(um.documentName||'') ? um.documentUrl||null : null;
+}
 const isApproved=r=>['Disetujui','Selesai','Ditutup'].includes(r.status);
 export function financeRecord(row){
  const r={...row};
@@ -129,7 +134,8 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
   const reportingStatus=review.length?'Dalam pemeriksaan':reports.some(r=>r.status==='Perlu Revisi')?'Perlu revisi':reports.some(r=>r.status==='Draf')?'Draf PJUM':approved.length?'PJUM disetujui':reports.length?'Status PJUM perlu diperiksa':'PJUM belum tercatat';
   const reported=realized+pending;
   const pairedReports=reports.map(r=>({id:r.id,number:r.documentNumber||r.pjumNumber||r.id,date:r.submittedAt||null,approvalDate:r.approvalDate||null,status:r.status,workflowStatus:r.workflowStatus||null,amount:cents(r.actualAmount??r.amount),approved:isApproved(r),submitted:isApproved(r)||review.includes(r),url:r.workflowId?'/finance/advances?id='+r.workflowId:r.documentUrl||null}));
-  g.requests.push({id:um.id,number:um.documentNumber||um.code||um.id,title:um.title,submitter:um.submitter,date:um.submittedAt||null,paymentDate:um.paymentDate||(um.bankStatus==='Cocok'&&cents(um.bankAmount)===a?um.bankDate:null)||null,reportingStatus,status:um.workflowStatus||um.status,amount:a,paid,approved:realized,underReview:pending,draft,reported,reports:pairedReports,refund,reimbursement,settlements,unaccounted:paid?Math.max(0,a-reported-refund):0,difference:paid&&pairedReports.some(r=>r.submitted)?a-reported:null,outstanding:paid?Math.max(0,a-realized-refund):0,url:um.workflowId?'/finance/advances?id='+um.workflowId:um.documentUrl||null});
+  g.requests.push({id:um.id,number:um.documentNumber||um.code||um.id,title:um.title,submitter:um.submitter,date:um.submittedAt||null,paymentDate:um.paymentDate||(um.bankStatus==='Cocok'&&cents(um.bankAmount)===a?um.bankDate:null)||null,reportingStatus,status:um.workflowStatus||um.status,amount:a,paid,approved:realized,underReview:pending,draft,reported,reports:pairedReports,refund,reimbursement,settlements,unaccounted:paid?Math.max(0,a-reported-refund):0,difference:paid&&pairedReports.some(r=>r.submitted)?a-reported:null,outstanding:paid?Math.max(0,a-realized-refund):0,url:um.workflowId?'/finance/advances?id='+um.workflowId:um.documentUrl||null,
+   workbook:advanceWorkbook(um,a)});
  }
  const linked=new Set(list.filter(r=>r.type==='UM').map(r=>r.id));
  for(const r of list.filter(r=>r.type==='PJUM'&&!linked.has(r.parentUmId)))warnings.push({id:r.id,reason:'PJUM belum memiliki UM asal yang cocok.'});

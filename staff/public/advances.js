@@ -103,6 +103,12 @@ function list(){
   b.onclick=()=>run(async()=>{if(dirty&&!confirm('Ada perubahan yang belum disimpan. Buka pengajuan lain?'))return;current=await request('/'+row.id);dirty=false;render();});
   out.append(b);
   appendWorkbookLinks(out,row);
+  if(inUm&&!row.workbooks?.um){
+   const sources=integratedAdvances.filter(({projectId,request:um})=>um.workbook&&
+    (row.legacy_id===um.id||um.url==='/finance/advances?id='+row.id||
+     key(projectId,um.number)===key(row.payload.project_id,row.number)&&um.amount===Math.round(row.total*100)));
+   if(sources.length===1)archiveLink(out,'Buka Excel UM',sources[0].request.workbook);
+  }
  }
  if(inUm)for(const {projectId,request:um} of integratedAdvances){
   if(native.has(key(projectId,um.number))||rows.some(row=>row.legacy_id===um.id||um.url==='/finance/advances?id='+row.id))continue;
@@ -112,7 +118,8 @@ function list(){
   const item=el('article',undefined,{className:'record'});
   item.append(el('strong',um.title),el('small',um.number+' · '+(um.submitter||projectId)),el('small',
    (completed?'Selesai':missing?'Sudah cair · PJUM belum dilaporkan':um.reportingStatus||um.status)+' · '+money(um.amount/100)));
-  if(um.url)item.append(el('a','Buka dokumen UM',{href:um.url,target:'_blank',rel:'noopener'}));
+  if(!archiveLink(item,'Buka Excel UM',um.workbook)&&um.url)
+   item.append(el('a','Buka dokumen UM',{href:um.url,target:'_blank',rel:'noopener'}));
   out.append(item);
  }
  if(!out.children.length)out.append(el('p','Belum ada pengajuan sesuai filter.'));
