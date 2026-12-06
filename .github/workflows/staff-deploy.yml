@@ -38,10 +38,11 @@ jobs:
       - run: npm run check
         env:
           WRANGLER_SEND_METRICS: 'false'
-      - name: Verify live English translation binding
+      - name: Verify live English translation
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_AI_API_TOKEN: ${{ secrets.CLOUDFLARE_AI_API_TOKEN }}
         run: node scripts/check-ai.mjs
       - name: Build and migrate private YG finance
         env:
