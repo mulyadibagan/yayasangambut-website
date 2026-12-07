@@ -130,6 +130,21 @@ export async function financeJournalRoute(req, env) {
     <td>${escape(entry.debit)}</td><td>${escape(entry.credit)}</td><td>${idr.format(entry.amount / 100)}</td>
   </tr>`).join('');
   const accounts = accountLedger(entries);
+  const accountRows = accounts.map(account => {
+    const dated = account.lines.filter(line => line.entry.date);
+    const debit = dated.reduce((sum, line) => sum + line.debit, 0);
+    const credit = dated.reduce((sum, line) => sum + line.credit, 0);
+    return `<tr><th scope="row">${escape(account.name)}</th><td class="amount">${money(account.debit)}</td>
+      <td class="amount">${money(account.credit)}</td><td class="amount">${netMovement(debit, credit)}</td>
+      <td class="amount">${money(account.debit - debit + account.credit - credit)}</td></tr>`;
+  }).join('');
+
+  const journalBank = accounts.find(account => account.name === bank);
+  const bankComparison = [
+    ['Kas masuk', project.cashIn, journalBank?.debit ?? 0],
+    ['Kas keluar', project.cashOut, journalBank?.credit ?? 0],
+    ['Arus kas bersih', project.netCash, (journalBank?.debit ?? 0) - (journalBank?.credit ?? 0)],
+  ];
   const ledger = accounts.map(({name, debit, credit, lines}) => {
     let runningDebit = 0;
     let runningCredit = 0;
@@ -223,7 +238,7 @@ dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font
 <p>Pratinjau pencairan UM, realisasi PJUM, dan penyelesaian terverifikasi.</p></div>
 <form method="get" class="filter"><label for="project">Proyek<select name="project" id="project">${options}</select></label><button>Tampilkan</button></form>
 </header>
-<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
+<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}
 <section id="ringkasan"><h2>Ringkasan proyek</h2>
 <p class="note">${data.cashAvailable ? 'Arus kas mengikuti register bank. Saldo akhir memerlukan saldo awal proyek.' : 'Register bank belum tersedia.'}</p>
@@ -243,9 +258,19 @@ ${submitted.length ? `<h3>Draf jurnal PJUM menunggu persetujuan</h3><div class="
 </section>
 <section id="buku-besar"><h2>Buku besar UM/PJUM</h2>
 <p class="note">Mutasi kumulatif mengikuti tanggal sumber terverifikasi. Total mutasi akun mencakup baris tanpa tanggal. D berarti debit dan K berarti kredit. Kode akun resmi dan saldo awal menunggu penetapan Finance.</p>
+${accountRows ? `<div class="table-wrap" tabindex="0" role="region" aria-label="Ringkasan mutasi per akun">
+<table><thead><tr><th>Akun sementara</th><th class="amount">Total debit</th><th class="amount">Total kredit</th>
+<th class="amount">Mutasi bersih bertanggal</th><th class="amount">Nominal tanpa tanggal</th></tr></thead>
+<tbody>${accountRows}</tbody></table></div>` : ''}
 ${ledger || '<p>Belum ada mutasi akun.</p>'}
 ${submitted.length ? `<h3>Mutasi draf menunggu persetujuan</h3><p>Mutasi draf belum masuk saldo buku besar.</p><div class="table-wrap"><table><thead><tr><th>Akun sementara</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>${submittedAccounts}</tbody></table></div>` : ''}
 </section>
+${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mutasi bank</h2>
+<p class="note">Perbandingan seluruh mutasi proyek dalam register dengan sisi Bank pada usulan jurnal UM/PJUM. Selisih bersih dapat mencakup penerimaan hibah, gaji, biaya langsung, atau perbedaan periode dan pencocokan. Angka ini adalah kontrol cakupan agregat. Pemeriksaan kecocokan tetap dilakukan per transaksi.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Perbandingan register bank dan usulan jurnal"><table>
+<thead><tr><th>Mutasi</th><th class="amount">Register bank</th><th class="amount">Usulan jurnal UM/PJUM</th><th class="amount">Selisih</th></tr></thead>
+<tbody>${bankComparison.map(([label, register, journal]) =>
+  `<tr><th scope="row">${label}</th><td class="amount">${money(register)}</td><td class="amount">${money(journal)}</td><td class="amount">${money(register - journal)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
 <section id="pemeriksaan"><h2>Kesiapan pembukuan</h2>
 <p class="note">Pemeriksaan otomatis untuk usulan jurnal UM/PJUM yang ditampilkan.</p>
 <dl>
