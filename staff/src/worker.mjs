@@ -314,6 +314,33 @@ async function route(req,env,ctx){
     headers.set('x-yg-finance-user',u.email);
     headers.set('oai-authenticated-user-email',u.email);
     headers.set('oai-authenticated-user-id',u.id);
+    if(url.pathname==='/finance/journal/opening-draft'){
+      const headers={'Cache-Control':'private, no-store'};
+      const year=url.searchParams.get('year')||'';
+      if(!/^20\d{2}$/.test(year))fail(400,'Tahun saldo awal tidak valid.');
+      const key='journal_opening_draft:'+year+':';
+      if(req.method==='GET'){
+        const row=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key LIKE ? ORDER BY setting_key DESC LIMIT 1').bind(key+'%').first();
+        return Response.json({draft:row?JSON.parse(row.setting_value):null,canEdit:financeOwner(u)},{headers});
+      }
+      if(req.method!=='POST')fail(405,'Metode tidak didukung.');
+      if(!financeOwner(u))fail(403,'Draf saldo awal dikelola oleh Direktur.');
+      const data=await payload(req);
+      if(!Array.isArray(data?.rows)||!data.rows.length||data.rows.length>500)fail(400,'Rincian saldo awal tidak valid.');
+      let debit=0,credit=0;
+      const rows=data.rows.map(row=>{
+        if(!row||row.date!==year+'-01-01'||typeof row.name!=='string'||!row.name.trim()||row.name.length>300||
+          typeof row.code!=='string'||row.code.length>80||typeof row.notes!=='string'||row.notes.length>1500||
+          ![row.d,row.c].every(n=>Number.isSafeInteger(n)&&n>=0)||(row.d>0)===(row.c>0))fail(400,'Periksa tanggal, nama pos, kode akun, dan nominal per baris.');
+        debit+=row.d;credit+=row.c;
+        return {date:row.date,name:row.name,code:row.code,notes:row.notes,d:row.d,c:row.c};
+      });
+      if(!Number.isSafeInteger(debit)||debit!==credit)fail(400,'Saldo awal harus seimbang untuk disimpan sebagai draf.');
+      const savedAt=new Date().toISOString(),id=crypto.randomUUID();
+      const draft={id,savedAt,savedBy:u.email,year: Number(year),debit,credit,rows};
+      await env.DB.prepare('INSERT INTO finance_settings (setting_key,setting_value) VALUES (?,?)').bind(key+savedAt+':'+id,JSON.stringify(draft)).run();
+      return Response.json({draft},{status:201,headers});
+    }
     if(url.pathname==='/finance/journal')return financeJournalRoute(req,env);
     if(url.pathname==='/finance/integration/api')return financeIntegrationRoute(req,env,u);
     if(url.pathname==='/finance/email-sync')return financeEmailSync(req,env,headers);

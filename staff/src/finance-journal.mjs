@@ -272,17 +272,78 @@ ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mut
 <tbody>${bankComparison.map(([label, register, journal]) =>
   `<tr><th scope="row">${label}</th><td class="amount">${money(register)}</td><td class="amount">${money(journal)}</td><td class="amount">${money(register - journal)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
 <section id="saldo-awal"><h2>Pratinjau saldo awal</h2>
-<p class="note">Pilih CSV rekonsiliasi saldo awal YG. Pratinjau memeriksa keseimbangan dan kelengkapan kode akun di browser.</p>
+<p class="note">Pilih CSV rekonsiliasi saldo awal YG untuk memeriksa debit, kredit, dan kode akun. Direktur dapat menyimpan versi draf untuk ditinjau kembali.</p>
 <label for="opening-file">CSV saldo awal</label> <input id="opening-file" type="file" accept=".csv,text/csv">
 <p id="opening-status" role="status"></p>
+<button id="opening-save" type="button" disabled>Simpan draf saldo awal</button>
+<label for="opening-year">Tahun draf</label> <input id="opening-year" type="number" min="2000" max="2099" value="2026">
+<button id="opening-load" type="button">Buka draf</button>
+<p id="opening-saved" role="status"></p>
 <div class="table-wrap" id="opening-table" hidden><table><thead><tr><th>Tanggal</th><th>Pos audit</th><th>Kode akun YG</th><th class="amount">Debit</th><th class="amount">Kredit</th></tr></thead><tbody id="opening-rows"></tbody></table></div>
 <script>
 const openingFile = document.getElementById('opening-file');
 const openingStatus = document.getElementById('opening-status');
 const openingTable = document.getElementById('opening-table');
 const openingRows = document.getElementById('opening-rows');
+const openingSave = document.getElementById('opening-save');
+const openingYear = document.getElementById('opening-year');
+const openingSaved = document.getElementById('opening-saved');
+let openingDraft = null, openingBusy = false;
+const openingUrl = year => '/finance/journal/opening-draft?year=' + encodeURIComponent(year);
 const rupiahOpening = new Intl.NumberFormat('id-ID', {style:'currency',currency:'IDR',maximumFractionDigits:0});
+function renderOpeningRows(rows) {
+  openingRows.replaceChildren();
+  for (const row of rows) {
+    const tr = openingRows.insertRow();
+    for (const value of [row.date,row.name,row.code || 'Belum dipetakan',rupiahOpening.format(row.d),rupiahOpening.format(row.c)]) tr.insertCell().textContent = value;
+  }
+  openingTable.hidden = false;
+}
+async function openingRequest(year, draft) {
+  const response = await fetch(openingUrl(year), draft ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)} : {cache:'no-store'});
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || 'Draf saldo awal belum dapat diproses.');
+  return data;
+}
+function showSavedDraft(draft) {
+  renderOpeningRows(draft.rows);
+  openingStatus.textContent = 'Debit dan kredit masing-masing ' + rupiahOpening.format(draft.debit) + ' · Draf belum dibukukan.';
+  openingSaved.textContent = 'Versi tersimpan: ' + new Date(draft.savedAt).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}) + ' WIB · ' + draft.savedBy;
+}
+document.getElementById('opening-load').addEventListener('click', async () => {
+  if (openingBusy) return;
+  openingBusy = true;
+  openingFile.disabled = true;
+  openingSave.disabled = true;
+  openingDraft = null;
+  openingFile.value = '';
+  openingRows.replaceChildren();
+  openingTable.hidden = true;
+  openingStatus.textContent = '';
+  openingSaved.textContent = '';
+  try {
+    const {draft} = await openingRequest(openingYear.value);
+    if (draft) showSavedDraft(draft);
+    else openingSaved.textContent = 'Belum ada draf tersimpan untuk tahun tersebut.';
+  } catch (error) { openingSaved.textContent = error.message; }
+  finally { openingBusy = false; openingFile.disabled = false; }
+});
+openingSave.addEventListener('click', async () => {
+  if (!openingDraft || openingBusy) return;
+  openingBusy = true;
+  openingSave.disabled = true;
+  openingFile.disabled = true;
+  try {
+    const {draft} = await openingRequest(openingDraft.rows[0].date.slice(0,4), openingDraft);
+    openingDraft = null;
+    showSavedDraft(draft);
+  } catch (error) { openingSaved.textContent = error.message; openingSave.disabled = false; }
+  finally { openingBusy = false; openingFile.disabled = false; }
+});
 openingFile.addEventListener('change', async () => {
+  openingDraft = null;
+  openingSave.disabled = true;
+  openingSaved.textContent = '';
   openingRows.replaceChildren();
   openingTable.hidden = true;
   openingStatus.textContent = '';
@@ -312,6 +373,7 @@ openingFile.addEventListener('change', async () => {
       const row = cells(line);
       if (row.length !== header.length) throw Error('Jumlah kolom berbeda dari judul CSV.');
       const [date, name, debitValue, creditValue, code] = columns.map(index => row[index]);
+      const notes = row[header.indexOf('Rincian pendukung')] || '';
       const parsed = new Date(date);
       if (!/^20\\d{2}-01-01$/.test(date) || !Number.isFinite(parsed.getTime()) || !name) throw Error('Isi tanggal 1 Januari dan nama pos audit.');
       const d = amounts(debitValue), c = amounts(creditValue);
@@ -319,15 +381,13 @@ openingFile.addEventListener('change', async () => {
       debit += d;
       credit += c;
       if (!code) missing++;
-      return {date, name, code, d, c};
+      return {date, name, code, notes, d, c};
     });
     if (new Set(rows.map(row => row.date)).size !== 1) throw Error('Pilih satu tahun saldo awal per file.');
     if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) throw Error('Total melebihi batas perhitungan.');
-    for (const row of rows) {
-      const tr = openingRows.insertRow();
-      for (const value of [row.date,row.name,row.code || 'Belum dipetakan',rupiahOpening.format(row.d),rupiahOpening.format(row.c)]) tr.insertCell().textContent = value;
-    }
-    openingTable.hidden = false;
+    renderOpeningRows(rows);
+    openingYear.value = rows[0].date.slice(0,4);
+    if (debit === credit) { openingDraft = {rows}; openingSave.disabled = false; }
     openingStatus.textContent = 'Debit ' + rupiahOpening.format(debit) + ' · Kredit ' + rupiahOpening.format(credit)
       + ' · ' + (debit === credit ? 'Seimbang' : 'Selisih ' + rupiahOpening.format(debit-credit))
       + ' · ' + missing + ' baris tanpa kode akun · Pratinjau belum dibukukan.';
