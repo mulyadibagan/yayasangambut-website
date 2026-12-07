@@ -238,7 +238,7 @@ dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font
 <p>Pratinjau pencairan UM, realisasi PJUM, dan penyelesaian terverifikasi.</p></div>
 <form method="get" class="filter"><label for="project">Proyek<select name="project" id="project">${options}</select></label><button>Tampilkan</button></form>
 </header>
-<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
+<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}
 <section id="ringkasan"><h2>Ringkasan proyek</h2>
 <p class="note">${data.cashAvailable ? 'Arus kas mengikuti register bank. Saldo akhir memerlukan saldo awal proyek.' : 'Register bank belum tersedia.'}</p>
@@ -271,6 +271,71 @@ ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mut
 <thead><tr><th>Mutasi</th><th class="amount">Register bank</th><th class="amount">Usulan jurnal UM/PJUM</th><th class="amount">Selisih</th></tr></thead>
 <tbody>${bankComparison.map(([label, register, journal]) =>
   `<tr><th scope="row">${label}</th><td class="amount">${money(register)}</td><td class="amount">${money(journal)}</td><td class="amount">${money(register - journal)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+<section id="saldo-awal"><h2>Pratinjau saldo awal</h2>
+<p class="note">Pilih CSV rekonsiliasi saldo awal YG. Pratinjau memeriksa keseimbangan dan kelengkapan kode akun di browser.</p>
+<label for="opening-file">CSV saldo awal</label> <input id="opening-file" type="file" accept=".csv,text/csv">
+<p id="opening-status" role="status"></p>
+<div class="table-wrap" id="opening-table" hidden><table><thead><tr><th>Tanggal</th><th>Pos audit</th><th>Kode akun YG</th><th class="amount">Debit</th><th class="amount">Kredit</th></tr></thead><tbody id="opening-rows"></tbody></table></div>
+<script>
+const openingFile = document.getElementById('opening-file');
+const openingStatus = document.getElementById('opening-status');
+const openingTable = document.getElementById('opening-table');
+const openingRows = document.getElementById('opening-rows');
+const rupiahOpening = new Intl.NumberFormat('id-ID', {style:'currency',currency:'IDR',maximumFractionDigits:0});
+openingFile.addEventListener('change', async () => {
+  openingRows.replaceChildren();
+  openingTable.hidden = true;
+  openingStatus.textContent = '';
+  const file = openingFile.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 250000) throw Error('Ukuran CSV maksimal 250 KB.');
+    const source = await file.text();
+    if (openingFile.files[0] !== file) return;
+    const lines = source.trim().split(/\\r?\\n/).filter(line => line.trim());
+    const cells = line => {
+      const fields = line.match(/"(?:[^"]|"")*"|[^,]+|(?<=,)(?=,|$)|^(?=,)/g) || [];
+      if (fields.join(',') !== line) throw Error('Periksa format CSV. Setiap pos harus berada pada satu baris.');
+      return fields.map(field => field.replace(/^"|"$/g, '').replaceAll('""','"').trim());
+    };
+    const header = cells(lines.shift() || '');
+    const columns = ['Tanggal','Pos audit','Debit audit (Rp)','Kredit audit (Rp)','Kode akun YG'].map(name => header.indexOf(name));
+    if (!lines.length || columns.includes(-1)) throw Error('Gunakan kolom CSV rekonsiliasi saldo awal YG.');
+    const amounts = value => {
+      if (!/^\\d+$/.test(value)) throw Error('Nominal harus berupa rupiah bulat tanpa pemisah ribuan.');
+      const amount = Number(value);
+      if (!Number.isSafeInteger(amount)) throw Error('Nominal melebihi batas perhitungan.');
+      return amount;
+    };
+    let debit = 0, credit = 0, missing = 0;
+    const rows = lines.map(line => {
+      const row = cells(line);
+      if (row.length !== header.length) throw Error('Jumlah kolom berbeda dari judul CSV.');
+      const [date, name, debitValue, creditValue, code] = columns.map(index => row[index]);
+      const parsed = new Date(date);
+      if (!/^20\\d{2}-01-01$/.test(date) || !Number.isFinite(parsed.getTime()) || !name) throw Error('Isi tanggal 1 Januari dan nama pos audit.');
+      const d = amounts(debitValue), c = amounts(creditValue);
+      if ((d > 0) === (c > 0)) throw Error('Isi nominal hanya pada satu sisi per baris.');
+      debit += d;
+      credit += c;
+      if (!code) missing++;
+      return {date, name, code, d, c};
+    });
+    if (new Set(rows.map(row => row.date)).size !== 1) throw Error('Pilih satu tahun saldo awal per file.');
+    if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) throw Error('Total melebihi batas perhitungan.');
+    for (const row of rows) {
+      const tr = openingRows.insertRow();
+      for (const value of [row.date,row.name,row.code || 'Belum dipetakan',rupiahOpening.format(row.d),rupiahOpening.format(row.c)]) tr.insertCell().textContent = value;
+    }
+    openingTable.hidden = false;
+    openingStatus.textContent = 'Debit ' + rupiahOpening.format(debit) + ' · Kredit ' + rupiahOpening.format(credit)
+      + ' · ' + (debit === credit ? 'Seimbang' : 'Selisih ' + rupiahOpening.format(debit-credit))
+      + ' · ' + missing + ' baris tanpa kode akun · Pratinjau belum dibukukan.';
+  } catch (error) {
+    if (openingFile.files[0] === file) openingStatus.textContent = error.message;
+  }
+});
+</script></section>
 <section id="pemeriksaan"><h2>Kesiapan pembukuan</h2>
 <p class="note">Pemeriksaan otomatis untuk usulan jurnal UM/PJUM yang ditampilkan.</p>
 <dl>
