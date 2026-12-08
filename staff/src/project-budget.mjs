@@ -10,7 +10,7 @@ export function budgetInput(body){
  const text=String(body.rows||'');if(!text||text.length>60000)fail(400,'Isi tabel anggaran maksimal 60.000 karakter.');
  const codes=new Set();result.activities=text.trim().split(/\r?\n/).map(line=>{
   const [group,code,name,unit,volume,rate,annual,period]=line.split('\t').map(v=>v.trim());
-  if(!['JASA','KEGIATAN'].includes(group)||!code||code.length>40||codes.has(code)||!name||name.length>500||!unit||unit.length>30)fail(400,'Periksa kelompok, kode unik, uraian, dan satuan pada tabel.');codes.add(code);
+  if(!['JASA','KEGIATAN'].includes(group)||!code||code==='APRIL-JASA-UM'||code.length>40||codes.has(code)||!name||name.length>500||!unit||unit.length>30)fail(400,'Periksa kelompok, kode unik, uraian, dan satuan pada tabel.');codes.add(code);
   const parse=s=>{const n=Number(s);if(!Number.isSafeInteger(n)||n<0||n>10000000000)fail(400,'Nominal dan volume harus bilangan bulat positif atau nol.');return n;};
   const annualBudget=parse(annual),periodBudget=parse(period),quantity=parse(volume),unitRate=parse(rate),management=group==='JASA';
   if(management&&(!quantity||!unitRate||quantity*unitRate!==annualBudget||periodBudget!==0))fail(400,'Jumlah jasa harus sesuai volume × tarif; jasa tidak ditambahkan pada termin kegiatan.');

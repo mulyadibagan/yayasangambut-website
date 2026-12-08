@@ -265,7 +265,7 @@ async function loadBudget(){
   }
  }
  $('#um-form').elements.project.value=activeBudget.name;projectLink(activeBudget);
- $('#activity-choice').replaceChildren(el('option','Pilih kegiatan',{value:''}),...activeBudget.activities.filter(a=>!a.management).map(a=>el('option',a.code+' · '+a.name+' · sisa '+money(a.remaining),{value:a.code,disabled:activeBudget.closed||(a.remaining!==null&&a.remaining<=0)})));
+ $('#activity-choice').replaceChildren(el('option','Pilih kegiatan',{value:''}),...activeBudget.activities.filter(a=>!a.management||a.advanceEligible).map(a=>el('option',a.code+' · '+a.name+' · sisa '+money(a.remaining),{value:a.code,disabled:activeBudget.closed||(a.remaining!==null&&a.remaining<=0)})));
  $('#budget-info').textContent=activeBudget.unconfigured||activeBudget.missingBudget?'RAB lengkap belum tersedia. Daftar kegiatan mengikuti arsip terdahulu; isi kode untuk kegiatan baru dan lampirkan dasar anggarannya. Pengajuan akan diperiksa Bagian Keuangan.':'Pilih kode kegiatan. Sisa pagu memperhitungkan komitmen lama serta pengajuan baru yang sudah dikirim.';
 }
 async function loadOverview(){
@@ -276,7 +276,7 @@ async function loadOverview(){
  out.append(el('p','Arsip email dan pengajuan aplikasi diperbarui bersama. Sisa belum diajukan adalah pagu yang belum terikat UM; pelaporan PJUM tidak membuka kembali pagu.'));
  const table=el('table'),head=el('tr');for(const label of ['Kegiatan',data.budgetSummary?'Pagu sesuai periode':'Pagu','Komitmen terdahulu','Draf UM','Menunggu proses','UM aplikasi dicairkan','Sisa belum diajukan',''])head.append(el('th',label));table.append(head);
  for(const a of data.activities){const tr=el('tr');tr.append(el('th',a.code+' · '+a.name));for(const value of [a.budget,a.legacyCommitted,a.draft,a.pending,a.disbursed,a.remaining])tr.append(el('td',money(value)));
- const td=el('td');if(!data.closed&&!a.management&&(a.remaining===null||a.remaining>0)){const b=el('button','Ajukan UM',{type:'button',className:'secondary'});b.onclick=()=>run(()=>chooseActivity(id,a.code));td.append(b);}else td.textContent=a.management?'Jasa / pengajuan gaji':data.budgetSummary&&a.budget===0?'Di luar termin berjalan':'Pagu terkomitmen';tr.append(td);table.append(tr);
+ const td=el('td');if(!data.closed&&(!a.management||a.advanceEligible)&&(a.remaining===null||a.remaining>0)){const b=el('button','Ajukan UM',{type:'button',className:'secondary'});b.onclick=()=>run(()=>chooseActivity(id,a.code));td.append(b);}else td.textContent=a.management?'Jasa / pengajuan gaji':data.budgetSummary&&a.budget===0?'Di luar termin berjalan':'Pagu terkomitmen';tr.append(td);table.append(tr);
  const detail=el('details'),summary=el('summary','PJUM & rincian');detail.append(summary,el('p','Realisasi tercatat: '+money(a.reported)+' · Draf PJUM: '+money(a.reportDraft)+' · UM belum dilaporkan: '+money(a.outstanding)));tr.firstChild.append(detail);}
  const scroll=el('div',undefined,{className:'scroll'});scroll.append(table);out.append(scroll);
 }

@@ -2,6 +2,9 @@ import {stripWorkflowArchive} from './finance-budget-integration.mjs';
 import {fail} from './core.mjs';
 import {syncArchive,archiveAllocations} from './advance-sync.mjs';
 import {loadBudget} from './project-budget.mjs';
+import {aprilServiceReceipt} from '../finance-ui/april-cash-policy.js';
+
+const aprilServicesAdvanceCode='APRIL-JASA-UM';
 
 export const advanceProjects=[
  ['ARC3','Aramco Phase 3','aramco-phase-3'],['SPMCLS','SPM-CLS','spm-cls'],
@@ -51,6 +54,14 @@ export async function projectSource(env,u,projectId){
    const total=lines.reduce((sum,line)=>sum+line.quantity*line.times*line.days*line.rate,0);
    return {...activity,detailLines:total===activity.periodBudget?lines:[]};
   });
+  activities.push({
+   code:aprilServicesAdvanceCode,
+   name:'Dana Jasa APRIL',
+   budget:Math.min(configured.servicesTotal,aprilServiceReceipt.amount),
+   management:true,
+   advanceEligible:true,
+   legacyUm:0,legacyRealized:0,legacyCommitted:0
+  });
  }
  else {const response=await env.FINANCE.fetch(new Request(env.APP_ORIGIN+project.url,{headers:{'x-yg-finance-user':env.ADMIN_EMAIL||u.email,'oai-authenticated-user-email':env.ADMIN_EMAIL||u.email,'oai-authenticated-user-id':u.id}}));
  if(!response.ok)fail(503,'Rincian anggaran proyek belum dapat dibaca.');activities=parseProjectActivities(await response.text());}
@@ -94,7 +105,7 @@ export async function linkAdvanceProject(env,u,data){
  if(source.unconfigured){data.allocations=[];return data;}
  const amounts=new Map();for(const item of data.items){if(!item.activity_code)fail(400,'Pilih kode kegiatan untuk setiap baris biaya.');amounts.set(item.activity_code,(amounts.get(item.activity_code)||0)+item.subtotal);}
  data.allocations=[...amounts].map(([code,amount])=>{
-  const row=source.activities.find(a=>a.code===code)||(source.missingBudget?{name:data.activity,budget:null,legacyCommitted:0}:null);if(!row||row.management)fail(400,'Pos kegiatan tidak tersedia untuk UM. Biaya staf diajukan melalui pengajuan gaji.');
+  const row=source.activities.find(a=>a.code===code)||(source.missingBudget?{name:data.activity,budget:null,legacyCommitted:0}:null);if(!row||(row.management&&!row.advanceEligible))fail(400,'Pos kegiatan tidak tersedia untuk UM. Biaya staf diajukan melalui pengajuan gaji.');
   return {code,name:row.name,amount,budget:row.budget,legacyCommitted:row.legacyCommitted+(row.archivePending||0)};
  });
  return data;

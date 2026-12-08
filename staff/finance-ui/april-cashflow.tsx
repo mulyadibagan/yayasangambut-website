@@ -2,10 +2,10 @@
 import {Children,cloneElement,isValidElement,useEffect,useRef,useState,Fragment} from 'react';
 import type {ReactNode,ReactElement} from 'react';
 import history from './finance-history.json';
-import {aprilCash} from './april-cash-policy';
+import {aprilCash,aprilServiceReceipt} from './april-cash-policy';
 const money=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
 type ActivityBudget={
- code:string;name:string;management:boolean;annualBudget:number;periodBudget:number;
+ code:string;name:string;management:boolean;advanceEligible?:boolean;annualBudget:number;periodBudget:number;
  legacyUm:number;disbursed:number;reported:number;pending:number;remaining:number|null;
 };
 const percent=(amount:number,pagu:number)=>pagu>0?new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:1}).format(amount/pagu):'—';
@@ -69,7 +69,7 @@ type AprilFunding = keyof typeof fundingLabels;
 
 function aprilFunding(row:MonthlyBankRow):AprilFunding{
  // Use reconciled bank references rather than inferring funding from the APRIL project label.
- if(row.date==='2026-12-03'&&row.credit===19521600000&&row.description.includes('RIAU ANDALAN PULP'))return 'services';
+ if(row.date===aprilServiceReceipt.date&&row.credit===aprilServiceReceipt.amount*100&&row.description.includes('RIAU ANDALAN PULP'))return 'services';
  if(row.credit>0&&/20261118CENAIDJA010O0267316311|20261119CENAIDJA010O0270734209|20261119CENAIDJA010O0270904473/.test(row.description))return 'activities';
  if(row.debit>0&&/\b0069903[78]\b/.test(row.description))return 'activities';
  return 'pending';
@@ -268,6 +268,7 @@ export default function AprilCashflow(){
   };
  }).filter(group=>group.key!=='pending'||group.transactions.length>0);
  const activities=rows.filter(row=>!row.management);
+ const contractServices=rows.filter(row=>row.management&&!row.advanceEligible);
  const [selected,setSelected]=useState<string|null>(null);
  const [mutationRequest,setMutationRequest]=useState<{selection:AprilMutationSelection;revision:number}>();
  const viewMutations=(selection:AprilMutationSelection)=>setMutationRequest(previous=>({
@@ -308,8 +309,8 @@ export default function AprilCashflow(){
    <tbody>{activities.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td><td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reported)}</td><td className="amount">{percent(row.reported,row.periodBudget)}</td><td className="amount">{row.remaining===null?'—':money(row.remaining)}</td></tr>)}</tbody>
   </table></div>
  </section>
- {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={rows.filter(row=>row.management)} transactions={cash.rows} onViewMutations={viewMutations}/>}
- <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{rows.filter(row=>row.management).map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
+ {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={contractServices} transactions={cash.rows} onViewMutations={viewMutations}/>}
+ <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{contractServices.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
 
 
  {cash.rows.length>0&&<AprilMutations key={mutationRequest?.revision??0} rows={cash.rows} selection={mutationRequest?.selection}/>}

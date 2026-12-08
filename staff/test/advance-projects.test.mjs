@@ -39,3 +39,21 @@ test('live email reservations also update the database ceiling used by new UM su
  const env={APP_ORIGIN:'https://staff.yayasangambut.org',FINANCE:{fetch:async r=>r.url.includes('/api/requests')?Response.json({requests:[{id:'email',type:'UM',project:'ARC3',code:'1.1',amount:300000,status:'Menunggu Persetujuan'}]}):new Response(html)}};
  const data=await linkAdvanceProject(env,{email:'director'},{project_id:'ARC3',items:[{activity_code:'1.1',subtotal:100000}]});assert.equal(data.allocations[0].legacyCommitted,500000);
 });
+
+test('APRIL service advances use their own funded ceiling and retain the activity ceiling',async()=>{
+ const configured={servicesTotal:498000000,periodTotal:30000000,activities:[
+  {code:'JASA.1',name:'Jasa tim',budget:498000000,management:true,legacyCommitted:0},
+  {code:'1.1',name:'Kegiatan',budget:30000000,periodBudget:30000000,legacyCommitted:0}
+ ]};
+ const env={
+  APP_ORIGIN:'https://staff.yayasangambut.org',
+  DB:{prepare:()=>({bind(){return this;},async first(){return {version:1,payload:JSON.stringify(configured)};}})},
+  FINANCE:{fetch:async()=>Response.json({requests:[]})}
+ };
+ const data={project_id:'APRIL',items:[{activity_code:'APRIL-JASA-UM',subtotal:162680000}]};
+ const out=await linkAdvanceProject(env,{email:'director'},data);
+ assert.deepEqual(out.allocations,[{code:'APRIL-JASA-UM',name:'Dana Jasa APRIL',amount:162680000,budget:195216000,legacyCommitted:0}]);
+ await assert.rejects(()=>linkAdvanceProject(env,{}, {...data,items:[{activity_code:'JASA.1',subtotal:1}]}),e=>e.status===400);
+ const activity=await linkAdvanceProject(env,{}, {...data,items:[{activity_code:'1.1',subtotal:1}]});
+ assert.equal(activity.allocations[0].budget,30000000);
+});
