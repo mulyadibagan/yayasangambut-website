@@ -194,12 +194,13 @@ function permissions(){
  sheetLink.hidden=!linkedDayunDraft;
  if(linkedDayunDraft)sheetLink.href='https://docs.google.com/spreadsheets/d/1eEe3SyFtocAXLpm98VcdREhFLLceoRpO/edit';
  else sheetLink.removeAttribute('href');
- const sourcePdf=current&&integratedAdvances.find(({request})=>request.printPdf&&
-  (request.id===current.legacy_id||request.url==='/finance/advances?id='+current.id))?.request.printPdf;
- const printSheet=linkedDayunDraft&&['draft','returned','submitted','checked','approved'].includes(current.status);
- $('#print').textContent=sourcePdf?'Cetak PDF UM':printSheet?'Cetak UM dari Excel':'Cetak UM / PJUM';
- $('#print').dataset.workbook=sourcePdf||(printSheet?sheetLink.href:'');
- $('#print').hidden=!current;$('#excel').hidden=!current||!!current.legacy_id;if(current)$('#excel').href=linkedDayunDraft?'https://drive.google.com/uc?export=download&id=1eEe3SyFtocAXLpm98VcdREhFLLceoRpO':api+'/'+current.id+'/excel';
+ const pjumView=listScope==='pjum'||document.body.classList.contains('pjum-mode')&&!!current?.report;
+ const print=$('#print');
+ print.textContent=pjumView?'Cetak PJUM':'Cetak UM';
+ print.onclick=()=>openPrintDocument(pjumView?'pjum':'um');
+ print.hidden=!current||pjumView&&document.body.classList.contains('pjum-mode');
+ $('#excel').hidden=!current||!!current.legacy_id||pjumView;
+ if(current)$('#excel').href=linkedDayunDraft?'https://drive.google.com/uc?export=download&id=1eEe3SyFtocAXLpm98VcdREhFLLceoRpO':api+'/'+current.id+'/excel';
  $('#um-form').querySelectorAll('select').forEach(e=>e.disabled=!edit);if(rep)$('#upload-box').hidden=true;
 }
 async function reload(){rows=await request();if(me.dashboard){try{const response=await fetch('/finance/integration/api',{cache:'no-store'});if(!response.ok)throw Error('Register UM terintegrasi belum dapat dimuat.');const data=await response.json();integratedAdvances=data.projects.flatMap(project=>project.requests.map(request=>({projectId:project.id,request})));}catch(e){notice(e.message);}}if(me.director||me.finance){try{pjumArchive=await request('/legacy');}catch(e){pjumArchive=[];notice('Arsip UM belum dapat dimuat. '+e.message);}}refreshPjumChoices();renderSubmittedPjum();list();if($('#overview-project').value)await loadOverview();}
@@ -230,7 +231,41 @@ $('#new').onclick=()=>run(async()=>{if(dirty&&!confirm('Ada draf belum disimpan.
 $('#add-um').onclick=()=>{addItem('#um-items');dirty=true;};$('#add-pjum').onclick=()=>{addItem('#pjum-items',{},true);dirty=true;};$('#um-form').onsubmit=e=>{e.preventDefault();run(saveUm);};$('#um-form').addEventListener('input',()=>dirty=true);$('#pjum-form').addEventListener('input',e=>{if(e.target.type!=='file')dirty=true;});
 $('#pjum-form').onsubmit=e=>{e.preventDefault();run(async()=>{if(!$('#pjum-form').reportValidity())return;current=await request('/'+current.id+'/report','POST',{version:current.version,items:items('#pjum-items'),report_date:$('#pjum-form').elements.report_date.value,report_number:$('#pjum-form').elements.report_number.value,notes:$('#pjum-form').elements.notes.value});dirty=false;await reload();render();notice('Draf PJUM tersimpan.');});};
 $('#upload').onchange=()=>run(async()=>{const file=$('#upload').files[0];if(!file)return;if(dirty)throw Error('Simpan draf sebelum mengunggah lampiran.');if(file.size>5*1024*1024)throw Error('Berkas maksimal 5 MB.');const response=await fetch(api+'/'+current.id+'/files?'+new URLSearchParams({purpose:$('#purpose').value,name:file.name,version:current.version}),{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});const out=await response.json();if(!response.ok)throw Error(out.error||'Unggah belum berhasil.');current=out;render();notice('Dokumen tersimpan.');});
-$('#print').onclick=()=>{if(dirty){notice('Simpan draf sebelum mencetak.');return;}const file=$('#print').dataset.workbook;if(file){window.open(file,'_blank','noopener,noreferrer');if(!file.startsWith('https://drive.google.com/'))notice('Di spreadsheet, pilih File → Cetak.');return;}window.print();};window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+function printDocument(kind){
+ if(!current)return null;
+ const fileUrl=api+'/'+current.id+'/files/';
+ const files=current.files.filter(file=>file.purpose===kind);
+ const spreadsheet=files.findLast(file=>file.mime==='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+ const workbook=file=>{
+  const url=current.drive?.files?.find(entry=>entry.file_id===file.id&&entry.status==='archived')?.web_url;
+  return {url:url||fileUrl+file.id,sheet:true,download:!url};
+ };
+ if(kind==='pjum')return spreadsheet?workbook(spreadsheet):null;
+
+ const source=integratedAdvances.find(({request})=>request.id===current.legacy_id||
+  request.url==='/finance/advances?id='+current.id)?.request;
+ const pdf=files.findLast(file=>file.mime==='application/pdf');
+ if(pdf)return {url:fileUrl+pdf.id+'?preview=1'};
+ if(source?.printPdf)return {url:source.printPdf};
+ if(spreadsheet)return workbook(spreadsheet);
+ const original=source?.workbook||($('#um-sheet-preview').hidden?null:$('#um-sheet-preview').href);
+ if(original)return {url:original,sheet:true};
+ return current.legacy_id?null:{url:api+'/'+current.id+'/excel',sheet:true,download:true};
+}
+function openPrintDocument(kind){
+ const label=kind.toUpperCase();
+ if(dirty){notice('Simpan draf sebelum mencetak '+label+'.');return;}
+ const document=printDocument(kind);
+ if(!document){notice('File '+label+' belum tersedia untuk dicetak.');return;}
+ window.open(document.url,'_blank','noopener,noreferrer');
+ if(document.sheet)notice(document.download?'Buka file '+label+' yang diunduh, lalu pilih File → Cetak.':'Di file '+label+', pilih File → Cetak.');
+}
+function pjumPrintButton(){
+ const button=el('button','Cetak PJUM',{type:'button',className:'secondary'});
+ button.onclick=()=>openPrintDocument('pjum');
+ return button;
+}
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
 run(async()=>{me=await request('/me');$('#document-archive').hidden=!(me.director||me.finance);$('#account').textContent=me.name;$('#dashboard').hidden=!me.dashboard;$('#payroll').hidden=!me.payroll;await reload();await setupProjects();$('#legacy-panel').hidden=!(me.director||me.finance);$('#new').disabled=false;}).catch(e=>notice(e.message));
 
 let projects=[],activeBudget=null;
@@ -376,6 +411,7 @@ function renderPairSummary(){
  const report=current.report,checks=current.checks,ready=pjumReadiness(current,date()),sent=['pjum_submitted','pjum_checked','settlement','closed'].includes(current.status);$('#pair-uploads').open=false;$('#quick-pjum').classList.toggle('pjum-viewing',sent);$('#pjum-section-title').textContent=sent?'Pratinjau PJUM':'1. Pilih UM yang dilaporkan';
  if(me.director&&sent)box.append(el('a','Tampilan pemeriksaan PJUM',{href:'/finance/advances?id='+encodeURIComponent(current.id)+'&view=review',className:'secondary'}));
  box.append(el('h2',sent?'PJUM sudah dikirim':'3. Hasil kelengkapan PJUM'));
+ if(document.body.classList.contains('pjum-mode')&&printDocument('pjum'))box.append(pjumPrintButton());
  const heading=el('div',undefined,{className:'pjum-outcome '+(ready.complete?'complete':'incomplete')});heading.append(el('strong',ready.complete?'Berkas kuitansi lengkap: '+ready.total+' dari '+ready.total:'Masih ada kuitansi yang perlu dilengkapi'),el('p',sent?'Penerima: Riena · Bagian Keuangan':'Draf tersimpan. Penerima laporan: Riena · Bagian Keuangan.'));box.append(heading,el('p',current.number+' · '+current.payload.activity));
  const summary=el('div',undefined,{className:'pair-summary'});for(const [label,value] of [['UM dicairkan',money(current.total)],['Realisasi PJUM',money(report.total)],['Sisa / selisih',money(current.total-report.total)],['Tanggal laporan',report.report_date]]){const d=el('div',label);d.append(el('strong',value));summary.append(d);}box.append(summary);
  const compare=el('section',undefined,{className:'pjum-comparison'});compare.append(el('h3','Kesesuaian Excel dan kuitansi'));const results=checks?.rows||[],all=results.flatMap(r=>r.comparisons||[]);compare.append(el('p',all.filter(x=>x.status==='Cocok').length+' cocok · '+all.filter(x=>x.status==='Berbeda').length+' berbeda · '+all.filter(x=>x.status==='Belum terbaca').length+' belum terbaca (pemeriksaan per kolom)'));
@@ -452,7 +488,7 @@ $('#pair-form').onsubmit=e=>{e.preventDefault();run(async()=>{
 });};
 
 function renderReviewSummary(){
- const box=$('#simple-pjum-review'),review=!!current?.report&&(me.finance||me.director&&new URLSearchParams(location.search).get('view')==='review')&&['pjum_submitted','pjum_checked','pjum_returned','settlement','closed'].includes(current.status);
+ const box=$('#simple-pjum-review'),review=!!current?.report&&new URLSearchParams(location.search).get('view')!=='um'&&(me.finance||me.director&&new URLSearchParams(location.search).get('view')==='review')&&['pjum_submitted','pjum_checked','pjum_returned','settlement','closed'].includes(current.status);
  document.body.classList.toggle('pjum-review',review);document.body.classList.toggle('pjum-settlement',review&&current.status==='settlement');
  box.hidden=!review;box.replaceChildren();if(!review)return;
  $('#advanced-workspace').open=true;$('#quick-pjum').hidden=true;$('#detail').hidden=false;document.body.classList.remove('pjum-mode');
@@ -468,6 +504,7 @@ function renderReviewSummary(){
  card.append(el('strong',label),el('p',file.filename),el('a',excel?(archive?'Buka Excel di Drive':'Unduh Excel'):'Lihat dokumen',{href:url,target:'_blank',rel:'noopener',className:'secondary'}));documents.append(card);
  }
  if(!files.length)documents.append(el('p','Dokumen laporan belum tersedia.'));box.append(documents);
+ if(printDocument('pjum'))box.append(pjumPrintButton());
  if(difference===0)box.append(el('p','Tidak ada sisa UM yang perlu dikembalikan.',{className:'footnote'}));
  else if(difference>0&&!files.some(f=>f.purpose==='settlement'))box.append(el('p','Bukti pengembalian sisa UM belum dilampirkan.',{className:'note'}));
  if(me.director&&current.status==='pjum_submitted')box.append(el('p','Menunggu pemeriksaan Bu Riena.',{className:'note'}));
