@@ -63,6 +63,60 @@ function AprilAdvances(){
    <tbody>{records.map(row=><tr key={row.id}><td><a href={'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(row.id)}>{row.number}</a></td><td>{row.activity}</td><td>{advanceStatus[row.status]||row.status}</td><td>{row.paidDate?date(row.paidDate):"—"}</td><td>{row.paymentReference||"—"}</td><td className="amount">{money(row.total)}</td></tr>)}</tbody></table></div>}
  </section>;
 }
+type MonthlyBankRow = {date?:string|null; credit:number; debit:number};
+
+function AprilMonthlyCashflow({start,end,services,transactions}:{
+ start:string; end:string; services:ActivityBudget[]; transactions:MonthlyBankRow[];
+}){
+ const first = start.slice(0,7);
+ const last = end.slice(0,7);
+ const period = /^(\d{4})-(0[1-9]|1[0-2])$/;
+ const from = first.match(period), to = last.match(period);
+ if(!from||!to||first>last||!services.length)return null;
+
+ const startIndex = Number(from[1])*12 + Number(from[2])-1;
+ const endIndex = Number(to[1])*12 + Number(to[2])-1;
+ const monthCount = Math.max(12,endIndex-startIndex+1);
+ const label = new Intl.DateTimeFormat('id-ID',{month:'long',year:'numeric',timeZone:'UTC'});
+ const bankByMonth = new Map<string,{credit:number;debit:number}>();
+ for(const transaction of transactions){
+  const month=transaction.date?.slice(0,7);
+  if(!month || !period.test(month))continue;
+  const total=bankByMonth.get(month)??{credit:0,debit:0};
+  total.credit+=transaction.credit;
+  total.debit+=transaction.debit;
+  bankByMonth.set(month,total);
+ }
+ const plannedTotal = services.reduce((sum,row)=>sum+row.annualBudget,0)/12;
+
+ return <details className="april-budget-detail">
+  <summary>Cashflow bulanan APRIL Dayun</summary>
+  <p>Alokasi jasa diratakan selama 12 bulan mulai bulan awal kontrak. Kas masuk dan keluar mengikuti tanggal mutasi bank. Tanda — berarti belum ada mutasi tercatat atau bulan di luar 12 alokasi.</p>
+  <div className="scroll"><table>
+   <thead><tr>
+    <th scope="col">Bulan</th>
+    {services.map(row=><th key={row.code} scope="col" className="amount">{row.name.split(' – ').at(-1)}</th>)}
+    <th scope="col" className="amount">Total alokasi kontrak</th>
+    <th scope="col" className="amount">Kas masuk aktual</th>
+    <th scope="col" className="amount">Kas keluar aktual</th>
+   </tr></thead>
+   <tbody>{Array.from({length:monthCount},(_,offset)=>{
+    const monthDate=new Date(Date.UTC(Number(from[1]),Number(from[2])-1+offset,1));
+    const month=monthDate.toISOString().slice(0,7);
+    const actual=bankByMonth.get(month);
+    const planned=offset<12;
+    return <tr key={month}>
+     <th scope="row">{label.format(monthDate)}</th>
+     {services.map(row=><td key={row.code} className="amount">{planned?money(row.annualBudget/12):'—'}</td>)}
+     <td className="amount">{planned?money(plannedTotal):'—'}</td>
+     <td className="amount">{actual?money(actual.credit/100):'—'}</td>
+     <td className="amount">{actual?money(actual.debit/100):'—'}</td>
+    </tr>;
+   })}</tbody>
+  </table></div>
+ </details>;
+}
+
 export default function AprilCashflow(){
  const [budget,setBudget]=useState<any>(null),[error,setError]=useState('');
  useEffect(()=>{const c=new AbortController();fetch('/finance/advances/api/project?id=APRIL',{cache:'no-store',signal:c.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Anggaran belum dapat dimuat.');setBudget(b);}).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>c.abort();},[]);
@@ -104,6 +158,7 @@ export default function AprilCashflow(){
    <tbody>{activities.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td><td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reported)}</td><td className="amount">{percent(row.reported,row.periodBudget)}</td><td className="amount">{row.remaining===null?'—':money(row.remaining)}</td></tr>)}</tbody>
   </table></div>
  </section>
+ {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={rows.filter(row=>row.management)} transactions={cash.rows}/>}
  <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{rows.filter(row=>row.management).map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
 
 
