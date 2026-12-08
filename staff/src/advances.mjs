@@ -319,8 +319,14 @@ export async function advancesRoute(req,env,u,ctx){
  }
  const match=path.match(/^\/finance\/advances\/api\/([a-f0-9-]{36})(?:\/(files|[a-z_]+)(?:\/([a-f0-9-]{36}))?)?$/);if(!match)fail(404,'Halaman tidak ditemukan.');
  const [,id,action,fileId]=match,row=await read(env,id);visible(u,row);
+ const sheetPreview=new URL(req.url).searchParams.get('view')==='sheet';
  if(action==='files'&&fileId&&req.method==='GET'){
   const file=await q(env,'SELECT * FROM yg_advance_files WHERE id=? AND request_id=?',fileId,id).first();if(!file)fail(404,'Berkas tidak ditemukan.');const object=await env.MEDIA.get(file.storage_key);if(!object)fail(404,'Berkas belum tersedia.');
+  if(sheetPreview){
+   if(!['um','pjum'].includes(file.purpose)||file.mime!=='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')fail(400,'File Excel UM atau PJUM tidak tersedia.');
+   const {advanceSheetPreview}=await import('./advance-sheet-preview.mjs');
+   return advanceSheetPreview(new Uint8Array(await object.arrayBuffer()),file.purpose,file.filename);
+  }
   if(new URL(req.url).searchParams.get('recipients')==='1'){
    if(!row.report||file.purpose!=='pjum'||file.mime!=='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')fail(400,'Excel PJUM tidak tersedia.');
    const {pjumExcelWithRecipients}=await import('./pjum-excel.mjs');
@@ -338,6 +344,10 @@ export async function advancesRoute(req,env,u,ctx){
   const {advanceSignatures}=await import('./advance-signatures.mjs');
   const bytes=advanceExcel(new Uint8Array(await template.arrayBuffer()),request,await advanceSignatures(env,request));
   const filename=request.download_filename||advanceFilename(request);
+  if(sheetPreview){
+   const {advanceSheetPreview}=await import('./advance-sheet-preview.mjs');
+   return advanceSheetPreview(bytes,'um',filename);
+  }
   return new Response(bytes,{headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="'+filename+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
  }
  if(!action&&req.method==='GET')return json(await detail(env,row));

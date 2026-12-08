@@ -4,19 +4,25 @@ const decode=s=>String(s||'').replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[a-f\d]+);
 const attr=(s,key)=>decode(s.match(new RegExp('(?:^|\\s)'+key+'="([^"]*)"'))?.[1]||'');
 const texts=s=>[...s.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m=>decode(m[1])).join('');
 
-// Only the YG PJUM table is read. Macros, external links and formula evaluation
-// are deliberately excluded; totals are recalculated from numeric factors.
-export function importPjumExcel(bytes,includeLayout=false){
- if(bytes.length>5*1024*1024)fail(413,'Excel maksimal 5 MB.');
+export function readAdvanceWorkbook(bytes){
  let files,expanded=0;try{files=unzipSync(bytes,{filter:f=>{const keep=/^(?:xl\/(?:workbook.xml|_rels\/workbook.xml.rels|sharedStrings.xml|worksheets\/sheet\d+.xml))$/.test(f.name);if(keep){expanded+=f.originalSize;if(f.originalSize>8*1024*1024||expanded>16*1024*1024)throw Error('size');}return keep;}});}catch{fail(400,'Excel tidak valid atau terlalu besar.');}
  const doc=p=>{if(!files[p])fail(400,'Struktur Excel tidak lengkap.');const text=strFromU8(files[p]);if(/<!DOCTYPE|<!ENTITY/i.test(text))fail(400,'Deklarasi XML tidak didukung.');return text;};
  const ss=files['xl/sharedStrings.xml']?[...doc('xl/sharedStrings.xml').matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map(x=>texts(x[1])):[];
- const workbook=doc('xl/workbook.xml');if(/date1904="(?:1|true)"/.test(workbook))fail(400,'Gunakan kalender Excel 1900.');
+ const workbook=doc('xl/workbook.xml');
  const sheets=[...workbook.matchAll(/<sheet\s([^>]+)\/?\s*>/g)].map(m=>m[1]),relationships=[...doc('xl/_rels/workbook.xml.rels').matchAll(/<Relationship\s([^>]+)\/?\s*>/g)].map(m=>m[1]);
  const pathFor=sheet=>{const rel=relationships.find(r=>attr(r,'Id')===attr(sheet,'r:id'));
  const target=attr(rel||'','Target');if(!/^\/?(?:xl\/)?worksheets\/sheet\d+\.xml$/.test(target))fail(400,'Lokasi sheet tidak didukung.');
  return target.startsWith('/')?target.slice(1):target.startsWith('xl/')?target:'xl/'+target;};
- const readSheet=sheet=>new Map([...doc(pathFor(sheet)).matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map(c=>{const content=c[2]||'',v=content.match(/<v>([^<]*)<\/v>/)?.[1];return [attr(c[1],'r'),attr(c[1],'t')==='s'?ss[Number(v)]:attr(c[1],'t')==='inlineStr'?texts(content):v];}));
+ const sheetXml=sheet=>doc(pathFor(sheet));
+ const readSheet=sheet=>new Map([...sheetXml(sheet).matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map(c=>{const content=c[2]||'',v=content.match(/<v>([^<]*)<\/v>/)?.[1];return [attr(c[1],'r'),attr(c[1],'t')==='s'?ss[Number(v)]:attr(c[1],'t')==='inlineStr'?texts(content):v===undefined?undefined:decode(v)];}));
+ return {sheets,readSheet,sheetXml,pathFor,date1904:/date1904="(?:1|true)"/.test(workbook)};
+}
+
+// Only the YG PJUM table is read. Cached values are used without evaluating formulas.
+export function importPjumExcel(bytes,includeLayout=false){
+ if(bytes.length>5*1024*1024)fail(413,'Excel maksimal 5 MB.');
+ const {sheets,readSheet,pathFor,date1904}=readAdvanceWorkbook(bytes);
+ if(date1904)fail(400,'Gunakan kalender Excel 1900.');
  const sheet=sheets.find(s=>attr(s,'name').toUpperCase()==='PJUM');if(!sheet)fail(400,'Sheet PJUM tidak ditemukan.');const cells=readSheet(sheet),pumSheet=sheets.find(s=>['PUM','UM'].includes(attr(s,'name').toUpperCase())),pum=pumSheet?readSheet(pumSheet):null;
  const get=(col,r)=>cells.get(col+r),items=[],warnings=[],rowNumbers=[];let activity='';
  for(let r=1;r<=2000;r++){

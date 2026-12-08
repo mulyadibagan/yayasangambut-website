@@ -238,7 +238,7 @@ function printDocument(kind){
  const spreadsheet=files.findLast(file=>file.mime==='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
  const workbook=file=>{
   const url=current.drive?.files?.find(entry=>entry.file_id===file.id&&entry.status==='archived')?.web_url;
-  return {url:url||fileUrl+file.id,sheet:true,download:!url};
+  return {url:url||fileUrl+file.id+'?view=sheet',sheet:true};
  };
  if(kind==='pjum')return spreadsheet?workbook(spreadsheet):null;
 
@@ -250,7 +250,7 @@ function printDocument(kind){
  if(spreadsheet)return workbook(spreadsheet);
  const original=source?.workbook||($('#um-sheet-preview').hidden?null:$('#um-sheet-preview').href);
  if(original)return {url:original,sheet:true};
- return current.legacy_id?null:{url:api+'/'+current.id+'/excel',sheet:true,download:true};
+ return current.legacy_id?null:{url:api+'/'+current.id+'/excel?view=sheet',sheet:true};
 }
 function openPrintDocument(kind){
  const label=kind.toUpperCase();
@@ -258,7 +258,7 @@ function openPrintDocument(kind){
  const document=printDocument(kind);
  if(!document){notice('File '+label+' belum tersedia untuk dicetak.');return;}
  window.open(document.url,'_blank','noopener,noreferrer');
- if(document.sheet)notice(document.download?'Buka file '+label+' yang diunduh, lalu pilih File → Cetak.':'Di file '+label+', pilih File → Cetak.');
+ if(document.sheet)notice('Cetak dari pratinjau file '+label+'.');
 }
 function pjumPrintButton(){
  const button=el('button','Cetak PJUM',{type:'button',className:'secondary'});
