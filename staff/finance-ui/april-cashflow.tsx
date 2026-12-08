@@ -63,7 +63,17 @@ function AprilAdvances(){
    <tbody>{records.map(row=><tr key={row.id}><td><a href={'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(row.id)}>{row.number}</a></td><td>{row.activity}</td><td>{advanceStatus[row.status]||row.status}</td><td>{row.paidDate?date(row.paidDate):"—"}</td><td>{row.paymentReference||"—"}</td><td className="amount">{money(row.total)}</td></tr>)}</tbody></table></div>}
  </section>;
 }
-type MonthlyBankRow = {date?:string|null; credit:number; debit:number};
+type MonthlyBankRow = {date?:string|null; description:string; credit:number; debit:number};
+const fundingLabels={services:'Dana jasa',activities:'Dana kegiatan',pending:'Belum diklasifikasikan'};
+type AprilFunding = keyof typeof fundingLabels;
+
+function aprilFunding(row:MonthlyBankRow):AprilFunding{
+ // Use reconciled bank references rather than inferring funding from the APRIL project label.
+ if(row.date==='2026-12-03'&&row.credit===19521600000&&row.description.includes('RIAU ANDALAN PULP'))return 'services';
+ if(row.credit>0&&/20261118CENAIDJA010O0267316311|20261119CENAIDJA010O0270734209|20261119CENAIDJA010O0270904473/.test(row.description))return 'activities';
+ if(row.debit>0&&/\b0069903[78]\b/.test(row.description))return 'activities';
+ return 'pending';
+}
 
 function AprilMonthlyCashflow({start,end,services,transactions}:{
  start:string; end:string; services:ActivityBudget[]; transactions:MonthlyBankRow[];
@@ -78,14 +88,17 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
  const endIndex = Number(to[1])*12 + Number(to[2])-1;
  const monthCount = Math.max(12,endIndex-startIndex+1);
  const label = new Intl.DateTimeFormat('id-ID',{month:'long',year:'numeric',timeZone:'UTC'});
+ const cashGroups:AprilFunding[]=['services','activities'];
+ if(transactions.some(row=>aprilFunding(row)==='pending'))cashGroups.push('pending');
  const bankByMonth = new Map<string,{credit:number;debit:number}>();
  for(const transaction of transactions){
   const month=transaction.date?.slice(0,7);
   if(!month || !period.test(month))continue;
-  const total=bankByMonth.get(month)??{credit:0,debit:0};
+  const key=month+'-'+aprilFunding(transaction);
+  const total=bankByMonth.get(key)??{credit:0,debit:0};
   total.credit+=transaction.credit;
   total.debit+=transaction.debit;
-  bankByMonth.set(month,total);
+  bankByMonth.set(key,total);
  }
  const monthlyAllocations = services.map(row=>{
   const gross=row.annualBudget/12;
@@ -96,26 +109,27 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
 
  return <details className="april-budget-detail">
   <summary>Cashflow bulanan APRIL Dayun</summary>
-  <p>Alokasi jasa diratakan selama 12 bulan mulai bulan awal kontrak. Neto dihitung secara proporsional setelah potongan termin 2%. Payroll dicatat terpisah. Kas masuk dan keluar mengikuti tanggal mutasi bank. Tanda — berarti belum ada mutasi tercatat atau bulan di luar 12 alokasi.</p>
+  <p>Alokasi jasa diratakan selama 12 bulan mulai bulan awal kontrak. Neto dihitung secara proporsional setelah potongan termin 2%. Payroll dicatat terpisah. Mutasi bank ditampilkan menurut kelompok dana dan tanggal transaksi. Tanda — berarti belum ada mutasi tercatat atau bulan di luar 12 alokasi.</p>
   <div className="scroll"><table>
-   <colgroup span={1}/>{monthlyAllocations.map(row=><colgroup key={row.code} span={2}/>)}<colgroup span={2}/><colgroup span={2}/>
+   <colgroup span={1}/>{monthlyAllocations.map(row=><colgroup key={row.code} span={2}/>)}<colgroup span={2}/>{cashGroups.map(group=><colgroup key={group} span={2}/>)}
    <thead>
     <tr>
      <th scope="col" rowSpan={2}>Bulan</th>
      {monthlyAllocations.map(row=><th key={row.code} scope="colgroup" colSpan={2}>{row.name}</th>)}
      <th scope="colgroup" colSpan={2}>Total alokasi kontrak</th>
-     <th scope="col" rowSpan={2} className="amount">Kas masuk aktual</th>
-     <th scope="col" rowSpan={2} className="amount">Kas keluar aktual</th>
+     {cashGroups.map(group=><th key={group} scope="colgroup" colSpan={2}>{fundingLabels[group]}</th>)}
     </tr>
     <tr>{[...monthlyAllocations,{code:'total'}].map(row=><Fragment key={row.code}>
      <th scope="col" className="amount">Bruto</th>
      <th scope="col" className="amount">Neto setelah 2%</th>
+    </Fragment>)}{cashGroups.map(group=><Fragment key={group}>
+     <th scope="col" className="amount">Kas masuk</th>
+     <th scope="col" className="amount">Kas keluar</th>
     </Fragment>)}</tr>
    </thead>
    <tbody>{Array.from({length:monthCount},(_,offset)=>{
     const monthDate=new Date(Date.UTC(Number(from[1]),Number(from[2])-1+offset,1));
     const month=monthDate.toISOString().slice(0,7);
-    const actual=bankByMonth.get(month);
     const planned=offset<12;
     return <tr key={month}>
      <th scope="row">{label.format(monthDate)}</th>
@@ -125,8 +139,13 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
      </Fragment>)}
      <td className="amount">{planned?money(grossTotal):'—'}</td>
      <td className="amount">{planned?money(netTotal):'—'}</td>
-     <td className="amount">{actual?money(actual.credit/100):'—'}</td>
-     <td className="amount">{actual?money(actual.debit/100):'—'}</td>
+     {cashGroups.map(group=>{
+      const actual=bankByMonth.get(month+'-'+group);
+      return <Fragment key={group}>
+       <td className="amount">{actual?money(actual.credit/100):'—'}</td>
+       <td className="amount">{actual?money(actual.debit/100):'—'}</td>
+      </Fragment>;
+     })}
     </tr>;
    })}</tbody>
   </table></div>
@@ -137,17 +156,24 @@ export default function AprilCashflow(){
  const [budget,setBudget]=useState<any>(null),[error,setError]=useState('');
  useEffect(()=>{const c=new AbortController();fetch('/finance/advances/api/project?id=APRIL',{cache:'no-store',signal:c.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Anggaran belum dapat dimuat.');setBudget(b);}).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>c.abort();},[]);
  const cash=aprilCash(history.rows),s=budget?.budgetSummary,rows:ActivityBudget[]=budget?.activities||[];
- const receipts=cash.rows.filter(row=>row.credit>0);
+ const fundingGroups=(Object.keys(fundingLabels) as AprilFunding[]).map(key=>{
+  const transactions=cash.rows.filter(row=>aprilFunding(row)===key);
+  return {
+   key, label:fundingLabels[key], transactions,
+   incoming:transactions.reduce((sum,row)=>sum+row.credit,0),
+   outgoing:transactions.reduce((sum,row)=>sum+row.debit,0)
+  };
+ }).filter(group=>group.key!=='pending'||group.transactions.length>0);
  const activities=rows.filter(row=>!row.management);
  const [selected,setSelected]=useState<string|null>(null);
- const metrics=[
-  {label:'Dana masuk',amount:cash.incoming,transactions:cash.rows.filter((row:any)=>row.credit!==0)},
-  {label:'Dana keluar',amount:cash.outgoing,transactions:cash.rows.filter((row:any)=>row.debit!==0)},
-  {label:'Saldo terakhir',amount:cash.incoming-cash.outgoing,transactions:cash.rows}
- ];
+ const metrics=fundingGroups.flatMap(group=>[
+  {label:group.label+' masuk',amount:group.incoming,transactions:group.transactions.filter(row=>row.credit>0)},
+  {label:group.label+' keluar',amount:group.outgoing,transactions:group.transactions.filter(row=>row.debit>0)},
+  {label:'Saldo '+group.label.toLowerCase(),amount:group.incoming-group.outgoing,transactions:group.transactions}
+ ]);
  const detail=metrics.find(metric=>metric.label===selected);
  return <>
- <header aria-label="Arus kas APRIL Dayun"><div><span className="dossier-project-status">APRIL Group</span><h2>APRIL Dayun</h2><p>{s?'Periode kontrak proyek: '+date(s.contractStart)+' – '+date(s.contractEnd):'Program agroforestri Dayun'}</p></div><div className="dossier-balance"><small>Saldo kas tercatat</small><strong>{money((cash.incoming-cash.outgoing)/100)}</strong></div></header>
+ <header aria-label="Arus kas APRIL Dayun"><div><span className="dossier-project-status">APRIL Group</span><h2>APRIL Dayun</h2><p>{s?'Periode kontrak proyek: '+date(s.contractStart)+' – '+date(s.contractEnd):'Program agroforestri Dayun'}</p></div><div className="dossier-balance">{fundingGroups.map(group=><div key={group.key}><small>Saldo {group.label.toLowerCase()}</small> <strong>{money((group.incoming-group.outgoing)/100)}</strong></div>)}</div></header>
  <section className="dossier-rollforward"><div className="dossier-rollforward-head"><h3>Angka utama</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
  <div key={metric.label}><dt>{metric.label}</dt><dd><button className="april-metric-value" type="button" aria-label={`Rincian ${metric.label}`} aria-expanded={selected===metric.label} onClick={()=>setSelected(selected===metric.label?null:metric.label)}>
  {money(metric.amount/100)}</button></dd></div>
@@ -162,11 +188,13 @@ export default function AprilCashflow(){
  <AprilAdvances />
  <nav aria-label="Layanan APRIL Dayun"><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a></nav>
  <section className="april-budget-detail"><h3>Pencairan dana proyek</h3>
-  {receipts.length===0?<p>Belum ada penerimaan APRIL Dayun pada register bank.</p>:<div className="scroll"><table>
-   <thead><tr><th>Tanggal dana masuk</th><th>Keterangan mutasi</th><th className="amount">Dana cair</th></tr></thead>
-   <tbody>{receipts.map(row=><tr key={row.id}><td>{row.date?date(row.date):row.rawDate}</td><td>{row.description}</td><td className="amount">{money(row.credit/100)}</td></tr>)}</tbody>
-   <tfoot><tr><th colSpan={2}>Total diterima</th><td className="amount">{money(cash.incoming/100)}</td></tr></tfoot>
-  </table></div>}
+  {fundingGroups.map(group=><details key={group.key}>
+   <summary>{group.label} · {money(group.incoming/100)}</summary>
+   <div className="scroll"><table>
+    <thead><tr><th>Tanggal dana masuk</th><th>Keterangan mutasi</th><th className="amount">Dana cair</th></tr></thead>
+    <tbody>{group.transactions.filter(row=>row.credit>0).map(row=><tr key={row.id}><td>{row.date?date(row.date):row.rawDate}</td><td>{row.description}</td><td className="amount">{money(row.credit/100)}</td></tr>)}</tbody>
+   </table></div>
+  </details>)}
  </section>
  {s&&<><section className="april-budget-detail"><h3>Serapan per kegiatan</h3>
   <p>PJUM dilaporkan mencakup laporan yang masih diperiksa. Persentase membandingkan nilai PJUM dilaporkan dengan pagu termin. Sisa pagu memperhitungkan komitmen UM.</p>
@@ -178,6 +206,6 @@ export default function AprilCashflow(){
  <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{rows.filter(row=>row.management).map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
 
 
- {cash.rows.length>0&&<details className="april-budget-detail"><summary>Mutasi rekening</summary><div className="scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Masuk</th><th>Keluar</th></tr></thead><tbody>{cash.rows.map((r:any)=><tr key={r.id}><td>{r.date||r.rawDate}</td><td>{r.description}</td><td>{money(r.credit/100)}</td><td>{money(r.debit/100)}</td></tr>)}</tbody></table></div></details>}
+ {cash.rows.length>0&&<details className="april-budget-detail"><summary>Mutasi rekening</summary><div className="scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Kelompok dana</th><th>Masuk</th><th>Keluar</th></tr></thead><tbody>{cash.rows.map((r:any)=><tr key={r.id}><td>{r.date||r.rawDate}</td><td>{r.description}</td><td>{fundingLabels[aprilFunding(r)]}</td><td>{money(r.credit/100)}</td><td>{money(r.debit/100)}</td></tr>)}</tbody></table></div></details>}
  </>;
 }
