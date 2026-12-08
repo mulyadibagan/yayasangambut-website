@@ -238,7 +238,7 @@ function printDocument(kind){
  const spreadsheet=files.findLast(file=>file.mime==='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
  const workbook=file=>{
   const url=current.drive?.files?.find(entry=>entry.file_id===file.id&&entry.status==='archived')?.web_url;
-  return {url:url||fileUrl+file.id+'?view=sheet',sheet:true};
+  return url?{url,sheet:true}:{sheet:true};
  };
  if(kind==='pjum')return spreadsheet?workbook(spreadsheet):null;
 
@@ -250,15 +250,33 @@ function printDocument(kind){
  if(spreadsheet)return workbook(spreadsheet);
  const original=source?.workbook||($('#um-sheet-preview').hidden?null:$('#um-sheet-preview').href);
  if(original)return {url:original,sheet:true};
- return current.legacy_id?null:{url:api+'/'+current.id+'/excel?view=sheet',sheet:true};
+ return current.legacy_id?null:{sheet:true};
+}
+function googleWorkbookUrl(value){
+ const url=new URL(value);
+ const id=url.hostname==='drive.google.com'&&url.pathname.match(/^\/file\/d\/([\w-]+)(?:\/|$)/)?.[1];
+ return id?'https://docs.google.com/spreadsheets/d/'+id+'/edit':url.href;
 }
 function openPrintDocument(kind){
  const label=kind.toUpperCase();
  if(dirty){notice('Simpan draf sebelum mencetak '+label+'.');return;}
  const document=printDocument(kind);
  if(!document){notice('File '+label+' belum tersedia untuk dicetak.');return;}
- window.open(document.url,'_blank','noopener,noreferrer');
- if(document.sheet)notice('Cetak dari pratinjau file '+label+'.');
+ if(document.url){
+  window.open(document.sheet?googleWorkbookUrl(document.url):document.url,'_blank','noopener,noreferrer');
+  return;
+ }
+ const tab=window.open('about:blank','_blank');
+ if(!tab){notice('Izinkan tab baru untuk membuka Google Spreadsheet.');return;}
+ tab.opener=null;
+ run(async()=>{
+  notice('Menyiapkan Excel '+label+' di Google Drive…');
+  try{
+   const result=await request('/'+current.id+'/print_sheet','POST',{kind,version:current.version});
+   tab.location.replace(googleWorkbookUrl(result.url));
+   notice('Excel '+label+' dibuka di Google Spreadsheet.');
+  }catch(error){tab.close();throw error;}
+ });
 }
 function pjumPrintButton(){
  const button=el('button','Cetak PJUM',{type:'button',className:'secondary'});

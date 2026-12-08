@@ -1,7 +1,7 @@
 import {advanceProjectCode,officialAdvanceNumber,lastOriginalAdvanceSequence,readIntegratedFinance,savingGatheringAdvanceId} from './finance-integration.mjs';
 import {advanceFilename} from './advance-filename.mjs';
 import {queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
-import {advanceDriveStatus,archiveAdvanceFile,syncAdvanceDrive} from './advance-drive.mjs';
+import {advanceDriveStatus,archiveAdvanceFile,syncAdvanceDrive,savePrintWorkbook} from './advance-drive.mjs';
 import {advanceProjects,projectSource,projectCommitments,linkAdvanceProject} from './advance-projects.mjs';
 import {fail,now} from './core.mjs';
 import {staffBank} from './payroll-staff-bank.mjs';
@@ -140,7 +140,18 @@ async function advanceNumberAllocation(env,row,data,at){
  const period=new Date(at).toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}).slice(0,7).split('-');
  return {projectId:data.project_id,floor,suffix:'/'+code+'/'+period[1]+'/'+period[0]};
 }
-async function detail(env,row){const record=await numberedAdvance(env,row);const files=(await q(env,'SELECT id,purpose,filename,mime,size,pages,actor_email,created_at FROM yg_advance_files WHERE request_id=? ORDER BY created_at',row.id).all()).results,ocr=(await q(env,'SELECT file_id,page,result,created_at FROM yg_advance_ocr WHERE request_id=?',row.id).all()).results.map(r=>({...r,result:JSON.parse(r.result)}));return {...record,drive:await advanceDriveStatus(env,row.id),files,ocr,checks:row.report?receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date):null,events:(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}))};}
+const workbookMime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+async function generatedUmWorkbook(env,row){
+  const template=await env.ASSETS.fetch(new Request(env.APP_ORIGIN+'/um-template-yg.xlsx'));
+  if(!template.ok)fail(503,'Template Excel UM belum tersedia.');
+  const {advanceExcel}=await import('./advance-excel.mjs');
+  const request=await detail(env,row);
+  const {advanceSignatures}=await import('./advance-signatures.mjs');
+  const bytes=advanceExcel(new Uint8Array(await template.arrayBuffer()),request,await advanceSignatures(env,request));
+  const filename=request.download_filename||advanceFilename(request);
+  return {bytes,filename};
+}
+async function detail(env,row){const record=await numberedAdvance(env,row);const files=(await q(env,'SELECT id,purpose,filename,mime,size,pages,actor_email,created_at FROM yg_advance_files WHERE request_id=? AND storage_key NOT LIKE \'advance-print/%\' ORDER BY created_at',row.id).all()).results,ocr=(await q(env,'SELECT file_id,page,result,created_at FROM yg_advance_ocr WHERE request_id=?',row.id).all()).results.map(r=>({...r,result:JSON.parse(r.result)}));return {...record,drive:await advanceDriveStatus(env,row.id),files,ocr,checks:row.report?receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date):null,events:(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}))};}
 async function input(req){let size=0;const chunks=[];const reader=req.body?.getReader();if(!reader)fail(400,'Data kosong.');while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>150000){await reader.cancel();fail(413,'Data terlalu besar.');}chunks.push(r.value);}try{const out=new Uint8Array(size);let n=0;for(const c of chunks){out.set(c,n);n+=c.length;}return JSON.parse(new TextDecoder().decode(out));}catch{fail(400,'Data tidak valid.');}}
 export function advanceTransition(u,row,action){
  const state=row.status;
@@ -299,7 +310,7 @@ export async function advancesRoute(req,env,u,ctx){
  if(path===prefix+'/api'){
   if(req.method==='GET'){const rows=(await q(env,'SELECT *, '+aprilOrdinal+' FROM yg_advance_requests '+(manager(u)?'':'WHERE creator=? ')+'ORDER BY seq DESC LIMIT 500',...(manager(u)?[]:[u.id])).all()).results;const attachments=(await q(env,`SELECT f.request_id,f.id,f.purpose,${env.FINANCE_DRIVE_FOLDER_ID?"d.web_url":"NULL AS web_url"} FROM yg_advance_files f
    JOIN yg_advance_requests r ON r.id=f.request_id ${env.FINANCE_DRIVE_FOLDER_ID?"LEFT JOIN yg_advance_drive d ON d.file_id=f.id AND d.status='archived'":""}
-   WHERE f.purpose IN ('um','pjum') AND lower(f.filename) LIKE '%.xlsx' `+(manager(u)?'':'AND r.creator=? ' )+'ORDER BY f.created_at DESC',...(manager(u)?[]:[u.id])).all()).results;
+   WHERE f.purpose IN ('um','pjum') AND lower(f.filename) LIKE '%.xlsx' AND f.storage_key NOT LIKE 'advance-print/%' `+(manager(u)?'':'AND r.creator=? ' )+'ORDER BY f.created_at DESC',...(manager(u)?[]:[u.id])).all()).results;
    return json(await Promise.all(rows.map(async row=>{
     const record=await numberedAdvance(env,row);
     record.workbooks={};
@@ -336,19 +347,26 @@ export async function advancesRoute(req,env,u,ctx){
    const imagePage=new URL(req.url).searchParams.get('image_page');if(imagePage!==null){const image=await receiptImage(new Uint8Array(await object.arrayBuffer()),file.mime,Number(imagePage));if(image.error)fail(422,image.error);return new Response(image.bytes,{headers:{'Content-Type':image.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});}
   return new Response(object.body,{headers:{'Content-Type':file.mime,'Content-Disposition':(new URL(req.url).searchParams.get('preview')==='1'&&['application/pdf','image/jpeg','image/png'].includes(file.mime)?"inline":"attachment")+"; filename*=UTF-8''"+encodeURIComponent(file.filename),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
  }
+ if(action==='print_sheet'&&req.method==='POST'){
+  if(!env.FINANCE_DRIVE_FOLDER_ID)fail(503,'Folder Google Drive keuangan belum terhubung.');
+  const {kind,version}=await input(req);
+  if(version!==row.version)fail(409,'Pengajuan berubah. Muat ulang.');
+  if(!['um','pjum'].includes(kind))fail(400,'Pilih dokumen UM atau PJUM.');
+  let file=await q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND purpose=? AND mime=? AND storage_key NOT LIKE 'advance-print/%' ORDER BY created_at DESC,id DESC LIMIT 1",id,kind,workbookMime).first();
+  if(!file&&kind==='um'&&!row.legacy_id)file=await savePrintWorkbook(env,row,u,await generatedUmWorkbook(env,row),workbookMime);
+  if(!file)fail(404,'File Excel untuk dicetak belum tersedia.');
+  const archived=await q(env,"SELECT web_url FROM yg_advance_drive WHERE file_id=? AND status='archived'",file.id).first();
+  const result=archived?{url:archived.web_url}:await archiveAdvanceFile(env,file);
+  if(!result.url)fail(503,'Excel belum bisa dibuka di Google Drive. Coba lagi.');
+  return json({url:result.url});
+ }
  if(action==='excel'&&req.method==='GET'){
-  const template=await env.ASSETS.fetch(new Request(env.APP_ORIGIN+'/um-template-yg.xlsx'));
-  if(!template.ok)fail(503,'Template Excel UM belum tersedia.');
-  const {advanceExcel}=await import('./advance-excel.mjs');
-  const request=await detail(env,row);
-  const {advanceSignatures}=await import('./advance-signatures.mjs');
-  const bytes=advanceExcel(new Uint8Array(await template.arrayBuffer()),request,await advanceSignatures(env,request));
-  const filename=request.download_filename||advanceFilename(request);
+  const {bytes,filename}=await generatedUmWorkbook(env,row);
   if(sheetPreview){
    const {advanceSheetPreview}=await import('./advance-sheet-preview.mjs');
    return advanceSheetPreview(bytes,'um',filename);
   }
-  return new Response(bytes,{headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="'+filename+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+  return new Response(bytes,{headers:{'Content-Type':workbookMime,'Content-Disposition':'attachment; filename="'+filename+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
  }
  if(!action&&req.method==='GET')return json(await detail(env,row));
  if(action==='import_excel'&&req.method==='POST'){

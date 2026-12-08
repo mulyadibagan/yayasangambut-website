@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {createHash} from 'node:crypto';
 const hook=registerHooks({resolve(s,c,next){if(s==='sanitize-html')return {url:'data:text/javascript,export default ()=>""',shortCircuit:true};return next(s,c);}});
-const {archiveAdvanceFile,verifyAdvanceArchive}=await import('../src/advance-drive.mjs');
+const {archiveAdvanceFile,verifyAdvanceArchive,savePrintWorkbook}=await import('../src/advance-drive.mjs');
 hook.deregister();
 test('Drive verifies originals and retries the reserved ID without uploading a duplicate',async()=>{
  const db=new DatabaseSync(':memory:');db.exec("CREATE TABLE yg_advance_requests(id TEXT PRIMARY KEY);CREATE TABLE yg_advance_files(id TEXT PRIMARY KEY);INSERT INTO yg_advance_requests VALUES('report');INSERT INTO yg_advance_files VALUES('proof');");db.exec(readFileSync(new URL('../migrations/0048_advance_drive.sql',import.meta.url),'utf8'));
@@ -20,3 +20,20 @@ test('Drive verifies originals and retries the reserved ID without uploading a d
  meta={...meta,size:'0'};assert.equal((await archiveAdvanceFile(env,file,deps)).status,'error');assert.equal(uploads,1);
 });
 test('unconfigured Drive never triggers network or database operations',async()=>{assert.deepEqual(await archiveAdvanceFile({},{}),{enabled:false});});
+test('Google print snapshots are reused by version without changing the UM',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec('CREATE TABLE users(id TEXT PRIMARY KEY)');
+ db.exec(readFileSync(new URL('../migrations/0044_advance_requests.sql',import.meta.url),'utf8'));
+ db.exec("INSERT INTO users VALUES('u'); INSERT INTO yg_advance_requests(id,creator,creator_email,creator_name,payload,total,last_event,created_at,updated_at) VALUES('report','u','u','U','{}',1,'e','2026-12-08','2026-12-08')");
+ const objects=new Map();
+ const env={
+  DB:{prepare(sql){return {bind(...values){return {async first(){return db.prepare(sql).get(...values);},async run(){return db.prepare(sql).run(...values);}};}};}},
+  MEDIA:{async put(key,bytes){if(!objects.has(key))objects.set(key,bytes);},async head(key){return {size:objects.get(key).length};}}
+ };
+ const row={id:'report',version:1},user={email:'u'},source={bytes:new Uint8Array([1,2]),filename:'UM.xlsx'};
+ const [first,retry]=await Promise.all([savePrintWorkbook(env,row,user,source,'xlsx'),savePrintWorkbook(env,row,user,source,'xlsx')]);
+ assert.equal(first.id,retry.id);
+ assert.notEqual((await savePrintWorkbook(env,{...row,version:2},user,source,'xlsx')).id,first.id);
+ assert.equal(db.prepare('SELECT version FROM yg_advance_requests').get().version,1);
+ assert.equal(objects.size,2);
+});

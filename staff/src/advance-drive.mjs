@@ -54,3 +54,21 @@ export async function syncAdvanceDrive(env,requestId=null){
  const files=(await q(env,"SELECT f.* FROM yg_advance_files f LEFT JOIN yg_advance_drive d ON d.file_id=f.id WHERE (d.file_id IS NULL OR (d.status!='archived' AND d.retry_at<=?))"+(requestId?' AND f.request_id=?':'')+' ORDER BY f.created_at LIMIT 3',Date.now(),...(requestId?[requestId]:[])).all()).results;
  for(const file of files)await archiveAdvanceFile(env,file);
 }
+
+
+// Keep a separate archived snapshot for each saved UM version. Printing does
+// not change the request, its status, or its attached source documents.
+export async function savePrintWorkbook(env,row,user,{bytes,filename},mime){
+ if(!env.MEDIA)throw Error('Penyimpanan dokumen belum tersedia.');
+ const key='advance-print/'+row.id+'/'+row.version+'.xlsx';
+ let file=await q(env,'SELECT * FROM yg_advance_files WHERE storage_key=?',key).first();
+ if(file)return file;
+ const digest=createHash('sha256').update(key).digest('hex');
+ const id=digest.slice(0,8)+'-'+digest.slice(8,12)+'-4'+digest.slice(13,16)+'-8'+digest.slice(17,20)+'-'+digest.slice(20,32);
+ await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime},onlyIf:{etagDoesNotMatch:'*'}});
+ const source=await env.MEDIA.head(key);
+ if(!source)throw Error('Salinan Excel belum tersedia.');
+ await q(env,"INSERT INTO yg_advance_files(id,request_id,purpose,filename,mime,size,storage_key,actor_email,created_at) VALUES(?,?,'um',?,?,?,?,?,?) ON CONFLICT(storage_key) DO NOTHING",id,row.id,filename,mime,source.size,key,user.email,now()).run();
+ file=await q(env,'SELECT * FROM yg_advance_files WHERE storage_key=?',key).first();
+ return file;
+}
