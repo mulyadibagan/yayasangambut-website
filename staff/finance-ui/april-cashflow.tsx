@@ -1,5 +1,5 @@
 'use client';
-import {Children,cloneElement,isValidElement,useEffect,useState,Fragment} from 'react';
+import {Children,cloneElement,isValidElement,useEffect,useRef,useState,Fragment} from 'react';
 import type {ReactNode,ReactElement} from 'react';
 import history from './finance-history.json';
 import {aprilCash} from './april-cash-policy';
@@ -108,11 +108,21 @@ function AprilTransactionTable({rows}:{rows:AprilBankRow[]}){
  </table></div>;
 }
 
-function AprilMutations({rows}:{rows:AprilBankRow[]}){
+type AprilMutationSelection = {month:string; funding:AprilFunding; direction:'in'|'out'};
+
+function AprilMutations({rows,selection}:{rows:AprilBankRow[];selection?:AprilMutationSelection}){
+ const details=useRef<HTMLDetailsElement>(null);
+ const summary=useRef<HTMLElement>(null);
+ useEffect(()=>{
+  if(!selection||!details.current)return;
+  details.current.open=true;
+  summary.current?.focus({preventScroll:true});
+  details.current.scrollIntoView({block:'start'});
+ },[selection]);
  const [query,setQuery]=useState('');
- const [month,setMonth]=useState('');
- const [funding,setFunding]=useState('');
- const [direction,setDirection]=useState('');
+ const [month,setMonth]=useState<string>(selection?.month??'');
+ const [funding,setFunding]=useState<string>(selection?.funding??'');
+ const [direction,setDirection]=useState<string>(selection?.direction??'');
  const [evidenceStatus,setEvidenceStatus]=useState('');
  const monthOf=(row:AprilBankRow)=>row.date&&!row.dateIssue?row.date.slice(0,7):'';
  const monthLabel=new Intl.DateTimeFormat('id-ID',{month:'long',year:'numeric',timeZone:'UTC'});
@@ -127,8 +137,8 @@ function AprilMutations({rows}:{rows:AprilBankRow[]}){
    &&(!evidenceStatus||hasEvidence===(evidenceStatus==='linked'))
    &&(!search||[row.description,row.reference,...links.map(([,label])=>label)].some(value=>value?.toLocaleLowerCase('id-ID').includes(search)));
  }).sort((a,b)=>(b.date??'').localeCompare(a.date??''));
- return <details className="april-budget-detail">
-  <summary>Mutasi &amp; Bukti APRIL Dayun</summary>
+ return <details className="april-budget-detail april-mutations" ref={details}>
+  <summary ref={summary}>Mutasi &amp; Bukti APRIL Dayun</summary>
   <div className="april-mutation-filters">
    <label>Cari mutasi atau bukti<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
    <label>Periode<select value={month} onChange={e=>setMonth(e.target.value)}><option value="">Semua bulan</option>
@@ -143,12 +153,19 @@ function AprilMutations({rows}:{rows:AprilBankRow[]}){
   </div>
   {filtered.length>0&&<p role="status">{filtered.length} dari {rows.length} transaksi</p>}
   <AprilTransactionTable rows={filtered}/>
-  <style>{`.april-mutation-filters{display:flex;flex-wrap:wrap;gap:.75rem;margin:.75rem 0}.april-mutation-filters label{display:grid;gap:.25rem;min-width:0}.april-mutation-filters input,.april-mutation-filters select{font:inherit;max-width:100%}`}</style>
+  <style>{`
+   .april-mutations{scroll-margin-top:1.5rem}
+   .april-mutations>summary:focus-visible{outline:2px solid #22664f;outline-offset:4px}
+   .april-mutation-filters{display:flex;flex-wrap:wrap;gap:.65rem;margin:.75rem 0;padding:.75rem;background:#f0f6f2;border:1px solid #dbe7df;border-radius:8px}
+   .april-mutation-filters label{display:grid;gap:.3rem;min-width:0;font-size:.875rem;font-weight:600}
+   .april-mutation-filters input,.april-mutation-filters select{font:inherit;font-weight:400;max-width:100%;padding:.3rem .45rem;background:#fff;border:1px solid #adc3b5;border-radius:4px}
+  `}</style>
  </details>;
 }
 
-function AprilMonthlyCashflow({start,end,services,transactions}:{
- start:string; end:string; services:ActivityBudget[]; transactions:MonthlyBankRow[];
+function AprilMonthlyCashflow({start,end,services,transactions,onViewMutations}:{
+ start:string; end:string; services:ActivityBudget[]; transactions:AprilBankRow[];
+ onViewMutations:(selection:AprilMutationSelection)=>void;
 }){
  const first = start.slice(0,7);
  const last = end.slice(0,7);
@@ -165,7 +182,7 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
  const bankByMonth = new Map<string,{credit:number;debit:number}>();
  for(const transaction of transactions){
   const month=transaction.date?.slice(0,7);
-  if(!month || !period.test(month))continue;
+  if(transaction.dateIssue||!month||!period.test(month))continue;
   const key=month+'-'+aprilFunding(transaction);
   const total=bankByMonth.get(key)??{credit:0,debit:0};
   total.credit+=transaction.credit;
@@ -181,11 +198,12 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
 
  return <details className="april-budget-detail april-monthly">
   <summary>Cashflow bulanan APRIL Dayun</summary>
-  <table>
+  <p className="april-monthly-note">Pilih nominal kas untuk melihat mutasi dan bukti.</p>
+  <table className="april-monthly-summary">
    <thead><tr>
     <th scope="col">Bulan</th>
     <th scope="col">Alokasi kontrak</th>
-    {cashGroups.map(group=><th key={group} scope="col">{fundingLabels[group]}</th>)}
+    {cashGroups.map(group=><th key={group} scope="col" className="april-monthly-fund">{fundingLabels[group]}</th>)}
    </tr></thead>
    <tbody>{Array.from({length:monthCount},(_,offset)=>{
     const monthDate=new Date(Date.UTC(Number(from[1]),Number(from[2])-1+offset,1));
@@ -195,7 +213,13 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
      <td>{offset<12?<><span>Bruto {money(grossTotal)}</span><span>Neto {money(netTotal)}</span></>:'—'}</td>
      {cashGroups.map(group=>{
       const actual=bankByMonth.get(month+'-'+group);
-      return <td key={group}>{actual?<><span>Masuk {money(actual.credit/100)}</span><span>Keluar {money(actual.debit/100)}</span></>:'—'}</td>;
+      return <td key={group}>{actual?<div className="april-monthly-links">
+       {([['in','Masuk',actual.credit],['out','Keluar',actual.debit]] as const).map(([direction,caption,amount])=>amount>0&&
+        <button key={direction} type="button" className="april-monthly-link"
+         aria-label={caption+' '+money(amount/100)+' · '+fundingLabels[group]+' · '+label.format(monthDate)}
+         onClick={()=>onViewMutations({month,funding:group,direction})}
+        ><span>{caption}</span><strong>{money(amount/100)}</strong></button>)}
+      </div>:'—'}</td>;
      })}
     </tr>;
    })}</tbody>
@@ -215,6 +239,15 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
    .april-budget-detail.april-monthly table{width:100%;min-width:0;table-layout:fixed}
    .april-budget-detail.april-monthly th,.april-budget-detail.april-monthly td{padding:3px 8px;line-height:1.3;vertical-align:top;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
    .april-monthly td span{display:inline-block;margin-right:.65em}
+   .april-monthly-summary thead{background:#eef5f0}
+   .april-monthly-summary thead .april-monthly-fund{background:#e3efe7}
+   .april-monthly-summary tbody tr:nth-child(even){background:#f8faf9}
+   .april-monthly-links{display:flex;flex-wrap:wrap;gap:3px 8px}
+   .april-monthly-link{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:0 .25em;padding:1px 4px;border:0;border-radius:4px;background:transparent;color:#1c6048;font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+   .april-monthly-link span{margin:0}
+   .april-monthly-link strong{text-decoration:underline;text-underline-offset:2px}
+   .april-monthly-link:hover,.april-monthly-link:focus-visible{background:#e3efe7}
+   .april-monthly-link:focus-visible{outline:2px solid #22664f;outline-offset:1px}
    .april-monthly-team,.april-monthly-note{margin-top:8px}
    .april-monthly-note{font-size:.875rem}
    @media(max-width:600px){.april-budget-detail.april-monthly th,.april-budget-detail.april-monthly td{padding:3px;font-size:.75rem}.april-monthly td span{display:block;margin:0}}
@@ -236,6 +269,10 @@ export default function AprilCashflow(){
  }).filter(group=>group.key!=='pending'||group.transactions.length>0);
  const activities=rows.filter(row=>!row.management);
  const [selected,setSelected]=useState<string|null>(null);
+ const [mutationRequest,setMutationRequest]=useState<{selection:AprilMutationSelection;revision:number}>();
+ const viewMutations=(selection:AprilMutationSelection)=>setMutationRequest(previous=>({
+  selection,revision:(previous?.revision??0)+1,
+ }));
  const metrics=fundingGroups.flatMap(group=>[
   {label:group.label+' masuk',amount:group.incoming,transactions:group.transactions.filter(row=>row.credit>0)},
   {label:group.label+' keluar',amount:group.outgoing,transactions:group.transactions.filter(row=>row.debit>0)},
@@ -271,10 +308,10 @@ export default function AprilCashflow(){
    <tbody>{activities.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td><td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reported)}</td><td className="amount">{percent(row.reported,row.periodBudget)}</td><td className="amount">{row.remaining===null?'—':money(row.remaining)}</td></tr>)}</tbody>
   </table></div>
  </section>
- {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={rows.filter(row=>row.management)} transactions={cash.rows}/>}
+ {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={rows.filter(row=>row.management)} transactions={cash.rows} onViewMutations={viewMutations}/>}
  <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{rows.filter(row=>row.management).map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
 
 
- {cash.rows.length>0&&<AprilMutations rows={cash.rows}/> }
+ {cash.rows.length>0&&<AprilMutations key={mutationRequest?.revision??0} rows={cash.rows} selection={mutationRequest?.selection}/>}
  </>;
 }
