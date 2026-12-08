@@ -122,23 +122,78 @@ function staffRepaymentDrafts(rows) {
   });
 }
 
-async function renderStaffRepaymentDrafts(env) {
-  const setting = await env.DB.prepare(
-    "SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'"
-  ).first();
-  const rows = staffRepaymentDrafts(setting ? JSON.parse(setting.setting_value).rows ?? [] : []);
+const staffPostingKey = 'journal_staff_repayments_2026_18_25';
+const staffBankKey = 'finance_bank_history_v1';
+const staffBankIds = [11, 28, 36, 44, 59, 74, 88, 104].map(index => '2026:' + index + ':0');
+
+async function repaymentSetting(env, key) {
+  return (await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(key).first())?.setting_value ?? null;
+}
+
+function repaymentRows(raw) {
+  return staffRepaymentDrafts(raw ? JSON.parse(raw).rows ?? [] : []);
+}
+
+function completeRepayments(rows) {
+  return rows.length === staffBankIds.length && rows.every((row, i) => row.id === staffBankIds[i]);
+}
+
+export async function postStaffRepayments(req, env, email) {
+  const headers = {'Cache-Control': 'private, no-store'};
+  if (req.method !== 'POST') return new Response('Metode tidak didukung.', {status: 405, headers});
+  if (!email || req.headers.get('Origin') !== new URL(req.url).origin) {
+    return new Response('Akses ditolak.', {status: 403, headers});
+  }
+  const redirect = () => new Response(null, {status: 303, headers: {
+    ...headers, Location: '/finance/journal?project=Piutang#pelunasan-piutang',
+  }});
+  if (await repaymentSetting(env, staffPostingKey)) return redirect();
+
+  const raw = await repaymentSetting(env, staffBankKey);
+  const rows = repaymentRows(raw);
+  if (!completeRepayments(rows)) {
+    return new Response('Delapan ID mutasi asal belum seluruhnya cocok.', {status: 409, headers});
+  }
+  const batch = {
+    number: 'JV-2026-PIUTANG-STAF-18-25',
+    postedAt: new Date().toISOString(),
+    postedBy: email,
+    rows: rows.map(({id, date, description, reference, credit}) => ({
+      id, date, description, reference, credit, debitCode: '1102', creditCode: '1121',
+    })),
+  };
+  await env.DB.prepare(
+    'INSERT INTO finance_settings (setting_key, setting_value) ' +
+    'SELECT ?, ? WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) ' +
+    'ON CONFLICT(setting_key) DO NOTHING'
+  ).bind(staffPostingKey, JSON.stringify(batch), staffBankKey, raw).run();
+  return await repaymentSetting(env, staffPostingKey) ? redirect()
+    : new Response('Register bank berubah saat posting. Periksa kembali sebelum mencoba ulang.', {status: 409, headers});
+}
+
+async function renderStaffRepaymentDrafts(env, canPost) {
+  const saved = await repaymentSetting(env, staffPostingKey);
+  const posting = saved ? JSON.parse(saved) : null;
+  const rows = posting?.rows ?? repaymentRows(await repaymentSetting(env, staffBankKey));
   const total = rows.reduce((sum, row) => sum + row.credit, 0);
-  return `<section id="pelunasan-piutang"><h2>Usulan jurnal pelunasan piutang staf</h2>
-<p class="note">Angsuran tahap 18–25 ditelusuri dari mutasi bank 2026. Periksa identitas mutasi dan buku besar sebelum posting.</p>
+  const status = posting
+    ? '<h3>Mutasi buku besar pelunasan piutang staf</h3><div class="table-wrap"><table><thead><tr><th>Akun</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>' +
+      '<tr><td>1102 · Bank</td><td>' + money(total) + '</td><td>' + money(0) + '</td></tr>' +
+      '<tr><td>1121 · Piutang staf</td><td>' + money(0) + '</td><td>' + money(total) + '</td></tr></tbody></table></div>' +
+      '<p>Dibukukan · ' + escape(posting.number) + ' · ' + escape(dateWib.format(new Date(posting.postedAt))) + ' · ' + escape(posting.postedBy) + '</p>'
+    : '<p>Status usulan belum dibukukan.</p>' + (canPost && completeRepayments(rows)
+      ? '<form method="post" action="/finance/journal/staff-repayments"><button type="submit">Bukukan 8 angsuran</button></form>' : '');
+  return `<section id="pelunasan-piutang"><h2>${posting ? 'Jurnal pelunasan piutang staf' : 'Usulan jurnal pelunasan piutang staf'}</h2>
+<p class="note">Angsuran tahap 18–25 ditelusuri dari mutasi bank 2026. </p>
 <p>${rows.length} dari ${staffRepaymentDates.size} angsuran cocok. Debit dan kredit masing-masing ${money(total)}.</p>
 ${rows.length ? `<div class="table-wrap" tabindex="0" role="region" aria-label="Usulan pelunasan piutang staf">
 <table><thead><tr><th>Tanggal</th><th>Transaksi bank</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead><tbody>
 ${rows.map(row => `<tr><td>${escape(row.date)}</td><td>${escape(row.description)}<br><small>ID mutasi ${escape(row.id)} · Ref. ${escape(row.reference || '—')}</small></td><td>1102 · Bank</td><td>1121 · Piutang staf</td><td>${money(row.credit)}</td></tr>`).join('')}
 </tbody></table></div>` : ''}
-<p class="note">Status usulan: belum dibukukan. <a href="/finance">Buka Mutasi Rekening</a></p></section>`;
+${status}<p class="note"><a href="/finance">Buka Mutasi Rekening</a></p></section>`;
 }
 
-export async function financeJournalRoute(req, env) {
+export async function financeJournalRoute(req, env, {canPost = false} = {}) {
   const headers = {'Cache-Control': 'private, no-store'};
   if (req.method !== 'GET') {
     return new Response('Metode tidak didukung.', {status: 405, headers: {...headers, Allow: 'GET'}});
@@ -233,7 +288,7 @@ export async function financeJournalRoute(req, env) {
     ['Uang muka belum diselesaikan', project.outstanding],
     ['Penggantian biaya terutang', project.overrun],
   ];
-  const staffRepaymentSection = projectId === 'Piutang' && !requestId ? await renderStaffRepaymentDrafts(env) : '';
+  const staffRepaymentSection = projectId === 'Piutang' && !requestId ? await renderStaffRepaymentDrafts(env, canPost) : '';
   return new Response(`<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jurnal &amp; Buku Besar · YG Finance</title>
