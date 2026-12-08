@@ -1,4 +1,4 @@
-import {financeJournalRoute} from './finance-journal.mjs';
+import {financeJournalRoute,postStaffRepayments} from './finance-journal.mjs';
 import {proposals} from './proposals.mjs';
 import {syncDonationDrive} from './donation-drive.mjs';
 import {donationsRoute} from './donations.mjs';
@@ -342,7 +342,8 @@ async function route(req,env,ctx){
       await env.DB.prepare('INSERT INTO finance_settings (setting_key,setting_value) VALUES (?,?)').bind(key+savedAt+':'+id,JSON.stringify(draft)).run();
       return Response.json({draft},{status:201,headers});
     }
-    if(url.pathname==='/finance/journal')return financeJournalRoute(req,env);
+    if(url.pathname==='/finance/journal/staff-repayments')return postStaffRepayments(req,env,financeOwner(u)?u.email:null);
+    if(url.pathname==='/finance/journal')return financeJournalRoute(req,env,{canPost:financeOwner(u)});
     if(url.pathname==='/finance/integration/api')return financeIntegrationRoute(req,env,u);
     if(url.pathname==='/finance/email-sync')return financeEmailSync(req,env,headers);
     const response=await env.FINANCE.fetch(new Request(req,{headers}));
