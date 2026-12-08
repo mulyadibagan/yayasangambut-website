@@ -298,7 +298,7 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
   const projectContent = staffRepaymentSection || `<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#bagan-akun">Bagan Akun</a><a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}
 <section id="ringkasan"><h2>Ringkasan proyek</h2>
-<p class="note">${data.cashAvailable ? 'Arus kas mengikuti register bank. Saldo akhir memerlukan saldo awal proyek.' : 'Register bank belum tersedia.'}</p>
+${data.cashAvailable ? '' : '<p class="note">Register bank belum tersedia.</p>'}
 <dl>${summary.filter((_, index) => data.cashAvailable || index >= 3).map(([label, amount]) =>
     `<div><dt>${label}</dt><dd>${money(amount)}</dd></div>`).join('')}</dl>
 ${messages.length ? `<details class="warning" open><summary>Perlu diperiksa (${messages.length})</summary><ul>${messages.map(message => `<li>${escape(message)}</li>`).join('')}</ul></details>` : ''}
@@ -314,7 +314,7 @@ ${messages.length ? `<details class="warning" open><summary>Perlu diperiksa (${m
 ${submitted.length ? `<h3>Draf jurnal PJUM menunggu persetujuan</h3><div class="table-wrap"><table><thead><tr><th>UM</th><th>PJUM terkait</th><th>Debit</th><th>Kredit</th><th>Nominal</th></tr></thead><tbody>${submittedRows}</tbody></table></div><p>Total nominal per sisi ${money(submittedTotal)}</p>` : ''}
 </section>
 <section id="buku-besar"><h2>Buku besar UM/PJUM</h2>
-<p class="note">Mutasi kumulatif mengikuti tanggal sumber terverifikasi. Total mutasi akun mencakup baris tanpa tanggal. D berarti debit dan K berarti kredit. Kode akun resmi dan saldo awal menunggu penetapan Finance.</p>
+<p class="note">Mutasi kumulatif dihitung dari transaksi bertanggal. D = debit, K = kredit.</p>
 ${accountRows ? `<div class="table-wrap" tabindex="0" role="region" aria-label="Ringkasan mutasi per akun">
 <table><thead><tr><th>Akun sementara</th><th class="amount">Total debit</th><th class="amount">Total kredit</th>
 <th class="amount">Mutasi bersih bertanggal</th><th class="amount">Nominal tanpa tanggal</th></tr></thead>
@@ -323,13 +323,13 @@ ${ledger || '<p>Belum ada mutasi akun.</p>'}
 ${submitted.length ? `<h3>Mutasi draf menunggu persetujuan</h3><p>Mutasi draf belum masuk saldo buku besar.</p><div class="table-wrap"><table><thead><tr><th>Akun sementara</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>${submittedAccounts}</tbody></table></div>` : ''}
 </section>
 ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mutasi bank</h2>
-<p class="note">Perbandingan seluruh mutasi proyek dalam register dengan sisi Bank pada usulan jurnal UM/PJUM. Selisih bersih dapat mencakup penerimaan hibah, gaji, biaya langsung, atau perbedaan periode dan pencocokan. Angka ini adalah kontrol cakupan agregat. Pemeriksaan kecocokan tetap dilakukan per transaksi.</p>
+<p class="note">Perbandingan register bank dengan usulan jurnal UM/PJUM. Selisih perlu ditinjau per transaksi.</p>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Perbandingan register bank dan usulan jurnal"><table>
 <thead><tr><th>Mutasi</th><th class="amount">Register bank</th><th class="amount">Usulan jurnal UM/PJUM</th><th class="amount">Selisih</th></tr></thead>
 <tbody>${bankComparison.map(([label, register, journal]) =>
   `<tr><th scope="row">${label}</th><td class="amount">${money(register)}</td><td class="amount">${money(journal)}</td><td class="amount">${money(register - journal)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
 <section id="bagan-akun"><h2>Bagan Akun Yayasan Gambut</h2>
-<p class="note">Draf untuk verifikasi Finance. Kelompok laporan mengikuti penyajian ISAK 335. Nomor akun ditentukan Yayasan Gambut. Proyek, donor, dan kegiatan dicatat pada rincian transaksi.</p>
+<p class="note">Status bagan akun · Draf</p>
 <div class="table-wrap"><table><thead><tr><th>Kode</th><th>Akun</th><th>Kelompok laporan</th><th>Catatan pemetaan</th></tr></thead><tbody>
 <tr><td>1101</td><td>Kas</td><td>Aset lancar</td><td>Pisahkan kas dan saldo tiap rekening bank</td></tr>
 <tr><td>1102</td><td>Bank</td><td>Aset lancar</td><td>Rinci per rekening</td></tr>
@@ -351,10 +351,9 @@ ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mut
 <tr><td>1131</td><td>Beban sewa</td><td>Beban</td><td>Kode historis GL 2025. Kelompok laporan mengikuti jenis akun</td></tr>
 <tr><td>6101</td><td>Biaya administrasi bank</td><td>Beban</td><td>Kode historis GL 2025</td></tr>
 </tbody></table></div>
-<p class="note">GL 2025 menggunakan 118 untuk pertanggungjawaban UM dan memakai 412 untuk beberapa jenis penerimaan. Untuk jurnal, cocokkan PJUM dengan UM asal dan periksa kontrak hibah sebelum menentukan akun penghasilan atau liabilitas.</p>
 </section>
 <section id="saldo-awal"><h2>Pratinjau saldo awal</h2>
-<p class="note">Pilih CSV rekonsiliasi saldo awal YG untuk memeriksa debit, kredit, dan kode akun. Direktur dapat menyimpan versi draf untuk ditinjau kembali.</p>
+<p class="note">Buka draf tersimpan atau pratinjau CSV saldo awal.</p>
 <label for="opening-file">CSV saldo awal</label> <input id="opening-file" type="file" accept=".csv,text/csv">
 <details><summary>Tempel isi CSV</summary>
 <label for="opening-paste">Isi CSV saldo awal</label><textarea id="opening-paste" rows="6" style="display:block;width:100%;margin:.5rem 0"></textarea>
@@ -547,7 +546,6 @@ document.getElementById('opening-preview').addEventListener('click', () => {
 });
 </script></section>
 <section id="pemeriksaan"><h2>Kesiapan pembukuan</h2>
-<p class="note">Pemeriksaan otomatis untuk usulan jurnal UM/PJUM yang ditampilkan.</p>
 <dl>
   <div><dt>Baris dengan tanggal sumber</dt><dd>${entries.length - undated.length} dari ${entries.length}</dd></div>
   <div><dt>Baris tanpa tanggal sumber</dt><dd>${undated.length}</dd></div>
@@ -602,7 +600,7 @@ dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font
 <a href="/finance">← YG Finance</a>
 <header class="hero">
 <div><h1>Jurnal &amp; Buku Besar</h1>
-${staffRepaymentSection ? '' : '<p>Pratinjau pencairan UM, realisasi PJUM, dan penyelesaian terverifikasi.</p>'}</div>
+</div>
 <form method="get" class="filter"><label for="project">Proyek<select name="project" id="project">${options}</select></label><button>Tampilkan</button></form>
 </header>
 ${projectContent}</main></body></html>`, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
