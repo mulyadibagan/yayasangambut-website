@@ -77,7 +77,7 @@ export default function AprilCashflow(){
  ];
  const detail=metrics.find(metric=>metric.label===selected);
  return <>
- <header aria-label="Arus kas APRIL Dayun"><div><span className="dossier-project-status">APRIL Group</span><h2>APRIL Dayun</h2><p>{s?date(s.contractStart)+' – '+date(s.contractEnd):'Program agroforestri Dayun'}</p></div><div className="dossier-balance"><small>Saldo kas tercatat</small><strong>{money((cash.incoming-cash.outgoing)/100)}</strong></div></header>
+ <header aria-label="Arus kas APRIL Dayun"><div><span className="dossier-project-status">APRIL Group</span><h2>APRIL Dayun</h2><p>{s?'Periode kontrak proyek: '+date(s.contractStart)+' – '+date(s.contractEnd):'Program agroforestri Dayun'}</p></div><div className="dossier-balance"><small>Saldo kas tercatat</small><strong>{money((cash.incoming-cash.outgoing)/100)}</strong></div></header>
  <section className="dossier-rollforward"><div className="dossier-rollforward-head"><h3>Angka utama</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
  <div key={metric.label}><dt>{metric.label}</dt><dd><button className="april-metric-value" type="button" aria-label={`Rincian ${metric.label}`} aria-expanded={selected===metric.label} onClick={()=>setSelected(selected===metric.label?null:metric.label)}>
  {money(metric.amount/100)}</button></dd></div>
@@ -104,7 +104,7 @@ export default function AprilCashflow(){
    <tbody>{activities.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td><td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reported)}</td><td className="amount">{percent(row.reported,row.periodBudget)}</td><td className="amount">{row.remaining===null?'—':money(row.remaining)}</td></tr>)}</tbody>
   </table></div>
  </section>
- <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{rows.filter(row=>row.management).map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div></details></>}
+ <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{rows.filter(row=>row.management).map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div></details></>}
 
 
  {cash.rows.length>0&&<details className="april-budget-detail"><summary>Mutasi rekening</summary><div className="scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Masuk</th><th>Keluar</th></tr></thead><tbody>{cash.rows.map((r:any)=><tr key={r.id}><td>{r.date||r.rawDate}</td><td>{r.description}</td><td>{money(r.credit/100)}</td><td>{money(r.debit/100)}</td></tr>)}</tbody></table></div></details>}
