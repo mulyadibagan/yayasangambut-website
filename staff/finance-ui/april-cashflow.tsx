@@ -108,9 +108,9 @@ function AprilTransactionTable({rows}:{rows:AprilBankRow[]}){
  </table></div>;
 }
 
-type AprilMutationSelection = {month:string; funding:AprilFunding; direction:'in'|'out'};
+type AprilMutationSelection = {month?:string; funding?:AprilFunding; direction:'in'|'out'};
 
-function AprilMutations({rows,selection,onBack}:{rows:AprilBankRow[];selection?:AprilMutationSelection;onBack:()=>void}){
+function AprilMutations({rows,selection,onBack}:{rows:AprilBankRow[];selection?:AprilMutationSelection;onBack?:()=>void}){
  const details=useRef<HTMLDetailsElement>(null);
  const summary=useRef<HTMLElement>(null);
  useEffect(()=>{
@@ -139,7 +139,7 @@ function AprilMutations({rows,selection,onBack}:{rows:AprilBankRow[];selection?:
  }).sort((a,b)=>(b.date??'').localeCompare(a.date??''));
  return <details className="april-budget-detail april-mutations" ref={details}>
   <summary ref={summary}>Mutasi &amp; Bukti APRIL Dayun</summary>
-  {selection&&<button type="button" className="april-back-to-cashflow" onClick={onBack}>Kembali ke Cashflow</button>}
+  {onBack&&<button type="button" className="april-back-to-cashflow" onClick={onBack}>Kembali ke Cashflow</button>}
   <div className="april-mutation-filters">
    <label>Cari mutasi atau bukti<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
    <label>Periode<select value={month} onChange={e=>setMonth(e.target.value)}><option value="">Semua bulan</option>
@@ -276,8 +276,8 @@ export default function AprilCashflow(){
  const [selected,setSelected]=useState<string|null>(null);
  const [mutationRequest,setMutationRequest]=useState<{selection:AprilMutationSelection;revision:number}>();
  const cashflowOrigin=useRef<HTMLButtonElement>(null);
- const viewMutations=(selection:AprilMutationSelection,origin:HTMLButtonElement)=>{
-  cashflowOrigin.current=origin;
+ const viewMutations=(selection:AprilMutationSelection,origin?:HTMLButtonElement)=>{
+  cashflowOrigin.current=origin??null;
   setMutationRequest(previous=>({selection,revision:(previous?.revision??0)+1}));
  };
  const returnToCashflow=()=>{
@@ -287,34 +287,32 @@ export default function AprilCashflow(){
   origin.scrollIntoView({block:'center',inline:'nearest'});
  };
  const metrics=fundingGroups.flatMap(group=>[
+  {label:'Saldo '+group.label.toLowerCase(),amount:group.incoming-group.outgoing,transactions:group.transactions},
   {label:group.label+' masuk',amount:group.incoming,transactions:group.transactions.filter(row=>row.credit>0)},
-  {label:group.label+' keluar',amount:group.outgoing,transactions:group.transactions.filter(row=>row.debit>0)},
-  {label:'Saldo '+group.label.toLowerCase(),amount:group.incoming-group.outgoing,transactions:group.transactions}
+  {label:group.label+' keluar',amount:group.outgoing,transactions:group.transactions.filter(row=>row.debit>0)}
  ]);
  const detail=metrics.find(metric=>metric.label===selected);
  return <>
- <header aria-label="Arus kas APRIL Dayun"><div><span className="dossier-project-status">APRIL Group</span><h2>APRIL Dayun</h2><p>{s?'Periode kontrak proyek: '+date(s.contractStart)+' – '+date(s.contractEnd):'Program agroforestri Dayun'}</p></div><div className="dossier-balance">{fundingGroups.map(group=><div key={group.key}><small>Saldo {group.label.toLowerCase()}</small> <strong>{money((group.incoming-group.outgoing)/100)}</strong></div>)}</div></header>
- <section className="dossier-rollforward"><div className="dossier-rollforward-head"><h3>Angka utama</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
+ <header aria-label="Arus kas APRIL Dayun"><div><span className="dossier-project-status">APRIL Group</span><h2>APRIL Dayun</h2><p>{s?'Periode kontrak proyek: '+date(s.contractStart)+' – '+date(s.contractEnd):'Program agroforestri Dayun'}</p></div></header>
+ <section className="dossier-rollforward"><div className="dossier-rollforward-head"><h3>Saldo dan mutasi per dana</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
  <div key={metric.label}><dt>{metric.label}</dt><dd><button className="april-metric-value" type="button" aria-label={`Rincian ${metric.label}`} aria-expanded={selected===metric.label} onClick={()=>setSelected(selected===metric.label?null:metric.label)}>
  {money(metric.amount/100)}</button></dd></div>
  )}</dl>
  {detail&&<section className="april-budget-detail"><h4>Rincian {detail.label.toLowerCase()}</h4>
- <AprilTransactionTable rows={detail.transactions}/>
- <p><b>{detail.label} · {money(detail.amount/100)}</b></p></section>}
+ <AprilTransactionTable rows={detail.transactions}/></section>}
  <details className="dossier-note"><summary>Catatan perhitungan</summary><p>Anggaran merupakan rencana pembiayaan. Kas mengikuti alokasi mutasi bank. Pelaporan PJUM tidak dihitung sebagai transaksi kas kedua.</p></details></section>
  {error&&<p role="alert">{error}</p>}{!budget&&!error&&<p role="status">Memuat anggaran proyek…</p>}
- {s&&<><section className="linked-project-status"><div><h3>Pagu proposal · 12 bulan</h3><strong>{money(s.servicesTotal+s.annualActivitiesTotal)}</strong><p>Kegiatan {money(s.annualActivitiesTotal)} · jasa pendampingan {money(s.servicesTotal)}</p></div><div><h3>Jasa pendampingan</h3><strong>{money(s.servicesTotal)}</strong><p>Anggaran 12 bulan. Pembayaran gaji aktual dicatat terpisah.</p></div><div><h3>Kegiatan termin berjalan</h3><strong>{money(s.periodTotal)}</strong><p>{date(s.periodStart)} – {date(s.periodEnd)}</p></div></section></>}
+ {s&&<section className="dossier-rollforward">
+  <div className="dossier-rollforward-head"><h3>Anggaran</h3><small>Pagu proyek APRIL Dayun</small></div>
+  <dl>
+   <div><dt>Total proposal 12 bulan</dt><dd>{money(s.servicesTotal+s.annualActivitiesTotal)}</dd></div>
+   <div><dt>Jasa · 12 bulan</dt><dd>{money(s.servicesTotal)}</dd></div>
+   <div><dt>Kegiatan · 12 bulan</dt><dd>{money(s.annualActivitiesTotal)}</dd></div>
+   <div><dt>Kegiatan · termin berjalan</dt><dd>{money(s.periodTotal)}</dd><small>{date(s.periodStart)} – {date(s.periodEnd)}</small></div>
+  </dl>
+ </section>}
  <AprilAdvances />
- <nav aria-label="Layanan APRIL Dayun"><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a></nav>
- <section className="april-budget-detail"><h3>Pencairan dana proyek</h3>
-  {fundingGroups.map(group=><details key={group.key}>
-   <summary>{group.label} · {money(group.incoming/100)}</summary>
-   <div className="scroll"><table>
-    <thead><tr><th>Tanggal dana masuk</th><th>Keterangan mutasi</th><th className="amount">Dana cair</th></tr></thead>
-    <tbody>{group.transactions.filter(row=>row.credit>0).map(row=><tr key={row.id}><td>{row.date?date(row.date):row.rawDate}</td><td>{row.description}</td><td className="amount">{money(row.credit/100)}</td></tr>)}</tbody>
-   </table></div>
-  </details>)}
- </section>
+ <nav aria-label="Layanan APRIL Dayun"><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
  {s&&<><section className="april-budget-detail"><h3>Serapan per kegiatan</h3>
   <p>PJUM dilaporkan mencakup laporan yang masih diperiksa. Persentase membandingkan nilai PJUM dilaporkan dengan pagu termin. Sisa pagu memperhitungkan komitmen UM.</p>
   <div className="scroll"><table><thead><tr><th>Kegiatan</th><th className="amount">Pagu proposal</th><th className="amount">Pagu termin</th><th className="amount">UM cair</th><th className="amount">PJUM dilaporkan</th><th className="amount">Serapan termin</th><th className="amount">Sisa pagu termin</th></tr></thead>
@@ -325,6 +323,6 @@ export default function AprilCashflow(){
  <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{contractServices.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
 
 
- {cash.rows.length>0&&<AprilMutations key={mutationRequest?.revision??0} rows={cash.rows} selection={mutationRequest?.selection} onBack={returnToCashflow}/>}
+ {cash.rows.length>0&&<AprilMutations key={mutationRequest?.revision??0} rows={cash.rows} selection={mutationRequest?.selection} onBack={cashflowOrigin.current?returnToCashflow:undefined}/>}
  </>;
 }
