@@ -100,6 +100,44 @@ export function submittedJournalEntries(requests) {
   });
 }
 
+const staffRepaymentDates = new Map([
+  ['2026-01-28', 18], ['2026-02-27', 19], ['2026-03-11', 20], ['2026-04-25', 21],
+  ['2026-05-26', 22], ['2026-06-25', 23], ['2026-07-28', 24], ['2026-08-26', 25],
+]);
+
+function staffRepaymentDrafts(rows) {
+  const byDate = new Map();
+  for (const row of rows) {
+    const stage = staffRepaymentDates.get(row.date);
+    const recordedStage = String(row.description ?? '').match(/\bangsuran\s+(?:(?:ke|tahap)[\s-]*)?(\d+)\b/i);
+    if (!stage || row.dateIssue || !row.id || row.debit !== 0 || row.credit !== 100_000_000 ||
+        Number(recordedStage?.[1]) !== stage) continue;
+    const candidates = byDate.get(row.date) ?? [];
+    candidates.push(row);
+    byDate.set(row.date, candidates);
+  }
+  return [...staffRepaymentDates.keys()].flatMap(date => {
+    const candidates = byDate.get(date) ?? [];
+    return candidates.length === 1 ? candidates : [];
+  });
+}
+
+async function renderStaffRepaymentDrafts(env) {
+  const setting = await env.DB.prepare(
+    "SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'"
+  ).first();
+  const rows = staffRepaymentDrafts(setting ? JSON.parse(setting.setting_value).rows ?? [] : []);
+  const total = rows.reduce((sum, row) => sum + row.credit, 0);
+  return `<section id="pelunasan-piutang"><h2>Usulan jurnal pelunasan piutang staf</h2>
+<p class="note">Angsuran tahap 18–25 ditelusuri dari mutasi bank 2026. Periksa identitas mutasi dan buku besar sebelum posting.</p>
+<p>${rows.length} dari ${staffRepaymentDates.size} angsuran cocok. Debit dan kredit masing-masing ${money(total)}.</p>
+${rows.length ? `<div class="table-wrap" tabindex="0" role="region" aria-label="Usulan pelunasan piutang staf">
+<table><thead><tr><th>Tanggal</th><th>Transaksi bank</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead><tbody>
+${rows.map(row => `<tr><td>${escape(row.date)}</td><td>${escape(row.description)}<br><small>ID mutasi ${escape(row.id)} · Ref. ${escape(row.reference || '—')}</small></td><td>1102 · Bank</td><td>1121 · Piutang staf</td><td>${money(row.credit)}</td></tr>`).join('')}
+</tbody></table></div>` : ''}
+<p class="note">Status usulan: belum dibukukan. <a href="/finance">Buka Mutasi Rekening</a></p></section>`;
+}
+
 export async function financeJournalRoute(req, env) {
   const headers = {'Cache-Control': 'private, no-store'};
   if (req.method !== 'GET') {
@@ -195,6 +233,7 @@ export async function financeJournalRoute(req, env) {
     ['Uang muka belum diselesaikan', project.outstanding],
     ['Penggantian biaya terutang', project.overrun],
   ];
+  const staffRepaymentSection = projectId === 'Piutang' && !requestId ? await renderStaffRepaymentDrafts(env) : '';
   return new Response(`<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jurnal &amp; Buku Besar · YG Finance</title>
@@ -250,6 +289,7 @@ ${messages.length ? `<details class="warning" open><summary>Perlu diperiksa (${m
 <tbody>${reconciliationRows || '<tr><td colspan="5">Belum ada pencairan UM.</td></tr>'}</tbody></table></div>
 </details>
 </section>
+${staffRepaymentSection}
 <section id="jurnal"><h2>Usulan jurnal</h2>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Tabel usulan jurnal"><table><thead><tr><th>Tanggal sumber</th><th>UM</th><th>Dokumen terkait</th><th>Tahap</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead>
 <tbody>${rows || '<tr><td colspan="7">Belum ada usulan jurnal untuk proyek ini.</td></tr>'}</tbody></table></div>
