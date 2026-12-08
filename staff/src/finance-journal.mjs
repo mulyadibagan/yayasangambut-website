@@ -307,7 +307,7 @@ ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mut
 <label for="opening-year">Tahun draf</label> <input id="opening-year" type="number" min="2000" max="2099" value="2026">
 <button id="opening-load" type="button">Buka draf</button>
 <p id="opening-saved" role="status"></p>
-<div class="table-wrap" id="opening-table" hidden><table><thead><tr><th>Tanggal</th><th>Pos audit</th><th>Kode tersimpan</th><th>Saran kode akun</th><th class="amount">Debit</th><th class="amount">Kredit</th><th>Rincian pendukung</th></tr></thead><tbody id="opening-rows"></tbody></table></div>
+<div class="table-wrap" id="opening-table" hidden><table><thead><tr><th>Tanggal</th><th>Pos audit</th><th>Kode tersimpan</th><th>Saran kode akun</th><th class="amount">Debit</th><th class="amount">Kredit</th><th>Rincian pendukung</th><th>Status rekonsiliasi</th></tr></thead><tbody id="opening-rows"></tbody></table></div>
 <script>
 const openingFile = document.getElementById('opening-file');
 const openingPaste = document.getElementById('opening-paste');
@@ -362,7 +362,7 @@ function renderOpeningRows(rows) {
   openingRows.replaceChildren();
   for (const row of rows) {
     const tr = openingRows.insertRow();
-    for (const value of [row.date,row.name,row.code || 'Belum dipetakan',suggestedOpeningAccount(row.name),rupiahOpening.format(row.d),rupiahOpening.format(row.c),row.notes || '—']) tr.insertCell().textContent = value;
+    for (const value of [row.date,row.name,row.code || 'Belum dipetakan',suggestedOpeningAccount(row.name),rupiahOpening.format(row.d),rupiahOpening.format(row.c),row.notes || '—',row.status || 'Belum dicatat']) tr.insertCell().textContent = value;
   }
   openingTable.hidden = false;
 }
@@ -372,9 +372,15 @@ async function openingRequest(year, draft) {
   if (!response.ok) throw Error(data.error || 'Draf saldo awal belum dapat diproses.');
   return data;
 }
+function showOpeningTotals(rows, debit, credit, label) {
+  const missing = rows.filter(row => !row.code.trim()).length;
+  openingStatus.textContent = 'Debit ' + rupiahOpening.format(debit) + ' · Kredit ' + rupiahOpening.format(credit)
+    + ' · ' + (debit === credit ? 'Seimbang' : 'Selisih ' + rupiahOpening.format(debit-credit))
+    + ' · ' + missing + ' dari ' + rows.length + ' pos tanpa kode akun · ' + label + ' belum dibukukan.';
+}
 function showSavedDraft(draft) {
   renderOpeningRows(draft.rows);
-  openingStatus.textContent = 'Debit dan kredit masing-masing ' + rupiahOpening.format(draft.debit) + ' · Draf belum dibukukan.';
+  showOpeningTotals(draft.rows, draft.debit, draft.credit, 'Draf');
   openingSaved.textContent = 'Versi tersimpan: ' + new Date(draft.savedAt).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}) + ' WIB · ' + draft.savedBy;
 }
 document.getElementById('opening-load').addEventListener('click', async () => {
@@ -436,29 +442,27 @@ function previewOpeningCsv(source) {
       if (!Number.isSafeInteger(amount)) throw Error('Nominal melebihi batas perhitungan.');
       return amount;
     };
-    let debit = 0, credit = 0, missing = 0;
+    let debit = 0, credit = 0;
     const rows = lines.map(line => {
       const row = cells(line);
       if (row.length !== header.length) throw Error('Jumlah kolom berbeda dari judul CSV.');
       const [date, name, debitValue, creditValue, code] = columns.map(index => row[index]);
       const notes = row[header.indexOf('Rincian pendukung')] || '';
+      const status = row[header.indexOf('Status')] || '';
       const parsed = new Date(date);
       if (!/^20\\d{2}-01-01$/.test(date) || !Number.isFinite(parsed.getTime()) || !name) throw Error('Isi tanggal 1 Januari dan nama pos audit.');
       const d = amounts(debitValue), c = amounts(creditValue);
       if ((d > 0) === (c > 0)) throw Error('Isi nominal hanya pada satu sisi per baris.');
       debit += d;
       credit += c;
-      if (!code) missing++;
-      return {date, name, code, notes, d, c};
+      return {date, name, code, notes, status, d, c};
     });
     if (new Set(rows.map(row => row.date)).size !== 1) throw Error('Pilih satu tahun saldo awal per file.');
     if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) throw Error('Total melebihi batas perhitungan.');
     renderOpeningRows(rows);
     openingYear.value = rows[0].date.slice(0,4);
     if (debit === credit) { openingDraft = {rows}; openingSave.disabled = false; }
-    openingStatus.textContent = 'Debit ' + rupiahOpening.format(debit) + ' · Kredit ' + rupiahOpening.format(credit)
-      + ' · ' + (debit === credit ? 'Seimbang' : 'Selisih ' + rupiahOpening.format(debit-credit))
-      + ' · ' + missing + ' baris tanpa kode akun · Pratinjau belum dibukukan.';
+    showOpeningTotals(rows, debit, credit, 'Pratinjau');
   } catch (error) { openingStatus.textContent = error.message; }
 }
 openingFile.addEventListener('change', async () => {
