@@ -274,14 +274,18 @@ ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mut
 <section id="saldo-awal"><h2>Pratinjau saldo awal</h2>
 <p class="note">Pilih CSV rekonsiliasi saldo awal YG untuk memeriksa debit, kredit, dan kode akun. Direktur dapat menyimpan versi draf untuk ditinjau kembali.</p>
 <label for="opening-file">CSV saldo awal</label> <input id="opening-file" type="file" accept=".csv,text/csv">
+<details><summary>Tempel isi CSV</summary>
+<label for="opening-paste">Isi CSV saldo awal</label><textarea id="opening-paste" rows="6" style="display:block;width:100%;margin:.5rem 0"></textarea>
+<button id="opening-preview" type="button">Pratinjau CSV</button></details>
 <p id="opening-status" role="status"></p>
 <button id="opening-save" type="button" disabled>Simpan draf saldo awal</button>
 <label for="opening-year">Tahun draf</label> <input id="opening-year" type="number" min="2000" max="2099" value="2026">
 <button id="opening-load" type="button">Buka draf</button>
 <p id="opening-saved" role="status"></p>
-<div class="table-wrap" id="opening-table" hidden><table><thead><tr><th>Tanggal</th><th>Pos audit</th><th>Kode akun YG</th><th class="amount">Debit</th><th class="amount">Kredit</th></tr></thead><tbody id="opening-rows"></tbody></table></div>
+<div class="table-wrap" id="opening-table" hidden><table><thead><tr><th>Tanggal</th><th>Pos audit</th><th>Kode akun YG</th><th class="amount">Debit</th><th class="amount">Kredit</th><th>Rincian pendukung</th></tr></thead><tbody id="opening-rows"></tbody></table></div>
 <script>
 const openingFile = document.getElementById('opening-file');
+const openingPaste = document.getElementById('opening-paste');
 const openingStatus = document.getElementById('opening-status');
 const openingTable = document.getElementById('opening-table');
 const openingRows = document.getElementById('opening-rows');
@@ -295,7 +299,7 @@ function renderOpeningRows(rows) {
   openingRows.replaceChildren();
   for (const row of rows) {
     const tr = openingRows.insertRow();
-    for (const value of [row.date,row.name,row.code || 'Belum dipetakan',rupiahOpening.format(row.d),rupiahOpening.format(row.c)]) tr.insertCell().textContent = value;
+    for (const value of [row.date,row.name,row.code || 'Belum dipetakan',rupiahOpening.format(row.d),rupiahOpening.format(row.c),row.notes || '—']) tr.insertCell().textContent = value;
   }
   openingTable.hidden = false;
 }
@@ -314,6 +318,7 @@ document.getElementById('opening-load').addEventListener('click', async () => {
   if (openingBusy) return;
   openingBusy = true;
   openingFile.disabled = true;
+  openingPaste.disabled = true;
   openingSave.disabled = true;
   openingDraft = null;
   openingFile.value = '';
@@ -326,33 +331,33 @@ document.getElementById('opening-load').addEventListener('click', async () => {
     if (draft) showSavedDraft(draft);
     else openingSaved.textContent = 'Belum ada draf tersimpan untuk tahun tersebut.';
   } catch (error) { openingSaved.textContent = error.message; }
-  finally { openingBusy = false; openingFile.disabled = false; }
+  finally { openingBusy = false; openingFile.disabled = false; openingPaste.disabled = false; }
 });
 openingSave.addEventListener('click', async () => {
   if (!openingDraft || openingBusy) return;
   openingBusy = true;
   openingSave.disabled = true;
   openingFile.disabled = true;
+  openingPaste.disabled = true;
   try {
     const {draft} = await openingRequest(openingDraft.rows[0].date.slice(0,4), openingDraft);
     openingDraft = null;
     showSavedDraft(draft);
   } catch (error) { openingSaved.textContent = error.message; openingSave.disabled = false; }
-  finally { openingBusy = false; openingFile.disabled = false; }
+  finally { openingBusy = false; openingFile.disabled = false; openingPaste.disabled = false; }
 });
-openingFile.addEventListener('change', async () => {
+function resetOpeningPreview() {
   openingDraft = null;
   openingSave.disabled = true;
   openingSaved.textContent = '';
   openingRows.replaceChildren();
   openingTable.hidden = true;
   openingStatus.textContent = '';
-  const file = openingFile.files[0];
-  if (!file) return;
+}
+function previewOpeningCsv(source) {
+  resetOpeningPreview();
   try {
-    if (file.size > 250000) throw Error('Ukuran CSV maksimal 250 KB.');
-    const source = await file.text();
-    if (openingFile.files[0] !== file) return;
+    if (new TextEncoder().encode(source).length > 250000) throw Error('Ukuran CSV maksimal 250 KB.');
     const lines = source.trim().split(/\\r?\\n/).filter(line => line.trim());
     const cells = line => {
       const fields = line.match(/"(?:[^"]|"")*"|[^,]+|(?<=,)(?=,|$)|^(?=,)/g) || [];
@@ -391,9 +396,30 @@ openingFile.addEventListener('change', async () => {
     openingStatus.textContent = 'Debit ' + rupiahOpening.format(debit) + ' · Kredit ' + rupiahOpening.format(credit)
       + ' · ' + (debit === credit ? 'Seimbang' : 'Selisih ' + rupiahOpening.format(debit-credit))
       + ' · ' + missing + ' baris tanpa kode akun · Pratinjau belum dibukukan.';
+  } catch (error) { openingStatus.textContent = error.message; }
+}
+openingFile.addEventListener('change', async () => {
+  resetOpeningPreview();
+  openingPaste.value = '';
+  const file = openingFile.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 250000) throw Error('Ukuran CSV maksimal 250 KB.');
+    const source = await file.text();
+    if (openingFile.files[0] === file && !openingBusy) previewOpeningCsv(source);
   } catch (error) {
     if (openingFile.files[0] === file) openingStatus.textContent = error.message;
   }
+});
+openingPaste.addEventListener('input', () => {
+  if (openingBusy) return;
+  openingFile.value = '';
+  resetOpeningPreview();
+});
+document.getElementById('opening-preview').addEventListener('click', () => {
+  if (openingBusy) return;
+  openingFile.value = '';
+  previewOpeningCsv(openingPaste.value);
 });
 </script></section>
 <section id="pemeriksaan"><h2>Kesiapan pembukuan</h2>
