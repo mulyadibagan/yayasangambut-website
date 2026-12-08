@@ -249,7 +249,7 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
     let runningCredit = 0;
     return `<details>
     <summary>${escape(name)} · Mutasi bersih ${netMovement(debit, credit)}</summary>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="Rincian akun ${escape(name)}"><table><thead><tr><th>Tanggal</th><th>UM</th><th>Tahap</th><th>Akun lawan</th><th>Debit</th><th>Kredit</th><th>Mutasi kumulatif</th></tr></thead>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Rincian akun ${escape(name)}"><table><thead><tr><th>Tanggal</th><th>UM</th><th>Tahap</th><th>Akun lawan</th><th>Debit</th><th>Kredit</th><th>Mutasi kumulatif bertanggal</th></tr></thead>
     <tbody>${lines.map(line => {
       if (line.entry.date) {
         runningDebit += line.debit;
@@ -260,7 +260,7 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
       <td><a href="?${escape(new URLSearchParams({project: projectId, um: line.entry.requestId}))}#jurnal">${escape(line.entry.advance)}</a></td>
       <td>${escape(line.entry.stage)}</td><td>${escape(line.counterpart)}</td><td>${money(line.debit)}</td><td>${money(line.credit)}</td><td>${line.entry.date ? netMovement(runningDebit, runningCredit) : '—'}</td>
     </tr>`; }).join('')}</tbody>
-    <tfoot><tr><th scope="row" colspan="4">Total mutasi akun</th><td>${money(debit)}</td><td>${money(credit)}</td><td>${netMovement(debit, credit)}</td></tr></tfoot></table></div>
+    <tfoot><tr><th scope="row" colspan="4">Total mutasi akun</th><td>${money(debit)}</td><td>${money(credit)}</td><td>${netMovement(runningDebit, runningCredit)}</td></tr></tfoot></table></div>
   </details>`;
   }).join('');
   const submitted = submittedJournalEntries(selectedRequests);
@@ -314,13 +314,12 @@ ${messages.length ? `<details class="warning" open><summary>Perlu diperiksa (${m
 ${submitted.length ? `<h3>Draf jurnal PJUM menunggu persetujuan</h3><div class="table-wrap"><table><thead><tr><th>UM</th><th>PJUM terkait</th><th>Debit</th><th>Kredit</th><th>Nominal</th></tr></thead><tbody>${submittedRows}</tbody></table></div><p>Total nominal per sisi ${money(submittedTotal)}</p>` : ''}
 </section>
 <section id="buku-besar"><h2>Buku besar UM/PJUM</h2>
-<p class="note">Mutasi kumulatif dihitung dari transaksi bertanggal. D = debit, K = kredit.</p>
 ${accountRows ? `<div class="table-wrap" tabindex="0" role="region" aria-label="Ringkasan mutasi per akun">
 <table><thead><tr><th>Akun sementara</th><th class="amount">Total debit</th><th class="amount">Total kredit</th>
 <th class="amount">Mutasi bersih bertanggal</th><th class="amount">Nominal tanpa tanggal</th></tr></thead>
 <tbody>${accountRows}</tbody></table></div>` : ''}
 ${ledger || '<p>Belum ada mutasi akun.</p>'}
-${submitted.length ? `<h3>Mutasi draf menunggu persetujuan</h3><p>Mutasi draf belum masuk saldo buku besar.</p><div class="table-wrap"><table><thead><tr><th>Akun sementara</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>${submittedAccounts}</tbody></table></div>` : ''}
+${submitted.length ? `<h3>Draf jurnal menunggu persetujuan</h3><div class="table-wrap"><table><thead><tr><th>Akun sementara</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>${submittedAccounts}</tbody></table></div>` : ''}
 </section>
 ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mutasi bank</h2>
 <p class="note">Perbandingan register bank dengan usulan jurnal UM/PJUM. Selisih perlu ditinjau per transaksi.</p>
