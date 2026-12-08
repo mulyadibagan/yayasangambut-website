@@ -107,48 +107,46 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
  const grossTotal=monthlyAllocations.reduce((sum,row)=>sum+row.gross,0);
  const netTotal=monthlyAllocations.reduce((sum,row)=>sum+row.net,0);
 
- return <details className="april-budget-detail">
+ return <details className="april-budget-detail april-monthly">
   <summary>Cashflow bulanan APRIL Dayun</summary>
-  <p>Alokasi jasa diratakan selama 12 bulan mulai bulan awal kontrak. Neto dihitung secara proporsional setelah potongan termin 2%. Payroll dicatat terpisah. Mutasi bank ditampilkan menurut kelompok dana dan tanggal transaksi. Tanda — berarti belum ada mutasi tercatat atau bulan di luar 12 alokasi.</p>
-  <div className="scroll"><table>
-   <colgroup span={1}/>{monthlyAllocations.map(row=><colgroup key={row.code} span={2}/>)}<colgroup span={2}/>{cashGroups.map(group=><colgroup key={group} span={2}/>)}
-   <thead>
-    <tr>
-     <th scope="col" rowSpan={2}>Bulan</th>
-     {monthlyAllocations.map(row=><th key={row.code} scope="colgroup" colSpan={2}>{row.name}</th>)}
-     <th scope="colgroup" colSpan={2}>Total alokasi kontrak</th>
-     {cashGroups.map(group=><th key={group} scope="colgroup" colSpan={2}>{fundingLabels[group]}</th>)}
-    </tr>
-    <tr>{[...monthlyAllocations,{code:'total'}].map(row=><Fragment key={row.code}>
-     <th scope="col" className="amount">Bruto</th>
-     <th scope="col" className="amount">Neto setelah 2%</th>
-    </Fragment>)}{cashGroups.map(group=><Fragment key={group}>
-     <th scope="col" className="amount">Kas masuk</th>
-     <th scope="col" className="amount">Kas keluar</th>
-    </Fragment>)}</tr>
-   </thead>
+  <table>
+   <thead><tr>
+    <th scope="col">Bulan</th>
+    <th scope="col">Alokasi kontrak</th>
+    {cashGroups.map(group=><th key={group} scope="col">{fundingLabels[group]}</th>)}
+   </tr></thead>
    <tbody>{Array.from({length:monthCount},(_,offset)=>{
     const monthDate=new Date(Date.UTC(Number(from[1]),Number(from[2])-1+offset,1));
     const month=monthDate.toISOString().slice(0,7);
-    const planned=offset<12;
     return <tr key={month}>
      <th scope="row">{label.format(monthDate)}</th>
-     {monthlyAllocations.map(row=><Fragment key={row.code}>
-      <td className="amount">{planned?money(row.gross):'—'}</td>
-      <td className="amount">{planned?money(row.net):'—'}</td>
-     </Fragment>)}
-     <td className="amount">{planned?money(grossTotal):'—'}</td>
-     <td className="amount">{planned?money(netTotal):'—'}</td>
+     <td>{offset<12?<><span>Bruto {money(grossTotal)}</span><span>Neto {money(netTotal)}</span></>:'—'}</td>
      {cashGroups.map(group=>{
       const actual=bankByMonth.get(month+'-'+group);
-      return <Fragment key={group}>
-       <td className="amount">{actual?money(actual.credit/100):'—'}</td>
-       <td className="amount">{actual?money(actual.debit/100):'—'}</td>
-      </Fragment>;
+      return <td key={group}>{actual?<><span>Masuk {money(actual.credit/100)}</span><span>Keluar {money(actual.debit/100)}</span></>:'—'}</td>;
      })}
     </tr>;
    })}</tbody>
-  </table></div>
+  </table>
+  <details className="april-monthly-team">
+   <summary>Lihat alokasi bulanan per orang</summary>
+   <table>
+    <thead><tr><th scope="col">Nama</th><th scope="col">Bruto</th><th scope="col">Neto setelah 2%</th></tr></thead>
+    <tbody>{monthlyAllocations.map(row=><tr key={row.code}>
+     <th scope="row">{row.name}</th><td>{money(row.gross)}</td><td>{money(row.net)}</td>
+    </tr>)}</tbody>
+    <tfoot><tr><th scope="row">Total</th><td>{money(grossTotal)}</td><td>{money(netTotal)}</td></tr></tfoot>
+   </table>
+  </details>
+  <p className="april-monthly-note">Alokasi kontrak berlaku untuk 12 bulan. Neto memperhitungkan potongan termin 2%. Payroll dicatat terpisah.</p>
+  <style>{`
+   .april-monthly table{width:100%;min-width:0;table-layout:fixed}
+   .april-monthly th,.april-monthly td{padding:3px 8px;line-height:1.3;vertical-align:top;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+   .april-monthly td span{display:inline-block;margin-right:.65em}
+   .april-monthly-team,.april-monthly-note{margin-top:8px}
+   .april-monthly-note{font-size:.875rem}
+   @media(max-width:600px){.april-monthly th,.april-monthly td{padding:3px;font-size:.75rem}.april-monthly td span{display:block;margin:0}}
+  `}</style>
  </details>;
 }
 
