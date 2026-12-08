@@ -87,19 +87,31 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
   total.debit+=transaction.debit;
   bankByMonth.set(month,total);
  }
- const plannedTotal = services.reduce((sum,row)=>sum+row.annualBudget,0)/12;
+ const monthlyAllocations = services.map(row=>{
+  const gross=row.annualBudget/12;
+  return {code:row.code,name:row.name.split(' – ').at(-1),gross:Math.round(gross),net:Math.round(gross*98/100)};
+ });
+ const grossTotal=monthlyAllocations.reduce((sum,row)=>sum+row.gross,0);
+ const netTotal=monthlyAllocations.reduce((sum,row)=>sum+row.net,0);
 
  return <details className="april-budget-detail">
   <summary>Cashflow bulanan APRIL Dayun</summary>
-  <p>Alokasi jasa diratakan selama 12 bulan mulai bulan awal kontrak. Kas masuk dan keluar mengikuti tanggal mutasi bank. Tanda — berarti belum ada mutasi tercatat atau bulan di luar 12 alokasi.</p>
+  <p>Alokasi jasa diratakan selama 12 bulan mulai bulan awal kontrak. Neto dihitung secara proporsional setelah potongan termin 2%. Payroll dicatat terpisah. Kas masuk dan keluar mengikuti tanggal mutasi bank. Tanda — berarti belum ada mutasi tercatat atau bulan di luar 12 alokasi.</p>
   <div className="scroll"><table>
-   <thead><tr>
-    <th scope="col">Bulan</th>
-    {services.map(row=><th key={row.code} scope="col" className="amount">{row.name.split(' – ').at(-1)}</th>)}
-    <th scope="col" className="amount">Total alokasi kontrak</th>
-    <th scope="col" className="amount">Kas masuk aktual</th>
-    <th scope="col" className="amount">Kas keluar aktual</th>
-   </tr></thead>
+   <colgroup span={1}/>{monthlyAllocations.map(row=><colgroup key={row.code} span={2}/>)}<colgroup span={2}/><colgroup span={2}/>
+   <thead>
+    <tr>
+     <th scope="col" rowSpan={2}>Bulan</th>
+     {monthlyAllocations.map(row=><th key={row.code} scope="colgroup" colSpan={2}>{row.name}</th>)}
+     <th scope="colgroup" colSpan={2}>Total alokasi kontrak</th>
+     <th scope="col" rowSpan={2} className="amount">Kas masuk aktual</th>
+     <th scope="col" rowSpan={2} className="amount">Kas keluar aktual</th>
+    </tr>
+    <tr>{[...monthlyAllocations,{code:'total'}].map(row=><Fragment key={row.code}>
+     <th scope="col" className="amount">Bruto</th>
+     <th scope="col" className="amount">Neto setelah 2%</th>
+    </Fragment>)}</tr>
+   </thead>
    <tbody>{Array.from({length:monthCount},(_,offset)=>{
     const monthDate=new Date(Date.UTC(Number(from[1]),Number(from[2])-1+offset,1));
     const month=monthDate.toISOString().slice(0,7);
@@ -107,8 +119,12 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
     const planned=offset<12;
     return <tr key={month}>
      <th scope="row">{label.format(monthDate)}</th>
-     {services.map(row=><td key={row.code} className="amount">{planned?money(row.annualBudget/12):'—'}</td>)}
-     <td className="amount">{planned?money(plannedTotal):'—'}</td>
+     {monthlyAllocations.map(row=><Fragment key={row.code}>
+      <td className="amount">{planned?money(row.gross):'—'}</td>
+      <td className="amount">{planned?money(row.net):'—'}</td>
+     </Fragment>)}
+     <td className="amount">{planned?money(grossTotal):'—'}</td>
+     <td className="amount">{planned?money(netTotal):'—'}</td>
      <td className="amount">{actual?money(actual.credit/100):'—'}</td>
      <td className="amount">{actual?money(actual.debit/100):'—'}</td>
     </tr>;
