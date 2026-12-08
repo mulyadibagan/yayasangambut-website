@@ -4,6 +4,7 @@ const bank = 'Bank';
 const advance = 'Uang muka kegiatan';
 const payable = 'Utang penggantian biaya';
 const expense = 'Realisasi kegiatan (akun perlu dipetakan)';
+const accountLabel = name => name === expense ? 'Realisasi kegiatan' : name;
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]);
@@ -19,7 +20,7 @@ function evidenceDate(value) {
 
 function netMovement(debit, credit) {
   if (debit === credit) return money(0);
-  return money(Math.abs(debit - credit)) + (debit > credit ? ' D' : ' K');
+  return money(Math.abs(debit - credit)) + (debit > credit ? ' debit' : ' kredit');
 }
 
 function sourceLink(number, url, origin) {
@@ -226,14 +227,14 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
   const rows = entries.map(entry => `<tr>
     <td>${dateCell(entry)}</td><td>${sourceLink(entry.advance, requests.get(entry.requestId).url, url.origin)}</td>
     <td>${entry.reports.length ? entry.reports.map(report => sourceLink(report.number, report.url, url.origin)).join(', ') : sourceLink(entry.advance, requests.get(entry.requestId).url, url.origin)}</td><td>${escape(entry.stage)}${entry.bankReference ? `<br><small>Ref. ${escape(entry.bankReference)}</small>` : ''}</td>
-    <td>${escape(entry.debit)}</td><td>${escape(entry.credit)}</td><td>${idr.format(entry.amount / 100)}</td>
+    <td>${escape(accountLabel(entry.debit))}</td><td>${escape(accountLabel(entry.credit))}</td><td>${idr.format(entry.amount / 100)}</td>
   </tr>`).join('');
   const accounts = accountLedger(entries);
   const accountRows = accounts.map(account => {
     const dated = account.lines.filter(line => line.entry.date);
     const debit = dated.reduce((sum, line) => sum + line.debit, 0);
     const credit = dated.reduce((sum, line) => sum + line.credit, 0);
-    return `<tr><th scope="row">${escape(account.name)}</th><td class="amount">${money(account.debit)}</td>
+    return `<tr><th scope="row">${escape(accountLabel(account.name))}</th><td class="amount">${money(account.debit)}</td>
       <td class="amount">${money(account.credit)}</td><td class="amount">${netMovement(debit, credit)}</td>
       <td class="amount">${money(account.debit - debit + account.credit - credit)}</td></tr>`;
   }).join('');
@@ -248,8 +249,8 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
     let runningDebit = 0;
     let runningCredit = 0;
     return `<details>
-    <summary>${escape(name)} · Mutasi bersih ${netMovement(debit, credit)}</summary>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="Rincian akun ${escape(name)}"><table><thead><tr><th>Tanggal</th><th>UM</th><th>Tahap</th><th>Akun lawan</th><th>Debit</th><th>Kredit</th><th>Mutasi kumulatif bertanggal</th></tr></thead>
+    <summary>${escape(accountLabel(name))} · Mutasi bersih ${netMovement(debit, credit)}</summary>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Rincian akun ${escape(accountLabel(name))}"><table><thead><tr><th>Tanggal</th><th>UM</th><th>Tahap</th><th>Akun lawan</th><th>Debit</th><th>Kredit</th><th>Mutasi kumulatif bertanggal</th></tr></thead>
     <tbody>${lines.map(line => {
       if (line.entry.date) {
         runningDebit += line.debit;
@@ -258,7 +259,7 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
       return `<tr>
       <td>${dateCell(line.entry)}</td>
       <td><a href="?${escape(new URLSearchParams({project: projectId, um: line.entry.requestId}))}#jurnal">${escape(line.entry.advance)}</a></td>
-      <td>${escape(line.entry.stage)}</td><td>${escape(line.counterpart)}</td><td>${money(line.debit)}</td><td>${money(line.credit)}</td><td>${line.entry.date ? netMovement(runningDebit, runningCredit) : '—'}</td>
+      <td>${escape(line.entry.stage)}</td><td>${escape(accountLabel(line.counterpart))}</td><td>${money(line.debit)}</td><td>${money(line.credit)}</td><td>${line.entry.date ? netMovement(runningDebit, runningCredit) : '—'}</td>
     </tr>`; }).join('')}</tbody>
     <tfoot><tr><th scope="row" colspan="4">Total mutasi akun</th><td>${money(debit)}</td><td>${money(credit)}</td><td>${netMovement(runningDebit, runningCredit)}</td></tr></tfoot></table></div>
   </details>`;
@@ -267,9 +268,9 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
   const submittedTotal = submitted.reduce((sum, entry) => sum + entry.amount, 0);
   const submittedRows = submitted.map(entry => '<tr><th scope="row">' + escape(entry.advance) + '</th><td>' +
     entry.reports.map(report => sourceLink(report.number, report.url, url.origin)).join(', ') +
-    '</td><td>' + escape(entry.debit) + '</td><td>' + escape(entry.credit) + '</td><td>' + money(entry.amount) + '</td></tr>').join('');
+    '</td><td>' + escape(accountLabel(entry.debit)) + '</td><td>' + escape(accountLabel(entry.credit)) + '</td><td>' + money(entry.amount) + '</td></tr>').join('');
   const submittedAccounts = accountLedger(submitted).map(account => '<tr><th scope="row">' +
-    escape(account.name) + '</th><td>' + money(account.debit) + '</td><td>' + money(account.credit) + '</td></tr>').join('');
+    escape(accountLabel(account.name)) + '</th><td>' + money(account.debit) + '</td><td>' + money(account.credit) + '</td></tr>').join('');
   const journalTotal = entries.reduce((total, entry) => total + entry.amount, 0);
   const undated = entries.filter(entry => !entry.date);
   const undatedRows = undated.map(entry => `<tr>
