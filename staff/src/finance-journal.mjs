@@ -238,7 +238,7 @@ dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font
 <p>Pratinjau pencairan UM, realisasi PJUM, dan penyelesaian terverifikasi.</p></div>
 <form method="get" class="filter"><label for="project">Proyek<select name="project" id="project">${options}</select></label><button>Tampilkan</button></form>
 </header>
-<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
+<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#bagan-akun">Bagan Akun</a><a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}
 <section id="ringkasan"><h2>Ringkasan proyek</h2>
 <p class="note">${data.cashAvailable ? 'Arus kas mengikuti register bank. Saldo akhir memerlukan saldo awal proyek.' : 'Register bank belum tersedia.'}</p>
@@ -271,6 +271,31 @@ ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mut
 <thead><tr><th>Mutasi</th><th class="amount">Register bank</th><th class="amount">Usulan jurnal UM/PJUM</th><th class="amount">Selisih</th></tr></thead>
 <tbody>${bankComparison.map(([label, register, journal]) =>
   `<tr><th scope="row">${label}</th><td class="amount">${money(register)}</td><td class="amount">${money(journal)}</td><td class="amount">${money(register - journal)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+<section id="bagan-akun"><h2>Bagan Akun Yayasan Gambut</h2>
+<p class="note">Draf untuk verifikasi Finance. Kelompok laporan mengikuti penyajian ISAK 335. Nomor akun ditentukan Yayasan Gambut. Proyek, donor, dan kegiatan dicatat pada rincian transaksi.</p>
+<div class="table-wrap"><table><thead><tr><th>Kode</th><th>Akun</th><th>Kelompok laporan</th><th>Catatan pemetaan</th></tr></thead><tbody>
+<tr><td>1101</td><td>Kas</td><td>Aset lancar</td><td>Pisahkan kas dan saldo tiap rekening bank</td></tr>
+<tr><td>1102</td><td>Bank</td><td>Aset lancar</td><td>Rinci per rekening</td></tr>
+<tr><td>1121</td><td>Piutang lain-lain</td><td>Aset lancar</td><td>Rinci per pihak dan cocokkan dengan audit</td></tr>
+<tr><td>117</td><td>Uang muka kegiatan</td><td>Aset lancar</td><td>Kode historis campuran. Gunakan untuk UM yang sudah diidentifikasi</td></tr>
+<tr><td>1141</td><td>Beban dibayar di muka</td><td>Aset lancar</td><td>Rinci per kontrak atau periode</td></tr>
+<tr><td>1201</td><td>Aset tetap — biaya perolehan</td><td>Aset tidak lancar</td><td>Cocokkan dengan register aset</td></tr>
+<tr><td>1209</td><td>Akumulasi penyusutan</td><td>Aset tidak lancar (kontra aset)</td><td>Cocokkan dengan register aset</td></tr>
+<tr><td>211</td><td>Utang / pinjaman</td><td>Liabilitas</td><td>Kode historis GL 2025</td></tr>
+<tr><td>2121</td><td>Beban yang masih harus dibayar</td><td>Liabilitas</td><td>Rinci per kewajiban</td></tr>
+<tr><td>2131</td><td>Pendapatan diterima di muka</td><td>Liabilitas</td><td>Periksa ketentuan kontrak dan jurnal audit</td></tr>
+<tr><td>3101</td><td>Aset neto tanpa pembatasan</td><td>Aset neto</td><td>Cocokkan dengan saldo audit</td></tr>
+<tr><td>3201</td><td>Aset neto dengan pembatasan</td><td>Aset neto</td><td>Rinci pembatasan dari pemberi sumber daya</td></tr>
+<tr><td>4111</td><td>Hibah / donasi tanpa pembatasan</td><td>Penghasilan</td><td>Verifikasi ketentuan pemberi dana</td></tr>
+<tr><td>4211</td><td>Hibah / donasi dengan pembatasan</td><td>Penghasilan</td><td>Catat proyek dan pembatasan pemberi dana</td></tr>
+<tr><td>4311</td><td>Pendapatan bunga bank</td><td>Penghasilan</td><td>Gunakan untuk kredit bunga bank</td></tr>
+<tr><td>511</td><td>Beban gaji</td><td>Beban</td><td>Kode historis campuran. Verifikasi jenis transaksi</td></tr>
+<tr><td>5201</td><td>Beban kegiatan program</td><td>Beban</td><td>Simpan proyek dan kegiatan sebagai rincian transaksi</td></tr>
+<tr><td>1131</td><td>Beban sewa</td><td>Beban</td><td>Kode historis GL 2025. Kelompok laporan mengikuti jenis akun</td></tr>
+<tr><td>6101</td><td>Biaya administrasi bank</td><td>Beban</td><td>Kode historis GL 2025</td></tr>
+</tbody></table></div>
+<p class="note">GL 2025 menggunakan 118 untuk pertanggungjawaban UM dan memakai 412 untuk beberapa jenis penerimaan. Untuk jurnal, cocokkan PJUM dengan UM asal dan periksa kontrak hibah sebelum menentukan akun penghasilan atau liabilitas.</p>
+</section>
 <section id="saldo-awal"><h2>Pratinjau saldo awal</h2>
 <p class="note">Pilih CSV rekonsiliasi saldo awal YG untuk memeriksa debit, kredit, dan kode akun. Direktur dapat menyimpan versi draf untuk ditinjau kembali.</p>
 <label for="opening-file">CSV saldo awal</label> <input id="opening-file" type="file" accept=".csv,text/csv">
@@ -282,7 +307,7 @@ ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mut
 <label for="opening-year">Tahun draf</label> <input id="opening-year" type="number" min="2000" max="2099" value="2026">
 <button id="opening-load" type="button">Buka draf</button>
 <p id="opening-saved" role="status"></p>
-<div class="table-wrap" id="opening-table" hidden><table><thead><tr><th>Tanggal</th><th>Pos audit</th><th>Kode akun YG</th><th class="amount">Debit</th><th class="amount">Kredit</th><th>Rincian pendukung</th></tr></thead><tbody id="opening-rows"></tbody></table></div>
+<div class="table-wrap" id="opening-table" hidden><table><thead><tr><th>Tanggal</th><th>Pos audit</th><th>Kode tersimpan</th><th>Saran kode akun</th><th class="amount">Debit</th><th class="amount">Kredit</th><th>Rincian pendukung</th></tr></thead><tbody id="opening-rows"></tbody></table></div>
 <script>
 const openingFile = document.getElementById('opening-file');
 const openingPaste = document.getElementById('opening-paste');
@@ -295,11 +320,49 @@ const openingSaved = document.getElementById('opening-saved');
 let openingDraft = null, openingBusy = false;
 const openingUrl = year => '/finance/journal/opening-draft?year=' + encodeURIComponent(year);
 const rupiahOpening = new Intl.NumberFormat('id-ID', {style:'currency',currency:'IDR',maximumFractionDigits:0});
+const openingAccountSuggestions = new Map([
+  [
+    "kas dan setara kas",
+    "1101 / 1102 · Rinci kas dan bank"
+  ],
+  [
+    "piutang lain-lain",
+    "1121"
+  ],
+  [
+    "beban dibayar di muka dan uang muka",
+    "1141 / 117 · Rinci beban dibayar di muka dan UM"
+  ],
+  [
+    "aset tetap bersih",
+    "1201 / 1209 · Rinci biaya perolehan dan akumulasi penyusutan"
+  ],
+  [
+    "pendapatan diterima di muka",
+    "2131"
+  ],
+  [
+    "beban yang masih harus dibayar",
+    "2121"
+  ],
+  [
+    "aset neto tanpa pembatasan",
+    "3101"
+  ],
+  [
+    "aset neto dengan pembatasan",
+    "3201"
+  ]
+]);
+function suggestedOpeningAccount(name) {
+  const key = name.toLowerCase().trim().replace(/\\s+/g, ' ').replace(/[–—]/g, '-');
+  return openingAccountSuggestions.get(key) || 'Perlu ditinjau Finance';
+}
 function renderOpeningRows(rows) {
   openingRows.replaceChildren();
   for (const row of rows) {
     const tr = openingRows.insertRow();
-    for (const value of [row.date,row.name,row.code || 'Belum dipetakan',rupiahOpening.format(row.d),rupiahOpening.format(row.c),row.notes || '—']) tr.insertCell().textContent = value;
+    for (const value of [row.date,row.name,row.code || 'Belum dipetakan',suggestedOpeningAccount(row.name),rupiahOpening.format(row.d),rupiahOpening.format(row.c),row.notes || '—']) tr.insertCell().textContent = value;
   }
   openingTable.hidden = false;
 }
