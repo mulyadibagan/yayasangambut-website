@@ -140,12 +140,12 @@ function AprilMonthlyCashflow({start,end,services,transactions}:{
   </details>
   <p className="april-monthly-note">Alokasi kontrak berlaku untuk 12 bulan. Neto memperhitungkan potongan termin 2%. Payroll dicatat terpisah.</p>
   <style>{`
-   .april-monthly table{width:100%;min-width:0;table-layout:fixed}
-   .april-monthly th,.april-monthly td{padding:3px 8px;line-height:1.3;vertical-align:top;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+   .april-budget-detail.april-monthly table{width:100%;min-width:0;table-layout:fixed}
+   .april-budget-detail.april-monthly th,.april-budget-detail.april-monthly td{padding:3px 8px;line-height:1.3;vertical-align:top;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
    .april-monthly td span{display:inline-block;margin-right:.65em}
    .april-monthly-team,.april-monthly-note{margin-top:8px}
    .april-monthly-note{font-size:.875rem}
-   @media(max-width:600px){.april-monthly th,.april-monthly td{padding:3px;font-size:.75rem}.april-monthly td span{display:block;margin:0}}
+   @media(max-width:600px){.april-budget-detail.april-monthly th,.april-budget-detail.april-monthly td{padding:3px;font-size:.75rem}.april-monthly td span{display:block;margin:0}}
   `}</style>
  </details>;
 }
