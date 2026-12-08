@@ -75,6 +75,78 @@ function aprilFunding(row:MonthlyBankRow):AprilFunding{
  return 'pending';
 }
 
+type AprilBankRow = MonthlyBankRow & {
+ id:string; rawDate?:string|null; reference?:string; dateIssue?:string|boolean|null;
+ evidence?:Array<{label?:string;url:string}>;
+};
+
+function aprilEvidence(row:AprilBankRow){
+ const links=new Map((row.evidence??[]).map(item=>[item.url,item.label?.trim()||'Buka bukti']));
+ if(aprilFunding(row)==='services'&&!Array.from(links.values()).some(label=>label.includes('10/YG-RAPP/26'))){
+  links.set('https://drive.google.com/file/d/1ySUuEAzGDYW9dWf_e2YxL36z9oWglRhI/view','Invoice 10/YG-RAPP/26');
+ }
+ return [...links];
+}
+
+function AprilTransactionTable({rows}:{rows:AprilBankRow[]}){
+ if(!rows.length)return <p role="status">Tidak ada transaksi yang sesuai.</p>;
+ return <div className="scroll"><table>
+  <thead><tr><th scope="col">Tanggal</th><th scope="col">Mutasi dan bukti</th><th scope="col">Dana</th><th scope="col" className="amount">Masuk</th><th scope="col" className="amount">Keluar</th></tr></thead>
+  <tbody>{rows.map(row=>{
+   const evidence=aprilEvidence(row);
+   return <tr key={row.id}>
+    <td>{row.date&&!row.dateIssue?date(row.date):row.rawDate||'Tanggal perlu verifikasi'}</td>
+    <th scope="row">{row.description}
+     {row.reference&&row.reference!=='-'&&<div>Ref. {row.reference}</div>}
+     <div>{evidence.length?evidence.map(([url,label])=><div key={url}><a href={url} target="_blank" rel="noopener">{label} ↗</a></div>):'Bukti belum tertaut'}</div>
+    </th>
+    <td>{fundingLabels[aprilFunding(row)]}</td>
+    <td className="amount">{row.credit?money(row.credit/100):'—'}</td>
+    <td className="amount">{row.debit?money(row.debit/100):'—'}</td>
+   </tr>;
+  })}</tbody>
+ </table></div>;
+}
+
+function AprilMutations({rows}:{rows:AprilBankRow[]}){
+ const [query,setQuery]=useState('');
+ const [month,setMonth]=useState('');
+ const [funding,setFunding]=useState('');
+ const [direction,setDirection]=useState('');
+ const [evidenceStatus,setEvidenceStatus]=useState('');
+ const monthOf=(row:AprilBankRow)=>row.date&&!row.dateIssue?row.date.slice(0,7):'';
+ const monthLabel=new Intl.DateTimeFormat('id-ID',{month:'long',year:'numeric',timeZone:'UTC'});
+ const months=[...new Set(rows.map(monthOf).filter(Boolean))].sort().reverse();
+ const search=query.trim().toLocaleLowerCase('id-ID');
+ const filtered=rows.filter(row=>{
+  const links=aprilEvidence(row);
+  const hasEvidence=links.length>0;
+  return (!month||(month==='unknown'?!monthOf(row):monthOf(row)===month))
+   &&(!funding||aprilFunding(row)===funding)
+   &&(!direction||(direction==='in'?row.credit>0:row.debit>0))
+   &&(!evidenceStatus||hasEvidence===(evidenceStatus==='linked'))
+   &&(!search||[row.description,row.reference,...links.map(([,label])=>label)].some(value=>value?.toLocaleLowerCase('id-ID').includes(search)));
+ }).sort((a,b)=>(b.date??'').localeCompare(a.date??''));
+ return <details className="april-budget-detail">
+  <summary>Mutasi &amp; Bukti APRIL Dayun</summary>
+  <div className="april-mutation-filters">
+   <label>Cari mutasi atau bukti<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+   <label>Periode<select value={month} onChange={e=>setMonth(e.target.value)}><option value="">Semua bulan</option>
+    {months.map(value=><option key={value} value={value}>{monthLabel.format(new Date(value+'-01T00:00:00Z'))}</option>)}
+    {rows.some(row=>!monthOf(row))&&<option value="unknown">Tanggal perlu verifikasi</option>}
+   </select></label>
+   <label>Kelompok dana<select value={funding} onChange={e=>setFunding(e.target.value)}><option value="">Semua dana</option>
+    {Object.entries(fundingLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+   </select></label>
+   <label>Arah kas<select value={direction} onChange={e=>setDirection(e.target.value)}><option value="">Semua transaksi</option><option value="in">Kas masuk</option><option value="out">Kas keluar</option></select></label>
+   <label>Bukti<select value={evidenceStatus} onChange={e=>setEvidenceStatus(e.target.value)}><option value="">Semua status</option><option value="linked">Bukti tertaut</option><option value="missing">Bukti belum tertaut</option></select></label>
+  </div>
+  {filtered.length>0&&<p role="status">{filtered.length} dari {rows.length} transaksi</p>}
+  <AprilTransactionTable rows={filtered}/>
+  <style>{`.april-mutation-filters{display:flex;flex-wrap:wrap;gap:.75rem;margin:.75rem 0}.april-mutation-filters label{display:grid;gap:.25rem;min-width:0}.april-mutation-filters input,.april-mutation-filters select{font:inherit;max-width:100%}`}</style>
+ </details>;
+}
+
 function AprilMonthlyCashflow({start,end,services,transactions}:{
  start:string; end:string; services:ActivityBudget[]; transactions:MonthlyBankRow[];
 }){
@@ -177,8 +249,7 @@ export default function AprilCashflow(){
  {money(metric.amount/100)}</button></dd></div>
  )}</dl>
  {detail&&<section className="april-budget-detail"><h4>Rincian {detail.label.toLowerCase()}</h4>
- {detail.transactions.length===0?<p>Belum ada transaksi untuk kategori ini.</p>:<div className="scroll"><table><thead><tr><th>Tanggal</th><th>Uraian transaksi</th><th className="amount">Masuk</th><th className="amount">Keluar</th></tr></thead>
- <tbody>{detail.transactions.map((row:any)=><tr key={row.id}><td>{row.date||row.rawDate}</td><td>{row.description}</td><td className="amount">{money(row.credit/100)}</td><td className="amount">{money(row.debit/100)}</td></tr>)}</tbody></table></div>}
+ <AprilTransactionTable rows={detail.transactions}/>
  <p><b>{detail.label} · {money(detail.amount/100)}</b></p></section>}
  <details className="dossier-note"><summary>Catatan perhitungan</summary><p>Anggaran merupakan rencana pembiayaan. Kas mengikuti alokasi mutasi bank. Pelaporan PJUM tidak dihitung sebagai transaksi kas kedua.</p></details></section>
  {error&&<p role="alert">{error}</p>}{!budget&&!error&&<p role="status">Memuat anggaran proyek…</p>}
@@ -204,6 +275,6 @@ export default function AprilCashflow(){
  <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{rows.filter(row=>row.management).map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
 
 
- {cash.rows.length>0&&<details className="april-budget-detail"><summary>Mutasi rekening</summary><div className="scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Kelompok dana</th><th>Masuk</th><th>Keluar</th></tr></thead><tbody>{cash.rows.map((r:any)=><tr key={r.id}><td>{r.date||r.rawDate}</td><td>{r.description}</td><td>{fundingLabels[aprilFunding(r)]}</td><td>{money(r.credit/100)}</td><td>{money(r.debit/100)}</td></tr>)}</tbody></table></div></details>}
+ {cash.rows.length>0&&<AprilMutations rows={cash.rows}/> }
  </>;
 }
