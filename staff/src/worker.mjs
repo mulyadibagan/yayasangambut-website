@@ -331,9 +331,10 @@ async function route(req,env,ctx){
       const rows=data.rows.map(row=>{
         if(!row||row.date!==year+'-01-01'||typeof row.name!=='string'||!row.name.trim()||row.name.length>300||
           typeof row.code!=='string'||row.code.length>80||typeof row.notes!=='string'||row.notes.length>1500||
+          (row.status!==undefined&&(typeof row.status!=='string'||row.status.length>300))||
           ![row.d,row.c].every(n=>Number.isSafeInteger(n)&&n>=0)||(row.d>0)===(row.c>0))fail(400,'Periksa tanggal, nama pos, kode akun, dan nominal per baris.');
         debit+=row.d;credit+=row.c;
-        return {date:row.date,name:row.name,code:row.code,notes:row.notes,d:row.d,c:row.c};
+        return {date:row.date,name:row.name,code:row.code,notes:row.notes,status:row.status??'',d:row.d,c:row.c};
       });
       if(!Number.isSafeInteger(debit)||debit!==credit)fail(400,'Saldo awal harus seimbang untuk disimpan sebagai draf.');
       const savedAt=new Date().toISOString(),id=crypto.randomUUID();
