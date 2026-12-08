@@ -177,20 +177,26 @@ async function renderStaffRepaymentDrafts(env, canPost) {
   const rows = posting?.rows ?? repaymentRows(await repaymentSetting(env, staffBankKey));
   const total = rows.reduce((sum, row) => sum + row.credit, 0);
   const status = posting
-    ? '<h3>Mutasi buku besar pelunasan piutang staf</h3><div class="table-wrap"><table><thead><tr><th>Akun</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>' +
-      '<tr><td>1102 · Bank</td><td>' + money(total) + '</td><td>' + money(0) + '</td></tr>' +
-      '<tr><td>1121 · Piutang staf</td><td>' + money(0) + '</td><td>' + money(total) + '</td></tr></tbody></table></div>' +
-      '<p>Dibukukan · ' + escape(posting.number) + ' · ' + escape(dateWib.format(new Date(posting.postedAt))) + ' · ' + escape(posting.postedBy) + '</p>'
-    : '<p>Status usulan belum dibukukan.</p>' + (canPost && completeRepayments(rows)
-      ? '<form method="post" action="/finance/journal/staff-repayments"><button type="submit">Bukukan 8 angsuran</button></form>' : '');
-  return `<section id="pelunasan-piutang"><h2>${posting ? 'Jurnal pelunasan piutang staf' : 'Usulan jurnal pelunasan piutang staf'}</h2>
-<p class="note">Angsuran tahap 18–25 ditelusuri dari mutasi bank 2026. </p>
-<p>${rows.length} dari ${staffRepaymentDates.size} angsuran cocok. Debit dan kredit masing-masing ${money(total)}.</p>
-${rows.length ? `<div class="table-wrap" tabindex="0" role="region" aria-label="Usulan pelunasan piutang staf">
-<table><thead><tr><th>Tanggal</th><th>Transaksi bank</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead><tbody>
-${rows.map(row => `<tr><td>${escape(row.date)}</td><td>${escape(row.description)}<br><small>ID mutasi ${escape(row.id)} · Ref. ${escape(row.reference || '—')}</small></td><td>1102 · Bank</td><td>1121 · Piutang staf</td><td>${money(row.credit)}</td></tr>`).join('')}
+    ? '<dl class="journal-meta"><div><dt>Nomor jurnal</dt><dd>' + escape(posting.number) + '</dd></div>' +
+      '<div><dt>Tanggal pembukuan</dt><dd>' + escape(dateWib.format(new Date(posting.postedAt))) + '</dd></div>' +
+      '<div><dt>Status</dt><dd>Dibukukan</dd></div></dl>'
+    : '<p class="note">' + rows.length + ' dari ' + staffRepaymentDates.size + ' angsuran cocok dengan mutasi bank.</p>';
+  const postAction = !posting && canPost && completeRepayments(rows)
+    ? '<form class="journal-action" method="post" action="/finance/journal/staff-repayments"><button type="submit">Bukukan 8 angsuran</button></form>' : '';
+  return `<section id="pelunasan-piutang" aria-label="Jurnal pelunasan piutang staf">
+<h2>${posting ? 'Jurnal pelunasan piutang staf' : 'Usulan jurnal pelunasan piutang staf'}</h2>
+${status}
+${rows.length ? `<div class="table-wrap" tabindex="0" role="region" aria-label="Rincian angsuran">
+<table><thead><tr><th scope="col">Tanggal</th><th scope="col">Transaksi bank</th><th scope="col">Debit</th><th scope="col">Kredit</th><th scope="col">Nominal per sisi</th></tr></thead><tbody>
+${rows.map(row => `<tr><td class="journal-date">${escape(row.date)}</td><td>${escape(row.description)}<br><small>Mutasi ${escape(row.id)} · Ref. ${escape(row.reference || '—')}</small></td><td>1102 · Bank</td><td>1121 · Piutang staf</td><td>${money(row.credit)}</td></tr>`).join('')}
+</tbody><tfoot><tr><th scope="row" colspan="4">Total per sisi</th><td>${money(total)}</td></tr></tfoot></table></div>` : ''}
+${postAction}
+${posting ? `<h3 id="buku-besar-piutang">Buku besar</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Buku besar pelunasan piutang staf"><table><thead><tr><th scope="col">Akun</th><th scope="col" class="amount">Debit</th><th scope="col" class="amount">Kredit</th></tr></thead><tbody>
+<tr><th scope="row">1102 · Bank</th><td class="amount">${money(total)}</td><td>${money(0)}</td></tr>
+<tr><th scope="row">1121 · Piutang staf</th><td class="amount">${money(0)}</td><td>${money(total)}</td></tr>
 </tbody></table></div>` : ''}
-${status}<p class="note"><a href="/finance">Buka Mutasi Rekening</a></p></section>`;
+<p class="journal-action"><a href="/finance">Buka Mutasi Rekening</a></p></section>`;
 }
 
 export async function financeJournalRoute(req, env, {canPost = false} = {}) {
@@ -289,50 +295,7 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
     ['Penggantian biaya terutang', project.overrun],
   ];
   const staffRepaymentSection = projectId === 'Piutang' && !requestId ? await renderStaffRepaymentDrafts(env, canPost) : '';
-  return new Response(`<!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jurnal &amp; Buku Besar · YG Finance</title>
-<style>
-*{box-sizing:border-box}
-:root{font:16px/1.5 system-ui,sans-serif;color:#172e27;background:#f3f6f4;--border:#dce7e1;--accent:#176249;--muted:#495e55}
-body{margin:0}
-main{width:min(100% - 2rem,1240px);margin:auto;padding:1.5rem 0 3rem}
-a{color:var(--accent);text-underline-offset:.18em}
-:focus-visible{outline:3px solid #197256;outline-offset:3px}
-h1,h2,h3,p{margin:0}
-h1{font-size:clamp(1.8rem,5vw,2.75rem);line-height:1.16;letter-spacing:-.04em}
-h2{font-size:1.25rem}h3{font-size:1rem;margin-top:1.25rem}
-.hero{margin-top:1rem;padding:clamp(1rem,3vw,2rem);border:1px solid var(--border);border-radius:1rem;background:#e5f1ea;display:flex;gap:1rem 2rem;justify-content:space-between;align-items:end;flex-wrap:wrap}
-.hero p,.note{color:var(--muted);margin-top:.4rem}
-.filter{display:flex;align-items:end;gap:.5rem;flex-wrap:wrap}
-.filter label{display:grid;gap:.25rem;font-weight:650;min-width:0}
-select,button{font:inherit;padding:.55rem .7rem;border-radius:.5rem;border:1px solid #849e91;min-height:44px;max-width:100%}
-select{color:inherit;background:#fff}button{background:#135a43;color:#fff;border-color:#135a43;cursor:pointer}
-nav{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
-nav a{background:#fff;border:1px solid var(--border);border-radius:.55rem;padding:.5rem .8rem;font-weight:650}
-section{margin-top:1rem;padding:clamp(.8rem,2.5vw,1.4rem);background:#fff;border:1px solid var(--border);border-radius:.9rem;scroll-margin:1rem}
-section:target{border-color:#629c87}
-.table-wrap{overflow:auto;margin-top:.8rem;border:1px solid var(--border);border-radius:.55rem}
-table{width:100%;border-collapse:collapse;font-size:.9rem}
-th,td{padding:.66rem .75rem;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
-thead,tfoot{background:#eaf2ee}tbody tr:nth-child(even){background:#f7faf8}
-tbody tr:last-child>*{border-bottom:0}
-td:last-child,.amount{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
-details{margin-top:.65rem;border:1px solid var(--border);border-radius:.55rem;padding:.65rem .75rem}
-summary{cursor:pointer;font-weight:650;overflow-wrap:anywhere}
-dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:.65rem;margin:1rem 0 0}
-dl div{background:#f1f6f3;border-radius:.55rem;padding:.75rem}
-dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font-variant-numeric:tabular-nums}
-.warning{background:#fff7e3;border-color:#ecd9ae}
-.total{margin-top:.8rem;font-weight:650}
-</style></head><body><main>
-<a href="/finance">← YG Finance</a>
-<header class="hero">
-<div><h1>Jurnal &amp; Buku Besar</h1>
-<p>Pratinjau pencairan UM, realisasi PJUM, dan penyelesaian terverifikasi.</p></div>
-<form method="get" class="filter"><label for="project">Proyek<select name="project" id="project">${options}</select></label><button>Tampilkan</button></form>
-</header>
-<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#bagan-akun">Bagan Akun</a><a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
+  const projectContent = staffRepaymentSection || `<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#bagan-akun">Bagan Akun</a><a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}
 <section id="ringkasan"><h2>Ringkasan proyek</h2>
 <p class="note">${data.cashAvailable ? 'Arus kas mengikuti register bank. Saldo akhir memerlukan saldo awal proyek.' : 'Register bank belum tersedia.'}</p>
@@ -344,7 +307,6 @@ ${messages.length ? `<details class="warning" open><summary>Perlu diperiksa (${m
 <tbody>${reconciliationRows || '<tr><td colspan="5">Belum ada pencairan UM.</td></tr>'}</tbody></table></div>
 </details>
 </section>
-${staffRepaymentSection}
 <section id="jurnal"><h2>Usulan jurnal</h2>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Tabel usulan jurnal"><table><thead><tr><th>Tanggal sumber</th><th>UM</th><th>Dokumen terkait</th><th>Tahap</th><th>Debit</th><th>Kredit</th><th>Nominal per sisi</th></tr></thead>
 <tbody>${rows || '<tr><td colspan="7">Belum ada usulan jurnal untuk proyek ini.</td></tr>'}</tbody></table></div>
@@ -596,5 +558,52 @@ ${undated.length ? `<details open><summary>Telusuri transaksi tanpa tanggal sumb
 <div class="table-wrap" tabindex="0" role="region" aria-label="Transaksi tanpa tanggal sumber"><table>
 <thead><tr><th>UM</th><th>Referensi dokumen</th><th>Tahap</th><th>Nominal</th></tr></thead><tbody>${undatedRows}</tbody>
 </table></div></details>` : ''}
-</section></main></body></html>`, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
+</section>`;
+  return new Response(`<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jurnal &amp; Buku Besar · YG Finance</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.5 system-ui,sans-serif;color:#172e27;background:#f3f6f4;--border:#dce7e1;--accent:#176249;--muted:#495e55}
+body{margin:0}
+main{width:min(100% - 2rem,1240px);margin:auto;padding:1.5rem 0 3rem}
+a{color:var(--accent);text-underline-offset:.18em}
+:focus-visible{outline:3px solid #197256;outline-offset:3px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(1.8rem,5vw,2.75rem);line-height:1.16;letter-spacing:-.04em}
+h2{font-size:1.25rem}h3{font-size:1rem;margin-top:1.25rem}
+.hero{margin-top:1rem;padding:clamp(1rem,3vw,2rem);border:1px solid var(--border);border-radius:1rem;background:#e5f1ea;display:flex;gap:1rem 2rem;justify-content:space-between;align-items:end;flex-wrap:wrap}
+.hero p,.note{color:var(--muted);margin-top:.4rem}
+.filter{display:flex;align-items:end;gap:.5rem;flex-wrap:wrap}
+.filter label{display:grid;gap:.25rem;font-weight:650;min-width:0}
+select,button{font:inherit;padding:.55rem .7rem;border-radius:.5rem;border:1px solid #849e91;min-height:44px;max-width:100%}
+select{color:inherit;background:#fff}button{background:#135a43;color:#fff;border-color:#135a43;cursor:pointer}
+nav{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
+nav a{background:#fff;border:1px solid var(--border);border-radius:.55rem;padding:.5rem .8rem;font-weight:650}
+section{margin-top:1rem;padding:clamp(.8rem,2.5vw,1.4rem);background:#fff;border:1px solid var(--border);border-radius:.9rem;scroll-margin:1rem}
+section:target{border-color:#629c87}
+.table-wrap{overflow:auto;margin-top:.8rem;border:1px solid var(--border);border-radius:.55rem}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th,td{padding:.66rem .75rem;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+thead,tfoot{background:#eaf2ee}tbody tr:nth-child(even){background:#f7faf8}
+tbody tr:last-child>*{border-bottom:0}
+td:last-child,.amount{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+details{margin-top:.65rem;border:1px solid var(--border);border-radius:.55rem;padding:.65rem .75rem}
+summary{cursor:pointer;font-weight:650;overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:.65rem;margin:1rem 0 0}
+dl div{background:#f1f6f3;border-radius:.55rem;padding:.75rem}
+dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font-variant-numeric:tabular-nums}
+.warning{background:#fff7e3;border-color:#ecd9ae}
+.total{margin-top:.8rem;font-weight:650}
+.journal-date{white-space:nowrap}
+.journal-meta dd{overflow-wrap:anywhere}
+.journal-action{margin-top:1rem}
+</style></head><body><main>
+<a href="/finance">← YG Finance</a>
+<header class="hero">
+<div><h1>Jurnal &amp; Buku Besar</h1>
+${staffRepaymentSection ? '' : '<p>Pratinjau pencairan UM, realisasi PJUM, dan penyelesaian terverifikasi.</p>'}</div>
+<form method="get" class="filter"><label for="project">Proyek<select name="project" id="project">${options}</select></label><button>Tampilkan</button></form>
+</header>
+${projectContent}</main></body></html>`, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
 }
