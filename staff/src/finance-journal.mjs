@@ -69,7 +69,7 @@ export function journalPreview(project) {
         ...(date ? {date} : {}), ...(bankReference ? {bankReference} : {})});
     };
     const appliedAdvance = Math.min(request.amount, request.approved);
-    add('Pencairan UM', advance, bank, request.amount, [], evidenceDate(request.paymentDate));
+    add('Pencairan UM', advance, bank, request.amount, [], evidenceDate(request.paymentDate), request.paymentReference);
     const approvalDates = approvedReports.map(report => evidenceDate(report.approvalDate));
     const approvalDate = approvalDates.every(date => date && date === approvalDates[0])
       ? approvalDates[0] : null;
@@ -200,6 +200,100 @@ ${posting ? `<h3 id="buku-besar-piutang">Buku besar</h3>
 <p class="journal-action"><a href="/finance">Buka Mutasi Rekening</a></p></section>`;
 }
 
+const journalViews = [
+  ['jurnal', 'Jurnal Umum', ''], ['buku-besar', 'Buku Besar', ''],
+  ['rekonsiliasi', 'Rekonsiliasi', '#ringkasan'], ['saldo', 'Saldo Awal & Bagan Akun', '#saldo-awal'],
+];
+const journalNav = current => '<nav aria-label="Menu pembukuan">' + journalViews.map(([id, label, anchor]) =>
+  `<a href="?view=${id}${anchor}"${current === id ? ' aria-current="page"' : ''}>${label}</a>`).join('') + '</nav>';
+
+async function renderJournalWorkspace(env, data, url, view) {
+  const raw = await repaymentSetting(env, staffPostingKey);
+  const posting = raw ? JSON.parse(raw) : null;
+  const posted = (posting?.rows ?? []).map(row => ({
+    date: row.date, stage: row.description, source: posting.number, project: 'Piutang',
+    debit: row.debitCode + ' · Bank', credit: row.creditCode + ' · Piutang staf', amount: row.credit,
+    bankReference: row.reference, bankId: row.id, posted: true,
+  }));
+  const isLedger = view === 'buku-besar';
+  const status = ['posted', 'draft', 'review', 'all'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'posted';
+  const projects = data.projects.map(project => project.id);
+  const projectId = url.searchParams.get('proyek') ?? '';
+  const from = url.searchParams.get('dari') ?? '';
+  const through = url.searchParams.get('sampai') ?? '';
+  const accountName = url.searchParams.get('akun') ?? '';
+  const within = entry => (!from && !through) || (entry.date && (!from || entry.date >= from) && (!through || entry.date <= through));
+  const labels = {posted:'Dibukukan', draft:'Draf', review:'Perlu verifikasi', all:'Semua status'};
+  const proposed = isLedger || status === 'posted' ? [] : data.projects.flatMap(project => {
+    const requests = new Map(project.requests.map(request => [request.id, request]));
+    const classify = entry => ({...entry, project: project.id, request: requests.get(entry.requestId)});
+    return [
+      ...journalPreview(project).entries.map(classify),
+      ...submittedJournalEntries(project.requests).map(entry => classify({...entry, stage:'PJUM menunggu persetujuan', underReview:true})),
+    ];
+  });
+  const statusOf = entry => entry.posted ? 'posted' : entry.date || entry.underReview ? 'draft' : 'review';
+  const entries = [...posted, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const accountOptions = accountLedger(entries).map(account => account.name);
+  const selected = entries.filter(entry => (!projectId || entry.project === projectId) &&
+    (!accountName || [entry.debit, entry.credit].includes(accountName)));
+  const shown = selected.filter(entry => within(entry) && (isLedger || status === 'all' || statusOf(entry) === status));
+  const select = (name, label, values, value) => `<label>${label}<select name="${name}">${values.map(([key, title]) =>
+    `<option value="${escape(key)}"${key === value ? ' selected' : ''}>${escape(title)}</option>`).join('')}</select></label>`;
+  const filter = `<form class="filter" method="get"><input type="hidden" name="view" value="${view}">
+    ${select('proyek','Proyek',[['','Semua proyek'],...projects.map(name=>[name,name])],projectId)}
+    ${select('akun','Akun',[['','Semua akun'],...accountOptions.map(name=>[name,accountLabel(name)])],accountName)}
+    <label>Dari tanggal<input type="date" name="dari" value="${escape(from)}"></label>
+    <label>Sampai tanggal<input type="date" name="sampai" value="${escape(through)}"></label>
+    ${isLedger ? '' : select('status','Status',Object.entries(labels),status)}<button type="submit">Tampilkan</button></form>`;
+  const postedSource = entry => sourceLink(entry.source, '/finance/journal?project=Piutang#pelunasan-piutang', url.origin);
+  const heading = isLedger ? 'Buku Besar' : 'Jurnal Umum';
+  if (isLedger) {
+    const previous = accountLedger(selected.filter(entry => from && entry.date < from));
+    const contents = accountLedger(selected).filter(account => !accountName || account.name === accountName).map(account => {
+      const prior = previous.find(item => item.name === account.name);
+      let debit = prior?.debit ?? 0, credit = prior?.credit ?? 0;
+      const opening = netMovement(debit,credit);
+      const lines = account.lines.filter(line => within(line.entry));
+      const rows = lines.map(({entry, debit: dr, credit: cr}) => {
+        debit += dr;
+        credit += cr;
+        return `<tr><td>${escape(entry.date)}</td><td>${postedSource(entry)}</td><td>${escape(entry.stage)}</td>
+        <td>${money(dr)}</td><td>${money(cr)}</td><td>${netMovement(debit,credit)}</td></tr>`;
+      }).join('');
+      return `<details open><summary>${escape(account.name)}</summary><div class="table-wrap"><table>
+      <thead><tr><th>Tanggal</th><th>Jurnal</th><th>Uraian</th><th>Debit</th><th>Kredit</th><th>Mutasi berjalan</th></tr></thead>
+      <tbody><tr><th colspan="5" scope="row">Mutasi sebelum periode</th><td>${opening}</td></tr>${rows}</tbody>
+      <tfoot><tr><th colspan="5" scope="row">Mutasi kumulatif akhir periode</th><td>${netMovement(debit,credit)}</td></tr></tfoot></table></div></details>`;
+    }).join('');
+    return `<section><h2>${heading}</h2><p class="note">Saldo awal pembukuan belum ditetapkan. Tabel menampilkan mutasi jurnal yang sudah dibukukan.</p>
+      ${filter}${contents || '<p class="note">Belum ada jurnal dibukukan untuk pilihan ini.</p>'}</section>`;
+  }
+  const batchRows = shown.filter(entry => entry.posted);
+  const batch = batchRows.length ? `<tr><td class="journal-date">${escape(batchRows[0].date)} – ${escape(batchRows.at(-1).date)}</td>
+    <td>${postedSource(batchRows[0])}</td><th scope="row"><details><summary>Pelunasan piutang staf</summary>
+    <ul>${batchRows.map(entry=>`<li>${escape(entry.date)} · ${escape(entry.stage)} · ${money(entry.amount)} · Ref. ${escape(entry.bankReference||entry.bankId)}</li>`).join('')}</ul>
+    <p>Debit · 1102 · Bank</p><p>Kredit · 1121 · Piutang staf</p></details></th><td>Piutang</td><td>Dibukukan</td>
+    <td class="amount">${money(batchRows.reduce((sum, entry) => sum + entry.amount, 0))}</td></tr>` : '';
+  const rows = batch + shown.filter(entry=>!entry.posted).map(entry => {
+    const documents = entry.posted ? postedSource(entry) : [
+      sourceLink(entry.advance,entry.request?.url,url.origin),
+      ...(entry.reports ?? []).map(report=>sourceLink(report.number,report.url,url.origin)),
+    ].join(' · ');
+    return `<tr><td class="journal-date">${escape(entry.date || '—')}</td><td>${entry.posted ? postedSource(entry) : '—'}</td>
+      <th scope="row"><details><summary>${escape(entry.stage)}</summary>
+        <p>Debit · ${escape(accountLabel(entry.debit))}</p><p>Kredit · ${escape(accountLabel(entry.credit))}</p>
+        <p>Dokumen · ${documents}</p>${entry.bankReference ? `<p>Referensi bank · ${escape(entry.bankReference)}</p>` : ''}
+        ${entry.bankId ? `<p>ID mutasi · ${escape(entry.bankId)}</p>` : ''}</details></th>
+      <td>${escape(entry.project)}</td><td>${labels[statusOf(entry)]}</td><td class="amount">${money(entry.amount)}</td></tr>`;
+  }).join('');
+  const total = shown.reduce((sum,entry)=>sum+entry.amount,0);
+  return `<section><h2>${heading}</h2>${filter}<div class="table-wrap"><table>
+    <thead><tr><th>Tanggal transaksi</th><th>Nomor jurnal</th><th>Uraian</th><th>Proyek</th><th>Status</th><th>Nominal per sisi</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6">Belum ada entri untuk pilihan ini.</td></tr>'}</tbody>
+    <tfoot><tr><th scope="row" colspan="5">Total per sisi</th><td>${money(total)}</td></tr></tfoot></table></div></section>`;
+}
+
 export async function financeJournalRoute(req, env, {canPost = false} = {}) {
   const headers = {'Cache-Control': 'private, no-store'};
   if (req.method !== 'GET') {
@@ -208,6 +302,9 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
 
   const data = await readIntegratedFinance(env, undefined, {includeApprovalEvents: true});
   const url = new URL(req.url);
+  const requestedView = url.searchParams.get('view');
+  const workspace = ['jurnal', 'buku-besar'].includes(requestedView) ? requestedView
+    : !requestedView && !url.searchParams.has('project') && !url.searchParams.has('um') ? 'jurnal' : null;
   const projectId = url.searchParams.get('project') || data.projects.find(item => item.id === 'PENABULU')?.id || data.projects[0]?.id;
   const project = data.projects.find(item => item.id === projectId);
   if (!project) return new Response('Proyek tidak ditemukan.', {status: 404, headers});
@@ -295,6 +392,7 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
     ['Uang muka belum diselesaikan', project.outstanding],
     ['Penggantian biaya terutang', project.overrun],
   ];
+  const workspaceContent = workspace ? await renderJournalWorkspace(env, data, url, workspace) : '';
   const staffRepaymentSection = projectId === 'Piutang' && !requestId ? await renderStaffRepaymentDrafts(env, canPost) : '';
   const projectContent = staffRepaymentSection || `<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#bagan-akun">Bagan Akun</a><a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}
@@ -577,6 +675,9 @@ h2{font-size:1.25rem}h3{font-size:1rem;margin-top:1.25rem}
 select,button{font:inherit;padding:.55rem .7rem;border-radius:.5rem;border:1px solid #849e91;min-height:44px;max-width:100%}
 select{color:inherit;background:#fff}button{background:#135a43;color:#fff;border-color:#135a43;cursor:pointer}
 nav{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
+nav a[aria-current=page]{background:#176249;color:#fff}
+section>.filter{margin-top:1rem}
+.filter input[type=date]{font:inherit;border:1px solid #849e91;border-radius:.5rem;padding:.55rem;min-height:44px}
 nav a{background:#fff;border:1px solid var(--border);border-radius:.55rem;padding:.5rem .8rem;font-weight:650}
 section{margin-top:1rem;padding:clamp(.8rem,2.5vw,1.4rem);background:#fff;border:1px solid var(--border);border-radius:.9rem;scroll-margin:1rem}
 section:target{border-color:#629c87}
@@ -596,12 +697,15 @@ dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font
 .journal-date{white-space:nowrap}
 .journal-meta dd{overflow-wrap:anywhere}
 .journal-action{margin-top:1rem}
+.archived-view:not(:has(:target)){display:none}
+.saldo-view>section:not(#saldo-awal):not(#bagan-akun),.saldo-view>nav{display:none}
 </style></head><body><main>
 <a href="/finance">← YG Finance</a>
 <header class="hero">
 <div><h1>Jurnal &amp; Buku Besar</h1>
 </div>
-<form method="get" class="filter"><label for="project">Proyek<select name="project" id="project">${options}</select></label><button>Tampilkan</button></form>
+${workspace ? '' : `<form method="get" class="filter"><input type="hidden" name="view" value="rekonsiliasi"><label for="project">Proyek<select name="project" id="project">${options}</select></label><button>Tampilkan</button></form>`}
 </header>
-${projectContent}</main></body></html>`, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
+${journalNav(workspace || (requestedView === 'saldo' ? 'saldo' : 'rekonsiliasi'))}
+${workspace ? workspaceContent + (!requestedView ? `<div class="archived-view">${projectContent}</div>` : '') : requestedView === 'saldo' ? `<div class="saldo-view">${projectContent}</div>` : projectContent}</main></body></html>`, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
 }

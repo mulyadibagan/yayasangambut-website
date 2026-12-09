@@ -35,7 +35,22 @@ test('journal follows approval and matched returns, with linked source documents
  assert.match(html,/href="https:\/\/staff\.example\/finance\/advances\?id=r">PJUM-2026-1<\/a>/);
  assert.match(html,/id="buku-besar"/);
  assert.match(html,/href="\?project=ARC3&amp;um=[^"&]+#jurnal"/);
-});test('historical closed PJUM is recognized and reporting status is distinct from disbursement',async()=>{
+});test('journal workspace shows posted batches separately from approved proposals',async()=>{
+ const batch={number:'JV-FIXTURE',rows:[{id:'2026:1:0',date:'2026-01-28',description:'Angsuran 18',reference:'REF-A',credit:10000,debitCode:'1102',creditCode:'1121'}]};
+ const env={DB:{prepare:sql=>({bind:key=>({first:async()=>key==='journal_staff_repayments_2026_18_25'?{setting_value:JSON.stringify(batch)}:null}),all:async()=>({results:sql.includes('yg_advance_requests')?[{...row,status:'closed'}]:[]}),first:async()=>null})}};
+ const html=async query=>(await financeJournalRoute(new Request('https://staff.example/finance/journal?'+query),env)).text();
+ const posted=await html('view=jurnal');
+ assert.match(posted,/JV-FIXTURE/);
+ assert.doesNotMatch(posted,/PJUM-2026-1/);
+ const draft=await html('view=jurnal&status=draft');
+ assert.match(draft,/Pencairan UM/);
+ assert.match(draft,/Referensi bank · PAY/);
+ assert.doesNotMatch(draft,/JV-FIXTURE/);
+ const ledger=await html('view=buku-besar&akun=1102+%C2%B7+Bank&dari=2026-02-01');
+ assert.match(ledger,/Mutasi sebelum periode.*100.*debit/);
+ assert.doesNotMatch(ledger,/PJUM-2026-1/);
+});
+test('historical closed PJUM is recognized and reporting status is distinct from disbursement',async()=>{
  const {legacyAdvances}=await import('../src/advance-legacy.mjs');
  const archive=[{id:'old',type:'UM',amount:100,project:'ARC3',status:'Dicairkan',submitter:'Owner'},{id:'report',type:'PJUM',parentUmId:'old',amount:100,project:'ARC3',status:'Ditutup'},{id:'pending',type:'UM',amount:50,project:'ARC3',status:'Dicairkan'}];
  const data=integrateFinance(archive,[],bank);
