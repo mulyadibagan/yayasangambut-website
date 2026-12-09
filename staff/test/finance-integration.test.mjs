@@ -37,7 +37,9 @@ test('journal follows approval and matched returns, with linked source documents
  assert.match(html,/href="\?project=ARC3&amp;um=[^"&]+#jurnal"/);
 });test('journal workspace shows posted batches separately from approved proposals',async()=>{
  const batch={number:'JV-FIXTURE',rows:[{id:'2026:1:0',date:'2026-01-28',description:'Angsuran 18',reference:'REF-A',credit:10000,debitCode:'1102',creditCode:'1121'}]};
- const env={DB:{prepare:sql=>({bind:key=>({first:async()=>key==='journal_staff_repayments_2026_18_25'?{setting_value:JSON.stringify(batch)}:null}),all:async()=>({results:sql.includes('yg_advance_requests')?[{...row,status:'closed'}]:[]}),first:async()=>null})}};
+ const opening={rows:[{code:'1102',name:'Bank',d:500,c:0},{code:'2131',name:'Pendapatan diterima di muka',d:0,c:500}]};
+ let active=false;
+ const env={DB:{prepare:sql=>({bind:key=>({first:async()=>key==='journal_staff_repayments_2026_18_25'?{setting_value:JSON.stringify(batch)}:active&&key==='journal_opening_active:2026'?{setting_value:JSON.stringify(opening)}:null}),all:async()=>({results:sql.includes('yg_advance_requests')?[{...row,status:'closed'}]:[]}),first:async()=>null})}};
  const html=async query=>(await financeJournalRoute(new Request('https://staff.example/finance/journal?'+query),env)).text();
  const posted=await html('view=jurnal');
  assert.match(posted,/JV-FIXTURE/);
@@ -49,6 +51,13 @@ test('journal follows approval and matched returns, with linked source documents
  const ledger=await html('view=buku-besar&akun=1102+%C2%B7+Bank&dari=2026-02-01');
  assert.match(ledger,/Mutasi sebelum periode.*100.*debit/);
  assert.doesNotMatch(ledger,/PJUM-2026-1/);
+ active=true;
+ const activeLedger=await html('view=buku-besar&dari=2026-01-01');
+ assert.match(activeLedger,/Saldo awal periode.*500.*debit/);
+ assert.match(activeLedger,/Saldo akhir berdasarkan jurnal dibukukan.*600.*debit/);
+ assert.match(activeLedger,/2131 · Pendapatan diterima di muka/);
+ const projectOnly=await html('view=buku-besar&proyek=Piutang&dari=2026-01-01');
+ assert.doesNotMatch(projectOnly,/Saldo awal periode/);
 });
 test('historical closed PJUM is recognized and reporting status is distinct from disbursement',async()=>{
  const {legacyAdvances}=await import('../src/advance-legacy.mjs');
