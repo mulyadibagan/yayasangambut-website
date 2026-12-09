@@ -70,6 +70,7 @@ type AprilFunding = keyof typeof fundingLabels;
 function aprilFunding(row:MonthlyBankRow):AprilFunding{
  // Use reconciled bank references rather than inferring funding from the APRIL project label.
  if(row.date===aprilServiceReceipt.date&&row.credit===aprilServiceReceipt.amount*100&&row.description.includes('RIAU ANDALAN PULP'))return 'services';
+ if(row.debit>0&&/\b(?:pmbyrn|pembayaran)\s+jasa\s+tim\s+april\s+dayun\b/i.test(row.description)&&/\bUM\s+\d+\/YG-APRDYN\/\d{2}\/\d{4}\b/i.test(row.description))return 'services';
  if(row.credit>0&&/20261118CENAIDJA010O0267316311|20261119CENAIDJA010O0270734209|20261119CENAIDJA010O0270904473/.test(row.description))return 'activities';
  if(row.debit>0&&/\b0069903[78]\b/.test(row.description))return 'activities';
  return 'pending';
@@ -82,7 +83,7 @@ type AprilBankRow = MonthlyBankRow & {
 
 function aprilEvidence(row:AprilBankRow){
  const links=new Map((row.evidence??[]).map(item=>[item.url,item.label?.trim()||'Buka bukti']));
- if(aprilFunding(row)==='services'&&!Array.from(links.values()).some(label=>label.includes('10/YG-RAPP/26'))){
+ if(row.credit>0&&aprilFunding(row)==='services'&&!Array.from(links.values()).some(label=>label.includes('10/YG-RAPP/26'))){
   links.set('https://drive.google.com/file/d/1ySUuEAzGDYW9dWf_e2YxL36z9oWglRhI/view','Invoice 10/YG-RAPP/26');
  }
  return [...links];
