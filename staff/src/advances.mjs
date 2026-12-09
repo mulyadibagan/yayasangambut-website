@@ -1,6 +1,6 @@
 import {advanceProjectCode,officialAdvanceNumber,lastOriginalAdvanceSequence,readIntegratedFinance,savingGatheringAdvanceId} from './finance-integration.mjs';
 import {advanceFilename} from './advance-filename.mjs';
-import {queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
+import {queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
 import {advanceDriveStatus,archiveAdvanceFile,syncAdvanceDrive,savePrintWorkbook} from './advance-drive.mjs';
 import {advanceProjects,projectSource,projectCommitments,linkAdvanceProject} from './advance-projects.mjs';
 import {fail,now} from './core.mjs';
@@ -174,7 +174,8 @@ async function mutate(env,row,u,action,changes,snapshot={},allocation=null){
   const result=await env.DB.batch([
    q(env,'UPDATE yg_advance_requests SET '+fields.map(assignment).join(',')+',version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?',...values,event,at,row.id,row.version),
    q(env,'INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,?,version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?',event,u.email,action,JSON.stringify(snapshot),row.id,event),
-   ...(action==='report_check'?[queuePjumReviewEmail(env,row,event,at,changes.note)]:[])
+   ...(action==='report_check'?[queuePjumReviewEmail(env,row,event,at,changes.note)]:[]),
+   ...(action==='approve'?[queueUmApprovalEmail(env,row,event,at)]:[])
   ]);if(!result[0].meta.changes)fail(409,'Pengajuan telah diubah. Muat ulang sebelum menyimpan.');
  }catch(e){if(String(e.message).includes('ADVANCE_BUDGET_EXCEEDED'))fail(409,'Pengajuan melebihi sisa pagu kegiatan atau pagu telah digunakan pengajuan lain. Muat ulang anggaran.');if(String(e.message).includes('UNIQUE constraint failed'))fail(409,'Referensi pembayaran sudah digunakan.');throw e;}
  return read(env,row.id);
@@ -485,7 +486,7 @@ export async function advancesRoute(req,env,u,ctx){
   await proof(env,id,'settlement');if(amount(body.amount)!==Math.abs(row.total-row.actual))fail(400,'Nominal penyelesaian harus sama dengan selisih UM dan realisasi.');const settledDate=date(body.date);if(settledDate>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}))fail(400,'Tanggal penyelesaian tidak boleh di masa depan.');changes.settlement_reference=string(body.reference,160);Object.assign(snapshot,{amount:body.amount,date:settledDate,reference:changes.settlement_reference,direction:row.total>row.actual?'refund':'reimbursement'});
  }
  const updated=await mutate(env,row,u,action,changes,{...snapshot,note:changes.note||''},allocation);
- if(action==='report_check'&&ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
+ if(['report_check','approve'].includes(action)&&ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
  if(id===dayunRequestId&&['check','approve','return'].includes(action)){
   try{await syncDayunReview(env,updated);}catch{ return json({...await detail(env,updated),workbookSyncWarning:'Status UM tersimpan. Sinkronisasi tanda tangan Excel perlu diulangi.'}); }
  }

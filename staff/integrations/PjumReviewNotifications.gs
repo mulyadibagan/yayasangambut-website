@@ -1,16 +1,17 @@
-/** Call from the existing authenticated doPost for action sendPjumReview. */
+/** Call from the existing authenticated doPost for actions sendPjumReview and sendUmApproval. */
 function sendPjumReview_(payload) {
-  const recipient = String(payload.recipient || '').trim().toLowerCase();
+  const approval = payload.action === 'sendUmApproval';
+  const recipient = String(approval ? 'rienaprasiddha@yayasangambut.org' : payload.recipient || '').trim().toLowerCase();
   const key = String(payload.notificationKey || '');
   const requestId = String(payload.requestId || '');
-  const number = String(payload.number || '');
+  const number = String(approval ? requestId : payload.number || '');
   const note = String(payload.note || '');
   if (!/^[a-z0-9._%+-]+@yayasangambut\.org$/.test(recipient) ||
-      !/^pjum:[a-f0-9-]{36}$/.test(key) || !/^[a-f0-9-]{36}$/.test(requestId) ||
+      !(approval ? /^um:[a-f0-9-]{36}$/ : /^pjum:[a-f0-9-]{36}$/).test(key) || !/^[a-f0-9-]{36}$/.test(requestId) ||
       !number || number.length > 120 || /[\r\n]/.test(number) || note.length > 4000) {
     return {ok:false,sent:false,code:'invalid'};
   }
-  const marker = 'YG_PJUM_' + key.slice(5).replace(/-/g, '');
+  const marker = (approval ? 'YG_UM_' : 'YG_PJUM_') + key.split(':')[1].replace(/-/g, '');
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -26,13 +27,13 @@ function sendPjumReview_(payload) {
       return {ok:true,sent:true,notificationKey:key};
     }
     const body = [
-      'PJUM ' + number + ' sudah diperiksa oleh Finance.',
+      approval ? 'Direktur telah menyetujui pengajuan uang muka. Bu Riena dapat memproses pencairannya di YG Finance.' : 'PJUM ' + number + ' sudah diperiksa oleh Finance.',
       note ? 'Catatan pemeriksaan: ' + note : '',
-      'Lihat laporan di https://staff.yayasangambut.org/finance/advances?id=' + requestId,
+      'Buka pengajuan di https://staff.yayasangambut.org/finance/advances?id=' + requestId,
       'Referensi notifikasi: ' + marker
     ].filter(Boolean).join('\n\n');
     properties.setProperty(marker, 'sending');
-    GmailApp.sendEmail(recipient, '[YG Finance] PJUM diperiksa - ' + number, body, {name:'YG Finance'});
+    GmailApp.sendEmail(recipient, approval ? '[YG Finance] UM disetujui — siap diproses' : '[YG Finance] PJUM diperiksa - ' + number, body, {name:'YG Finance'});
     properties.setProperty(marker, 'sent');
     return {ok:true,sent:true,notificationKey:key};
   } finally { lock.releaseLock(); }
