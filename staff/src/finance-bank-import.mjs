@@ -1,0 +1,164 @@
+import {payrollReport} from './payroll-data.mjs';
+import {fail, sha} from './core.mjs';
+import {compileHistory, isoDate} from '../scripts/finance-history-policy.mjs';
+import {reconcileBankUpdates} from './finance-bank-reconcile.mjs';
+import {integrateFinance} from './finance-integration.mjs';
+import {bankPaymentReference, reconcileAdvanceDisbursements} from './advances.mjs';
+import {savedDonations} from './donation-ledger.mjs';
+
+export const historyKey='finance_bank_history_v1';
+export const updatesKey='bank_statement_updates_v1';
+const q=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
+const cents=value=>Math.round(value*100);
+const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const transactionKey=(row,date,time)=>[date,time,cents(row.debit),cents(row.credit),cents(row.balance)].join('|');
+const labels={APRIL:'APRIL Dayun',ARC3:'Aramco Phase 3',SPMCLS:'SPM-CLS Riau',PENABULU:'Penabulu Small Grants',MAEARTH:'MA Earth',RESTO:'Restorasi Imbo Putui',YG:'Saving umum YG',STAFF_PENDING:'Saving gaji · perlu pencocokan'};
+
+function amount(input){
+ const value=input.replace(/^Rp\s*/i,'').replace(/\s/g,'');
+ if(!value||/^[-—–]$/.test(value))return 0;
+ const english=/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/;
+ const indonesian=/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/;
+ const number=english.test(value)?Number(value.replaceAll(',','')):indonesian.test(value)?Number(value.replaceAll('.','').replace(',','.')):NaN;
+ if(!Number.isSafeInteger(cents(number)))fail(400,'Format nominal mutasi tidak valid.');
+ return number;
+}
+
+export function parseMandiriPaste(input){
+ if(typeof input!=='string'||!input.trim()||input.length>180000)fail(400,'Tempel mutasi Mandiri hingga 180 KB.');
+ const rows=[];
+ for(const source of input.split(/\r?\n/)){
+  const line=source.replace(/&(?:#x20;|#32;|nbsp;)/gi,' ').trim();
+  const fields=(line.includes('|')?line.replace(/^\||\|$/g,'').split('|'):line.split('\t')).map(field=>field.trim());
+  const stamp=fields[0].match(/^(\d{1,2}\s+[a-z]+\s+20\d{2}|20\d{2}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]20\d{2})[ ,T]+(([01]\d|2[0-3]):[0-5]\d:[0-5]\d)$/i);
+  if(!stamp){
+   if(/^\d{1,4}[-/ ]/.test(fields[0]))fail(400,'Tanggal mutasi harus menyertakan jam, menit, dan detik.');
+   continue;
+  }
+  if(fields.length!==6||!fields[1]||fields[1].length>1000||fields[2].length>120||!/\d/.test(fields[5]))fail(400,'Gunakan enam kolom asli mutasi Mandiri.');
+  let date;
+  try{date=isoDate(stamp[1]);}catch{fail(400,'Tanggal mutasi tidak valid.');}
+  const [debit,credit,balance]=fields.slice(3).map(amount);
+  if((debit>0)===(credit>0))fail(400,'Setiap mutasi harus memiliki satu debit atau kredit.');
+  const time=stamp[2],postedAt=[Number(date.slice(8)),months[Number(date.slice(5,7))-1],date.slice(0,4),time].join(' ');
+  const row={date,time,postedAt,description:fields[1].replace(/\s+/g,' '),reference:fields[2]||'-',debit,credit,balance};
+  rows.push({...row,key:transactionKey(row,date,time)});
+ }
+ if(!rows.length||rows.length>250)fail(400,'Tempel 1–250 baris transaksi Mandiri.');
+ return rows.toSorted((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+}
+
+export function planBankRows(rows,closing,today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'})){
+ const seen=new Set(closing.entries.flatMap(row=>{
+  const time=String(row.date).match(/\b\d{2}:\d{2}:\d{2}\b/)?.[0];
+  if(!time)return [];
+  try{return [transactionKey(row,isoDate(row.date),time)];}catch{return [];}
+ }));
+ const last=closing.entries.at(-1);
+ const cutoff=closing.asOf+(String(last?.date||'').match(/\b\d{2}:\d{2}:\d{2}\b/)?.[0]||'00:00:00');
+ let balance=closing.bankClosing;
+ return rows.map(row=>{
+  if(seen.has(row.key))return {...row,status:'duplicate'};
+  if(row.date.slice(0,4)!==closing.asOf.slice(0,4)||row.date>today||row.date+row.time<cutoff)fail(409,'Periksa periode mutasi. Baris baru harus mengikuti mutasi terakhir pada tahun aktif.');
+  if(cents(row.balance)!==cents(balance)-cents(row.debit)+cents(row.credit))fail(409,'Saldo tidak cocok pada '+row.postedAt+'. Tempel transaksi yang masih kurang.');
+  balance=row.balance;seen.add(row.key);
+  return {...row,status:'new'};
+ });
+}
+
+const normalize=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function suggest(row,projects,advances,donations){
+ if(row.status!=='new')return row;
+ const tokens=row.description.toUpperCase().match(/[A-Z0-9_/-]+/g)||[];
+ const um=advances.filter(r=>row.debit>0&&r.type==='UM'&&r.workflowStatus==='approved'&&tokens.includes(String(r.documentNumber).toUpperCase())&&cents(r.amount)===cents(row.debit)&&row.date>=r.submittedAt?.slice(0,10));
+ const project=um.length===1?projects.filter(p=>[p.key,p.label].map(normalize).includes(normalize(um[0].project))||p.key==='APRIL'&&/^APRIL Group$/i.test(um[0].project)):[];
+ const ref=normalize(row.reference);
+ const donors=donations.filter(({payload:p})=>row.credit>0&&!p.bankId&&p.date===row.date&&cents(p.amount)===cents(row.credit)&&ref.length>=6&&normalize(p.reference)===ref);
+ let bucket=project.length===1?project[0].key:'';
+ const donation=donors.length===1?donors[0]:null;
+ if(donation)bucket=donation.payload.allocations.some(a=>a.kind==='salary')?'STAFF_PENDING':'YG';
+ return {...row,bucket,um:project.length===1&&bankPaymentReference(row)?um[0].documentNumber:null,donation:donation?.id||null};
+}
+
+export function appendLiveBank(history,rows,choices,actor){
+ const closing=history.closing;
+ let expectedBalance=closing.bankClosing;
+ const updates=rows.map((row,index)=>{
+  const choice=choices[row.key];
+  const funding=choice==='APRIL_SERVICES'?'services':choice==='APRIL_ACTIVITIES'?'activities':undefined;
+  const bucket=funding?'APRIL':choice;
+  const archiveIndex=closing.entries.length+index;
+  const update={expectedCount:archiveIndex,expectedBalance,asOf:row.date,period:'Mandiri hingga '+row.date,source:'Mutasi rekening Mandiri',note:'Impor Tempel Mutasi '+row.postedAt,actor,
+   row:{archiveIndex,postedAt:row.postedAt,description:row.description,reference:row.reference,debit:row.debit,credit:row.credit,balance:row.balance,statementOnly:false,...(funding?{funding}:{})},
+   allocations:[{bucket,amount:(cents(row.credit)-cents(row.debit))/100}]};
+  expectedBalance=row.balance;
+  return update;
+ });
+ const next=reconcileBankUpdates({mutations:closing.entries,closingBalance:closing.bankClosing},closing,updates);
+ const year=closing.asOf.slice(0,4);
+ const delta=compileHistory([{year,bank:{mutations:next.additions,openingBalance:closing.bankClosing,closingBalance:next.bank.closingBalance}}],next.snapshot);
+ const entry=delta.coverage[0];
+ const coverage=history.coverage.map(c=>c.year===year?{...c,to:entry.to,transactions:c.transactions+entry.transactions,ending:entry.ending,incoming:c.incoming+entry.incoming,outgoing:c.outgoing+entry.outgoing}:c);
+ const result={...history,to:entry.to,coverage,rows:[...history.rows,...delta.rows],closing:next.snapshot};
+ integrateFinance([],[],result);
+ return {history:result,updates};
+}
+
+export async function bankImportRoute(req,env,user,payload,ctx){
+ const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
+ const entries=(await q(env,'SELECT setting_key,setting_value FROM finance_settings WHERE setting_key IN (?,?)',historyKey,updatesKey).all()).results;
+ const rawHistory=entries.find(r=>r.setting_key===historyKey)?.setting_value;
+ const rawUpdates=entries.find(r=>r.setting_key===updatesKey)?.setting_value;
+ const history=rawHistory?JSON.parse(rawHistory):null;
+ if(!history?.closing||!rawUpdates)fail(503,'Register aktif belum siap. Tunggu penerbitan awal fitur.');
+ if(req.method==='GET'){
+  const closing=history.closing;
+  const view=new URL(req.url).searchParams.get('view');
+  if(view==='history'){
+   const {rows,coverage,from,to}=history;
+   return response({rows,coverage,from,to});
+  }
+  if(view==='register')return response({rows:closing.entries.slice(-30).reverse()});
+  const report=await payrollReport(env,user).catch(()=>null);
+  const live=report?.sourceAsOf===closing.asOf&&report.salaryReserve!==null&&report.generalSaving!==null&&report.bankBalance===closing.bankClosing;
+  const pending=(cents(closing.pendingStaffCash||0)-cents(live?report.donationPendingUsed||0:0))/100;
+  return response({to:history.to,closing:{asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
+ }
+ if(req.method!=='POST')fail(405,'Metode tidak didukung.');
+ if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
+ const data=await payload(req);
+ if(!['preview','save'].includes(data?.action))fail(400,'Pilih pratinjau atau simpan.');
+ const [workflows,donations]=await Promise.all([q(env,'SELECT * FROM yg_advance_requests ORDER BY seq').all(),savedDonations(env)]);
+ const advances=integrateFinance([],workflows.results,null).records;
+ const projects=[...history.closing.projects.map(p=>({key:p.key,label:labels[p.key]||p.name||p.label||p.key})),...['YG','STAFF_PENDING'].map(key=>({key,label:labels[key]}))];
+ if(projects.some(p=>p.key==='APRIL'))projects.push({key:'APRIL_SERVICES',label:'APRIL Dayun · Dana Jasa'},{key:'APRIL_ACTIVITIES',label:'APRIL Dayun · Dana Kegiatan'});
+ const draft=planBankRows(parseMandiriPaste(data.text),history.closing).map(row=>suggest(row,projects,advances,donations));
+ const revision=await sha(rawHistory);
+ if(data.action==='preview')return response({rows:draft,projects,revision,balance:history.closing.bankClosing});
+ if(data.revision!==revision)fail(409,'Register sudah berubah. Periksa ulang sebelum menyimpan.');
+ const rows=draft.filter(row=>row.status==='new');
+ if(!rows.length)return response({saved:0,balance:history.closing.bankClosing});
+ if(!data.choices||rows.some(row=>row.debit>0&&data.choices[row.key]==='STAFF_PENDING'||!projects.some(p=>p.key===data.choices[row.key])||row.bucket&&(row.um||row.donation)&&data.choices[row.key]!==row.bucket&&!(row.bucket==='APRIL'&&['APRIL_SERVICES','APRIL_ACTIVITIES'].includes(data.choices[row.key]))))fail(400,'Pilih pos dana untuk setiap mutasi baru.');
+ const previousUpdates=JSON.parse(rawUpdates);
+ if(previousUpdates.some(update=>update.row.archiveIndex>=history.closing.entries.length))fail(409,'Register memiliki impor yang sedang diterapkan. Periksa kembali setelah register sinkron.');
+ const result=appendLiveBank(history,rows,data.choices,user.email);
+ // The two private settings are updated in one compare-and-swap statement.
+ const sql='WITH matches AS MATERIALIZED (SELECT COUNT(*) AS total FROM finance_settings WHERE (setting_key=? AND setting_value=?) OR (setting_key=? AND setting_value=?)) UPDATE finance_settings SET setting_value=CASE setting_key WHEN ? THEN ? ELSE ? END WHERE setting_key IN (?,?) AND (SELECT total FROM matches)=2';
+ const snapshot=JSON.stringify(result.history);
+ const links=[];
+ const repeats=new Set(rows.filter((row,i)=>row.donation&&rows.findIndex(other=>other.donation===row.donation)!==i).map(row=>row.donation));
+ for(const [i,row] of rows.entries()){
+  if(!row.donation||repeats.has(row.donation))continue;
+  const donor=donations.find(d=>d.id===row.donation);
+  const bankId=row.date.slice(0,4)+':'+result.updates[i].row.archiveIndex;
+  links.push(q(env,"UPDATE yg_donations SET payload=json_set(payload,'$.bankId',?),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND json_extract(payload,'$.bankId') IS NULL AND EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)",bankId,donor.id,donor.version,historyKey,snapshot));
+ }
+ const saved=await env.DB.batch([
+  q(env,sql,historyKey,rawHistory,updatesKey,rawUpdates,historyKey,snapshot,JSON.stringify([...previousUpdates,...result.updates]),historyKey,updatesKey),
+  q(env,"INSERT INTO audit(actor,action,target,created_at) SELECT ?, 'bank_import', ?, CURRENT_TIMESTAMP WHERE changes()=2",user.id,crypto.randomUUID()),
+  ...links,
+ ]);
+ if(saved[0].meta.changes!==2)fail(409,'Register sudah berubah. Periksa ulang sebelum menyimpan.');
+ ctx?.waitUntil(reconcileAdvanceDisbursements(env,result.history).catch(()=>{}));
+ return response({saved:rows.length,balance:result.history.closing.bankClosing,asOf:result.history.closing.asOf});
+}

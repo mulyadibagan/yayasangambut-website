@@ -60,7 +60,7 @@ export function compileHistory(sources,closing){
    try{date=isoDate(rawDate,year);}catch(error){if(!source.allowUncertainDates)throw error;dateIssue='Tanggal sumber perlu verifikasi';}
    if(date&&date.slice(0,4)!==year){if(!source.allowUncertainDates)throw Error('Bank report year mismatch');dateIssue='Tahun pada tanggal berbeda dari tahun arsip';}
    const description=String(r.description||r.remark||'');
-   const base={id:`${year}:${r.archiveIndex??i}`,date,rawDate,dateIssue,year,month:date&&!dateIssue?date.slice(0,7):year+' · Tanggal perlu verifikasi',description,reference:String(r.reference||''),debit,credit,project:projectLabel(r.project||r.projectLabel||r.label||r.projectCode),evidence:(r.evidence||[]).filter(e=>/^https:\/\/(?:drive|docs)\.google\.com\//.test(e.url||''))};
+   const base={...(['services','activities'].includes(r.funding)?{funding:r.funding}:{}),id:`${year}:${r.archiveIndex??i}`,date,rawDate,dateIssue,year,month:date&&!dateIssue?date.slice(0,7):year+' · Tanggal perlu verifikasi',description,reference:String(r.reference||''),debit,credit,project:projectLabel(r.project||r.projectLabel||r.label||r.projectCode),evidence:(r.evidence||[]).filter(e=>/^https:\/\/(?:drive|docs)\.google\.com\//.test(e.url||''))};
    const entry=year==='2026'?closing?.entries?.find(e=>e.index===(r.archiveIndex??i)):null;
    if(entry&&(cents(entry.debit)!==debit||cents(entry.credit)!==credit))throw Error('Bank report canonical link mismatch');
    const allocations=entry?.bankAllocations||entry?.allocations;

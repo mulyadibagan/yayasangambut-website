@@ -1,7 +1,8 @@
 'use client';
 import {Children,cloneElement,isValidElement,useEffect,useRef,useState,Fragment} from 'react';
 import type {ReactNode,ReactElement} from 'react';
-import history from './finance-history.json';
+import baselineHistory from './finance-history.json';
+import {useLiveBankHistory} from './live-bank';
 import {aprilCash,aprilServiceReceipt} from './april-cash-policy';
 const money=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
 type ActivityBudget={
@@ -63,11 +64,12 @@ function AprilAdvances(){
    <tbody>{records.map(row=><tr key={row.id}><td><a href={'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(row.id)}>{row.number}</a></td><td>{row.activity}</td><td>{advanceStatus[row.status]||row.status}</td><td>{row.paidDate?date(row.paidDate):"—"}</td><td>{row.paymentReference||"—"}</td><td className="amount">{money(row.total)}</td></tr>)}</tbody></table></div>}
  </section>;
 }
-type MonthlyBankRow = {date?:string|null; description:string; credit:number; debit:number};
+type MonthlyBankRow = {date?:string|null; description:string; credit:number; debit:number; funding?:'services'|'activities'};
 const fundingLabels={services:'Dana jasa',activities:'Dana kegiatan',pending:'Belum diklasifikasikan'};
 type AprilFunding = keyof typeof fundingLabels;
 
 function aprilFunding(row:MonthlyBankRow):AprilFunding{
+ if(row.funding)return row.funding;
  // Use reconciled bank references rather than inferring funding from the APRIL project label.
  if(row.date===aprilServiceReceipt.date&&row.credit===aprilServiceReceipt.amount*100&&row.description.includes('RIAU ANDALAN PULP'))return 'services';
  if(row.debit>0&&/\b(?:pmbyrn|pembayaran)\s+jasa\s+tim\s+april\s+dayun\b/i.test(row.description)&&/\bUM\s+\d+\/YG-APRDYN\/\d{2}\/\d{4}\b/i.test(row.description))return 'services';
@@ -263,6 +265,7 @@ function AprilMonthlyCashflow({start,end,services,transactions,onViewMutations}:
 export default function AprilCashflow(){
  const [budget,setBudget]=useState<any>(null),[error,setError]=useState('');
  useEffect(()=>{const c=new AbortController();fetch('/finance/advances/api/project?id=APRIL',{cache:'no-store',signal:c.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Anggaran belum dapat dimuat.');setBudget(b);}).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>c.abort();},[]);
+ const history=useLiveBankHistory(baselineHistory);
  const cash=aprilCash(history.rows),s=budget?.budgetSummary,rows:ActivityBudget[]=budget?.activities||[];
  const fundingGroups=(Object.keys(fundingLabels) as AprilFunding[]).map(key=>{
   const transactions=cash.rows.filter(row=>aprilFunding(row)===key);

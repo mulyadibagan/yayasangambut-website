@@ -1,3 +1,4 @@
+import {bankImportRoute} from './finance-bank-import.mjs';
 import {financeJournalRoute,postStaffRepayments} from './finance-journal.mjs';
 import {proposals} from './proposals.mjs';
 import {syncDonationDrive} from './donation-drive.mjs';
@@ -282,6 +283,7 @@ async function route(req,env,ctx){
     if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&payrollOperator(u,env)&&!financeDashboardAccess(u))return redirect(env.APP_ORIGIN+'/finance/payroll');
     if(!financeDashboardAccess(u))fail(403,'Menu Keuangan hanya dapat diakses oleh staf Finance yang ditunjuk dan Direktur.');
     if(url.pathname.startsWith('/api/finance'))fail(404,'Halaman tidak ditemukan.');
+    if(url.pathname==='/finance/bank/api')return bankImportRoute(req,env,u,payload,ctx);
     if(url.pathname==='/finance/project-income/api'){
       const key='project_receipt_history_v1';
       const headers={'Cache-Control':'private, no-store'};

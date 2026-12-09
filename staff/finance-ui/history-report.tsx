@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useMemo,useState,type FormEvent} from 'react';
-import source from './finance-history.json';
+import baselineHistory from './finance-history.json';
+import {useLiveBankHistory} from './live-bank';
 import {projectReceiptDonor,summarize,summarizeProjectReceipts} from './finance-history-policy.js';
 import './finance-history.css';
 const money=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100);
@@ -36,6 +37,7 @@ const receiptHistoryApi='/finance/project-income/api';
 type ReceiptRow={year:string;project:string;credit:number;rawDate:string;reference:string;description:string};
 
 export function ProjectIncomeSummary({full=false}:{full?:boolean}){
+ const source=useLiveBankHistory(baselineHistory);
  const [year,setYear]=useState(full?'':source.coverage.at(-1)?.year||'');
  const [project,setProject]=useState('');
  const [archive,setArchive]=useState<ReceiptRow[]>([]);
@@ -71,7 +73,7 @@ export function ProjectIncomeSummary({full=false}:{full?:boolean}){
   }
   coverage.sort((a,b)=>a.year.localeCompare(b.year));
   return {coverage,rows:[...historicalRows,...source.rows.filter(row=>!importedYears.has(row.year))]};
- },[archive]);
+ },[archive,source]);
  const report=useMemo(()=>summarizeProjectReceipts(combined,year),[combined,year]);
  const peak=Math.max(1,...report.years.map((entry:{incoming:number})=>entry.incoming));
  const current=report.years.find((entry:{year:string;to:string})=>entry.year===year);
@@ -150,6 +152,7 @@ export function ProjectIncomeReport(){
 }
 
 export default function HistoryReport(){
+ const source=useLiveBankHistory(baselineHistory);
  const [year,setYear]=useState(''),[project,setProject]=useState(''),[kind,setKind]=useState(''),[direction,setDirection]=useState(''),[group,setGroup]=useState('category'),[breakdownBy,setBreakdownBy]=useState('category'),[search,setSearch]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState(''),[page,setPage]=useState(1);
  const [projectIncomeOnly,setProjectIncomeOnly]=useState(false);
  useEffect(()=>{
@@ -162,7 +165,7 @@ export default function HistoryReport(){
   setGroup('project');
   setBreakdownBy('project');
  },[]);
- const chartRows=useMemo(()=>source.rows.filter(r=>(!projectIncomeOnly||r.projectIncome)&&(!project||r.project===project)&&(!kind||r.category===kind)&&(!from||(!!r.date&&!r.dateIssue&&r.date>=from))&&(!to||(!!r.date&&!r.dateIssue&&r.date<=to))&&(!direction||(direction==='in'?r.credit>0:r.debit>0))&&(!search||[r.description,r.reference,r.project,r.category].join(' ').toLowerCase().includes(search.toLowerCase()))),[projectIncomeOnly,project,kind,direction,search,from,to]);
+ const chartRows=useMemo(()=>source.rows.filter(r=>(!projectIncomeOnly||r.projectIncome)&&(!project||r.project===project)&&(!kind||r.category===kind)&&(!from||(!!r.date&&!r.dateIssue&&r.date>=from))&&(!to||(!!r.date&&!r.dateIssue&&r.date<=to))&&(!direction||(direction==='in'?r.credit>0:r.debit>0))&&(!search||[r.description,r.reference,r.project,r.category].join(' ').toLowerCase().includes(search.toLowerCase()))),[source,projectIncomeOnly,project,kind,direction,search,from,to]);
  const rows=useMemo(()=>chartRows.filter(r=>!year||r.year===year),[chartRows,year]);
  const groups=useMemo(()=>summarize(rows,group),[rows,group]),incoming=rows.reduce((n,r)=>n+r.credit,0),outgoing=rows.reduce((n,r)=>n+r.debit,0),projects=[...new Set(source.rows.map(r=>r.project))].sort(),categories=[...new Set(source.rows.map(r=>r.category))].sort(),count=new Set(rows.map(r=>r.id.split(':').slice(0,2).join(':'))).size,pages=Math.max(1,Math.ceil(rows.length/40)),currentPage=Math.min(page,pages);
  const change=(setter:any)=>(event:any)=>{setter(event.target.value);setPage(1);};
