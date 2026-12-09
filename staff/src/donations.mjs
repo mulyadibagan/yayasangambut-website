@@ -19,7 +19,8 @@ export function donationInput(v,allowedStaff=Object.keys(staffNames)){
  if(!Array.isArray(v.allocations)||!v.allocations.length||v.allocations.length>20)fail(400,'Isi peruntukan donasi.');
  const seen=new Set(),allocations=v.allocations.map(a=>{const staff=a.kind==='salary'?canonicalStaffName(a.staff):'';
   if(!['general','salary'].includes(a.kind)||a.kind==='salary'&&!allowed.has(staff)||!Number.isSafeInteger(a.amount)||a.amount<=0)fail(400,'Peruntukan atau nominal alokasi tidak valid.');
-  const key=a.kind+':'+staff;if(seen.has(key))fail(400,'Gabungkan alokasi untuk penerima yang sama.');seen.add(key);return {kind:a.kind,staff,amount:a.amount};});
+  const cluster=a.cluster||null;if(cluster&&(cluster!=='APRIL'||a.kind!=='salary'))fail(400,'Klaster donasi tidak valid.');
+  const key=a.kind+':'+staff;if(seen.has(key))fail(400,'Gabungkan alokasi untuk penerima yang sama.');seen.add(key);return {kind:a.kind,staff,amount:a.amount,...(cluster?{cluster}:{})};});
  if(allocations.reduce((s,a)=>s+a.amount,0)!==amount)fail(400,'Jumlah alokasi harus sama dengan nominal transfer.');
  const bankId=v.bankId||null;if(bankId&&!/^20[0-9]{2}:[0-9]+$/.test(bankId))fail(400,'Tautan mutasi tidak valid.');return {amount,date,donor,reference,allocations,bankId};
 }
