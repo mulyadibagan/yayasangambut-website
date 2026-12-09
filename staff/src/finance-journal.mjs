@@ -200,6 +200,12 @@ ${posting ? `<h3 id="buku-besar-piutang">Buku besar</h3>
 <p class="journal-action"><a href="/finance">Buka Mutasi Rekening</a></p></section>`;
 }
 
+const openingAccountLabels = new Map([
+  ['1102','Bank'], ['1121','Piutang lain-lain'], ['117','Uang muka kegiatan'],
+  ['1201','Aset tetap — biaya perolehan'], ['1209','Akumulasi penyusutan'],
+  ['2121','Beban yang masih harus dibayar'], ['2131','Pendapatan diterima di muka'],
+  ['3101','Aset neto tanpa pembatasan'],
+]);
 const journalViews = [
   ['jurnal', 'Jurnal Umum', ''], ['buku-besar', 'Buku Besar', ''],
   ['rekonsiliasi', 'Rekonsiliasi', '#ringkasan'], ['saldo', 'Saldo Awal & Bagan Akun', '#saldo-awal'],
@@ -234,7 +240,29 @@ async function renderJournalWorkspace(env, data, url, view) {
   });
   const statusOf = entry => entry.posted ? 'posted' : entry.date || entry.underReview ? 'draft' : 'review';
   const entries = [...posted, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const year = (from || through || data.bankAsOf || dateWib.format(new Date())).slice(0,4);
+  const inYear = entry => entry.date?.slice(0,4) === year;
+  const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year) && (!through || through.startsWith(year+'-'));
+  const openingRaw = scopedOpening ? await repaymentSetting(env, 'journal_opening_active:'+year) : null;
+  const balances = new Map();
+  for (const row of openingRaw ? JSON.parse(openingRaw).rows : []) {
+    const item = balances.get(row.code) ?? {debit:0, credit:0};
+    item.debit += row.d * 100;
+    item.credit += row.c * 100;
+    balances.set(row.code,item);
+  }
+  const opened = !!openingRaw;
+  const ledgerLabel = name => {
+    const code = name.split(' · ')[0];
+    return opened && openingAccountLabels.has(code) ? code+' · '+openingAccountLabels.get(code) : name;
+  };
   const accountOptions = accountLedger(entries).map(account => account.name);
+  for (const code of balances.keys()) {
+    if(!accountOptions.some(name=>name.startsWith(code+' · '))){
+      const name=openingAccountLabels.get(code) ?? JSON.parse(openingRaw).rows.find(row=>row.code===code).name;
+      accountOptions.push(code+' · '+name.replace(/ (Kaleka|Aramco|PPCF|SPM)$/,''));
+    }
+  }
   const selected = entries.filter(entry => (!projectId || entry.project === projectId) &&
     (!accountName || [entry.debit, entry.credit].includes(accountName)));
   const shown = selected.filter(entry => within(entry) && (isLedger || status === 'all' || statusOf(entry) === status));
@@ -242,17 +270,22 @@ async function renderJournalWorkspace(env, data, url, view) {
     `<option value="${escape(key)}"${key === value ? ' selected' : ''}>${escape(title)}</option>`).join('')}</select></label>`;
   const filter = `<form class="filter" method="get"><input type="hidden" name="view" value="${view}">
     ${select('proyek','Proyek',[['','Semua proyek'],...projects.map(name=>[name,name])],projectId)}
-    ${select('akun','Akun',[['','Semua akun'],...accountOptions.map(name=>[name,accountLabel(name)])],accountName)}
+    ${select('akun','Akun',[['','Semua akun'],...accountOptions.map(name=>[name,accountLabel(ledgerLabel(name))])],accountName)}
     <label>Dari tanggal<input type="date" name="dari" value="${escape(from)}"></label>
     <label>Sampai tanggal<input type="date" name="sampai" value="${escape(through)}"></label>
     ${isLedger ? '' : select('status','Status',Object.entries(labels),status)}<button type="submit">Tampilkan</button></form>`;
   const postedSource = entry => sourceLink(entry.source, '/finance/journal?project=Piutang#pelunasan-piutang', url.origin);
   const heading = isLedger ? 'Buku Besar' : 'Jurnal Umum';
   if (isLedger) {
-    const previous = accountLedger(selected.filter(entry => from && entry.date < from));
-    const contents = accountLedger(selected).filter(account => !accountName || account.name === accountName).map(account => {
+    const eligible = opened ? selected.filter(inYear) : selected;
+    const previous = accountLedger(eligible.filter(entry => from && entry.date < from));
+    const byName = new Map(accountLedger(eligible).map(account => [account.name,account]));
+    const contents = accountOptions.filter(name => (!accountName || name === accountName) && (byName.has(name)||balances.has(name.split(' · ')[0]))).map(name => {
+      const account = byName.get(name) ?? {name,lines:[]};
       const prior = previous.find(item => item.name === account.name);
-      let debit = prior?.debit ?? 0, credit = prior?.credit ?? 0;
+      const initial = balances.get(name.split(' · ')[0]);
+      let debit = (prior?.debit ?? 0) + (initial?.debit ?? 0);
+      let credit = (prior?.credit ?? 0) + (initial?.credit ?? 0);
       const opening = netMovement(debit,credit);
       const lines = account.lines.filter(line => within(line.entry));
       const rows = lines.map(({entry, debit: dr, credit: cr}) => {
@@ -261,12 +294,12 @@ async function renderJournalWorkspace(env, data, url, view) {
         return `<tr><td>${escape(entry.date)}</td><td>${postedSource(entry)}</td><td>${escape(entry.stage)}</td>
         <td>${money(dr)}</td><td>${money(cr)}</td><td>${netMovement(debit,credit)}</td></tr>`;
       }).join('');
-      return `<details open><summary>${escape(account.name)}</summary><div class="table-wrap"><table>
-      <thead><tr><th>Tanggal</th><th>Jurnal</th><th>Uraian</th><th>Debit</th><th>Kredit</th><th>Mutasi berjalan</th></tr></thead>
-      <tbody><tr><th colspan="5" scope="row">Mutasi sebelum periode</th><td>${opening}</td></tr>${rows}</tbody>
-      <tfoot><tr><th colspan="5" scope="row">Mutasi kumulatif akhir periode</th><td>${netMovement(debit,credit)}</td></tr></tfoot></table></div></details>`;
+      return `<details open><summary>${escape(ledgerLabel(account.name))}</summary><div class="table-wrap"><table>
+      <thead><tr><th>Tanggal</th><th>Jurnal</th><th>Uraian</th><th>Debit</th><th>Kredit</th><th>${opened ? 'Saldo berjalan' : 'Mutasi berjalan'}</th></tr></thead>
+      <tbody><tr><th colspan="5" scope="row">${opened ? 'Saldo awal periode' : 'Mutasi sebelum periode'}</th><td>${opening}</td></tr>${rows}</tbody>
+      <tfoot><tr><th colspan="5" scope="row">${opened ? 'Saldo akhir berdasarkan jurnal dibukukan' : 'Mutasi kumulatif akhir periode'}</th><td>${netMovement(debit,credit)}</td></tr></tfoot></table></div></details>`;
     }).join('');
-    return `<section><h2>${heading}</h2><p class="note">Saldo awal pembukuan belum ditetapkan. Tabel menampilkan mutasi jurnal yang sudah dibukukan.</p>
+    return `<section><h2>${heading}</h2><p class="note">${opened ? 'Saldo awal '+escape(year)+' digabungkan dengan jurnal yang sudah dibukukan. Selisih cakupan bank diperiksa di Rekonsiliasi.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
       ${filter}${contents || '<p class="note">Belum ada jurnal dibukukan untuk pilihan ini.</p>'}</section>`;
   }
   const batchRows = shown.filter(entry => entry.posted);
@@ -460,6 +493,7 @@ ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mut
 <button id="opening-save" type="button" disabled>Simpan draf saldo awal</button>
 <label for="opening-year">Tahun draf</label> <input id="opening-year" type="number" min="2000" max="2099" value="2026">
 <button id="opening-load" type="button">Buka draf</button>
+${canPost ? '<button id="opening-activate" type="button" disabled>Tetapkan saldo awal di Buku Besar</button>' : ''}
 <p id="opening-saved" role="status"></p>
 <div class="table-wrap" id="opening-table" hidden><table><thead><tr><th>Tanggal</th><th>Pos audit</th><th>Kode tersimpan</th><th>Saran kode akun</th><th class="amount">Debit</th><th class="amount">Kredit</th><th>Rincian pendukung</th><th>Status rekonsiliasi</th></tr></thead><tbody id="opening-rows"></tbody></table></div>
 <script>
@@ -471,7 +505,8 @@ const openingRows = document.getElementById('opening-rows');
 const openingSave = document.getElementById('opening-save');
 const openingYear = document.getElementById('opening-year');
 const openingSaved = document.getElementById('opening-saved');
-let openingDraft = null, openingBusy = false;
+const openingActivate = document.getElementById('opening-activate');
+let openingDraft = null, openingBusy = false, loadedOpening = null;
 const openingUrl = year => '/finance/journal/opening-draft?year=' + encodeURIComponent(year);
 const rupiahOpening = new Intl.NumberFormat('id-ID', {style:'currency',currency:'IDR',maximumFractionDigits:0});
 const openingAccountSuggestions = new Map([
@@ -533,10 +568,24 @@ function showOpeningTotals(rows, debit, credit, label) {
     + ' · ' + missing + ' dari ' + rows.length + ' pos tanpa kode akun · ' + label + ' belum dibukukan.';
 }
 function showSavedDraft(draft) {
+  loadedOpening = draft;
+  if (openingActivate) openingActivate.disabled = !draft.rows.every(row => row.code.trim());
   renderOpeningRows(draft.rows);
   showOpeningTotals(draft.rows, draft.debit, draft.credit, 'Draf');
   openingSaved.textContent = 'Versi tersimpan: ' + new Date(draft.savedAt).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}) + ' WIB · ' + draft.savedBy;
 }
+openingActivate?.addEventListener('click', async () => {
+  if (!loadedOpening || openingBusy || String(loadedOpening.year) !== openingYear.value) return;
+  openingBusy = true;
+  openingActivate.disabled = true;
+  try {
+    const response = await fetch(openingUrl(loadedOpening.year), {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:loadedOpening.id})});
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    window.location.href = '?view=buku-besar&dari=' + loadedOpening.year + '-01-01';
+  } catch (error) { openingSaved.textContent = error.message; openingActivate.disabled = false; }
+  finally { openingBusy = false; }
+});
 document.getElementById('opening-load').addEventListener('click', async () => {
   if (openingBusy) return;
   openingBusy = true;
@@ -544,6 +593,8 @@ document.getElementById('opening-load').addEventListener('click', async () => {
   openingPaste.disabled = true;
   openingSave.disabled = true;
   openingDraft = null;
+  loadedOpening = null;
+  if (openingActivate) openingActivate.disabled = true;
   openingFile.value = '';
   openingRows.replaceChildren();
   openingTable.hidden = true;
@@ -570,6 +621,8 @@ openingSave.addEventListener('click', async () => {
   finally { openingBusy = false; openingFile.disabled = false; openingPaste.disabled = false; }
 });
 function resetOpeningPreview() {
+  loadedOpening = null;
+  if (openingActivate) openingActivate.disabled = true;
   openingDraft = null;
   openingSave.disabled = true;
   openingSaved.textContent = '';

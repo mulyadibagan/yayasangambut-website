@@ -325,6 +325,20 @@ async function route(req,env,ctx){
         const row=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key LIKE ? ORDER BY setting_key DESC LIMIT 1').bind(key+'%').first();
         return Response.json({draft:row?JSON.parse(row.setting_value):null,canEdit:financeOwner(u)},{headers});
       }
+      if(req.method==='PUT'){
+        if(!financeOwner(u)||req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Saldo awal ditetapkan oleh Direktur.');
+        const {id}=await payload(req);
+        const latest=await env.DB.prepare('SELECT setting_key,setting_value FROM finance_settings WHERE setting_key LIKE ? ORDER BY setting_key DESC LIMIT 1').bind(key+'%').first();
+        const draft=latest?JSON.parse(latest.setting_value):null;
+        if(!draft||draft.id!==id)fail(409,'Versi draf berubah. Muat ulang sebelum menetapkan saldo awal.');
+        if(draft.debit!==draft.credit||!draft.rows.every(row=>/^\d{3,8}$/.test(row.code)))fail(400,'Periksa keseimbangan dan kode akun.');
+        const activeKey='journal_opening_active:'+year;
+        const approved={...draft,approvedAt:new Date().toISOString(),approvedBy:u.email};
+        await env.DB.prepare('INSERT INTO finance_settings (setting_key,setting_value) SELECT ?,? WHERE ?=(SELECT setting_key FROM finance_settings WHERE setting_key LIKE ? ORDER BY setting_key DESC LIMIT 1) ON CONFLICT(setting_key) DO NOTHING').bind(activeKey,JSON.stringify(approved),latest.setting_key,key+'%').run();
+        const saved=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(activeKey).first();
+        if(!saved||JSON.parse(saved.setting_value).id!==id)fail(409,'Draf berubah atau saldo awal untuk tahun ini sudah ditetapkan.');
+        return Response.json({active:true},{headers});
+      }
       if(req.method!=='POST')fail(405,'Metode tidak didukung.');
       if(!financeOwner(u))fail(403,'Draf saldo awal dikelola oleh Direktur.');
       const data=await payload(req);
