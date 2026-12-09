@@ -98,6 +98,7 @@ if(reconciliationUpdates[0].results.length){
   }));
   config.staffAllocations.push({index:bank.archiveIndex,date:bank.postedAt,reference:bank.reference,debit:bank.debit,credit:0,rows,note:bank.description,payrollRequestId:bank.payrollRequestId});
  }
+ config.staffAllocations.sort((first, second) => first.index - second.index);
  reconciliationUpdates[0].results[0].setting_value=JSON.stringify(config);
  await applyPrivateReconciliationUpdates(root,config);
 }
