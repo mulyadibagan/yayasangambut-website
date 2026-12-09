@@ -11,3 +11,32 @@ const bf=$('#bank-form'),bankApi='/finance/payroll/api/staff-bank';let bankVersi
 bf.elements.name.oninput=()=>{bankVersion=null;$('#bank-save').disabled=true;$('#bank-message').textContent='Muat rekening untuk nama ini sebelum menyimpan.';};
 $('#bank-load').onclick=async()=>{try{const name=bf.elements.name.value.trim(),r=await fetch(bankApi+'?name='+encodeURIComponent(name),{cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.error);bankName=name;bankVersion=d.record?.version||0;for(const k of ['bank','account','account_name'])bf.elements[k].value=d.record?.[k]||(k==='account_name'?name:'');$('#bank-save').disabled=false;$('#bank-message').textContent=d.record?'Rekening tersimpan dimuat.':'Belum ada pembaruan rekening. Isi data yang telah dikonfirmasi.';}catch(e){$('#bank-message').textContent=e.message;}};
 bf.onsubmit=async e=>{e.preventDefault();if(bankVersion===null||bankName!==bf.elements.name.value.trim())return;$('#bank-save').disabled=true;try{const r=await fetch(bankApi,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:bankName,bank:bf.elements.bank.value,account:bf.elements.account.value,account_name:bf.elements.account_name.value,version:bankVersion})}),d=await r.json();if(!r.ok)throw Error(d.error);bankVersion=d.record.version;for(const k of ['bank','account','account_name'])bf.elements[k].value=d.record[k];$('#bank-message').textContent='Rekening staf tersimpan. Pengajuan lama tetap utuh; tidak ada pembayaran atau transfer.';}catch(e){$('#bank-message').textContent=e.message;}finally{$('#bank-save').disabled=false;}};
+
+const taxForm=$('#tax-form'),taxApi='/finance/payroll/api/staff-tax',taxMessage=$('#tax-message');
+let taxRows=[];
+async function loadTaxProfiles(){
+ const r=await fetch(taxApi,{cache:'no-store'}),data=await r.json();
+ if(!r.ok)throw Error(data.error);
+ taxRows=data.rows;
+ taxForm.hidden=!data.director;
+ $('#tax-profiles').innerHTML=taxRows.length?'<table><thead><tr><th>Nama</th><th>Tahun</th><th>Status</th><th>Tanggungan</th><th>PTKP</th></tr></thead><tbody>'+taxRows.map((row,index)=>'<tr><td>'+(data.director?'<button type="button" data-tax-row="'+index+'">'+esc(row.name)+'</button>':esc(row.name))+'</td><td>'+esc(row.tax_year)+'</td><td>'+(row.married?'Menikah':'Belum menikah')+'</td><td>'+esc(row.dependents??'Belum diketahui')+'</td><td>'+esc(row.ptkp??'Belum terverifikasi')+'</td></tr>').join('')+'</tbody></table>':'<p>Belum ada profil pajak yang tercatat.</p>';
+}
+$('#tax-profiles').onclick=e=>{
+ const button=e.target.closest('[data-tax-row]');
+ if(!button)return;
+ const row=taxRows[Number(button.dataset.taxRow)];
+ for(const [key,value] of Object.entries({name:row.name,year:row.tax_year,married:row.married,dependents:row.dependents,ptkp:row.ptkp}))taxForm.elements[key].value=value??'';
+};
+taxForm.onsubmit=async e=>{
+ e.preventDefault();
+ const f=new FormData(taxForm),button=taxForm.querySelector('button');
+ button.disabled=true;
+ try{
+  const r=await fetch(taxApi,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.get('name'),year:Number(f.get('year')),married:f.get('married')==='1',dependents:f.get('dependents')===''?null:Number(f.get('dependents')),ptkp:f.get('ptkp')||null})});
+  const data=await r.json();
+  if(!r.ok)throw Error(data.error);
+  await loadTaxProfiles();
+  taxMessage.textContent='Profil pajak tersimpan.';
+ }catch(error){taxMessage.textContent=error.message;}finally{button.disabled=false;}
+};
+loadTaxProfiles().catch(error=>{taxMessage.textContent=error.message;});
