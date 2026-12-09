@@ -125,8 +125,20 @@ export async function applyPrivateReconciliationUpdates(root,config){
  summary=replaceOnce(summary,'· umum + gaji + alokasi belum lengkap','· umum + gaji{linked.pendingStaffCash ? " + alokasi belum lengkap" : ""}');
  summary=summary.replace(/ygAdvance:[\d_]+/, 'ygAdvance:a.staff.reduce((sum,s)=>sum+Math.max(0,-s.position),0)');
  summary=summary.replace(/Talangan baru bersih 2026 [^<]+?Total piutang aktif/, 'Talangan baru bersih mengikuti pembayaran dan pemulihan hak staf yang sudah dialokasikan, termasuk gaji dan donasi September. Total piutang aktif');
- writes['app/closing-august-panel.tsx']=summary;
- writes['app/fund-balance-details.tsx']=replaceOnce(await read('app/fund-balance-details.tsx'),'Total saldo positif sebelum alokasi yang belum lengkap','Total saldo positif staf');
+ const title = 'Posisi kas dan alokasi dana';
+ for(const file of ['app/closing-august-panel.tsx','app/finance-archive-dashboard.tsx']){
+  const source=file.endsWith('closing-august-panel.tsx')?summary:writes[file];
+  writes[file]=source.replaceAll('Saldo yang harus dijaga',title);
+ }
+ const details=replaceOnce(await read('app/fund-balance-details.tsx'),'Total saldo positif sebelum alokasi yang belum lengkap','Total saldo positif staf');
+ writes['app/fund-balance-details.tsx']=replaceOnce(details,'{names[p.key]}','{p.key === "APRIL" ? "APRIL Dayun" : names[p.key]}');
+ const projectTable=await read('app/project-cash-audit-panel.tsx');
+ // Use the table's existing project label map for the new bank-backed cluster.
+ const aramcoLabel=/(?:['"]?[A-Za-z][\w-]*['"]?)\s*:\s*(['"])Aramco Phase 3\1/;
+ const mappedTable=projectTable.replace(aramcoLabel,match=>`APRIL: "APRIL Dayun", ${match}`);
+ writes['app/project-cash-audit-panel.tsx']=mappedTable===projectTable
+  ?projectTable.replace(/\{(\w+)\[(\w+)\.key(\s+as\s+[^\]]+)?\]\}/g, (match,map,row)=>`{${row}.key === "APRIL" ? "APRIL Dayun" : ${match.slice(1,-1)}}`)
+  :mappedTable;
  for(const [file,value] of Object.entries(writes))await writeFile(resolve(root,file),value);
  console.log('Private reconciliation verified; bank entries preserved and staff reserves reconcile.');
 }
