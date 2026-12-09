@@ -8,6 +8,13 @@ export function queuePjumReviewEmail(env,row,event,at,note){
  event,JSON.stringify(payload),at,row.id,event);
 }
 
+export function queueUmApprovalEmail(env,row,event,at){
+ const payload={action:'sendUmApproval',notificationKey:'um:'+event,requestId:row.id};
+ return q(env,`INSERT INTO yg_pjum_review_emails (id,request_id,payload,next_attempt_at)
+ SELECT ?,id,?,? FROM yg_advance_requests WHERE id=? AND last_event=? AND status='approved'`,
+ event,JSON.stringify(payload),at,row.id,event);
+}
+
 export async function sendPjumReviewEmails(env,requestId=null){
  const at=new Date().toISOString();
  const rows=(await q(env,`SELECT * FROM yg_pjum_review_emails WHERE sent_at IS NULL AND attempts<5
