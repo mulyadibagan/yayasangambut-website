@@ -6,6 +6,11 @@ export function liveSalaryRows(rows,report,year,canonical=name=>name){
   const name=canonical(staff.name),base=rows.filter(r=>canonical(r.staff)===name&&Number(r.year)===year);
   const delta={};
   for(const [key,value] of Object.entries({carryForward:staff.opening,claimAmount:staff.allocation,paidAmount:staff.paid,usageAmount:staff.usage}))delta[key]=(cents(value)-base.reduce((n,r)=>n+cents(r[key]),0))/100;
+  for(const source of staff.sources||[]){
+   if(source.cluster!=='APRIL'||source.amount<=0)continue;
+   delta.claimAmount=(cents(delta.claimAmount)-cents(source.amount))/100;
+   out.push({year,staff:name,project:source.program,projectGroup:'YG',savingId:source.id+':'+staff.id,expenseDate:source.date,monthKey:source.date.slice(0,7),carryForward:0,claimAmount:source.amount,paidAmount:0,usageAmount:0,amount:source.amount,balance:source.amount,currency:'IDR',status:'AVAILABLE',sourceType:'DONATION_CONFIRMED',sourceLabel:'Kwitansi donasi',sourceDescription:source.program,sourceFileName:'Kwitansi donasi',sourceFileId:'',sourceRow:'',location:'',sourceUrl:source.url,notes:''});
+  }
   if(!Object.values(delta).some(Boolean))continue;
   out.push({year,staff:name,project:'Donasi',projectGroup:'YG',savingId:'live:'+staff.id,expenseDate:report.sourceAsOf,monthKey:report.sourceAsOf.slice(0,7),...delta,amount:delta.claimAmount,balance:delta.carryForward+delta.claimAmount-delta.paidAmount-delta.usageAmount,currency:'IDR',status:'AVAILABLE',sourceType:'DONATION_CONFIRMED',sourceLabel:'Donasi dan pembayaran tercatat',sourceDescription:'Donasi dan pembayaran tercatat',sourceFileName:'Laporan tersimpan',sourceFileId:'',sourceRow:'',location:'',sourceUrl:'/finance/donations',notes:'Penyesuaian dari laporan donasi dan pembayaran tersimpan.'});
  }

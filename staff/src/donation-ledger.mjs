@@ -34,7 +34,7 @@ export function donationReport(report,source,donations,reconciliation={staffAllo
    if(!s){s={id:'staff:'+name.toLowerCase().replace(/\s+/g,'-'),name:displayStaffName(name),active:false,monthlySalary:null,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]};staff.push(s);}
    s.allocation=(cents(s.allocation)+cents(a.amount))/100;s.position=(cents(s.position)+cents(a.amount))/100;
    s.donationAmount=(cents(s.donationAmount)+cents(a.amount))/100;
-   s.sources.push({id:'donation:'+row.id,program:'Donasi',amount:a.amount,url:'/finance/donations/'+row.id+'/receipt'});
+   s.sources.push({id:'donation:'+row.id,program:a.cluster==='APRIL'?'Donasi Gaji APRIL':'Donasi',...(a.cluster==='APRIL'?{cluster:a.cluster,date:p.date}:{}),amount:a.amount,url:'/finance/donations/'+row.id+'/receipt'});
   }
   if(!bank)added+=p.amount;else pendingUsed+=allocations.filter(a=>a.bucket==='STAFF_PENDING').reduce((n,a)=>n+a.amount,0);
   total+=p.amount;out.donations.push({id:row.id,amount:p.amount,date:p.date,bankMatched:!!bank,allocations:p.allocations,version:row.version});
