@@ -18,8 +18,9 @@ export async function applyLiveFinanceIntegration(root,query){
  // made available to the live staff service. Never add cash from workflow data.
  const checked=integrateFinance([],[],history);
  if(!checked.coverage.length)throw Error('Register bank terintegrasi tidak tersedia.');
+ history.closing=JSON.parse(await readFile(resolve(root,'app/closing-august-2026.json'),'utf8'));
  const snapshot=JSON.stringify(history),hash=createHash('sha256').update(snapshot).digest('hex');
- await query("INSERT INTO finance_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value",['finance_bank_history_v1',snapshot]);
+ await query("INSERT INTO finance_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value WHERE COALESCE(json_extract(finance_settings.setting_value,'$.closing.transactionCount'),0)<=json_extract(excluded.setting_value,'$.closing.transactionCount') AND COALESCE(json_extract(finance_settings.setting_value,'$.to'),'')<=json_extract(excluded.setting_value,'$.to')",['finance_bank_history_v1',snapshot]);
  await query("INSERT INTO finance_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value",['finance_bank_history_meta_v1',JSON.stringify({hash,asOf:history.to,preparedAt:new Date().toISOString()})]);
  // Preserve the reviewed bank/parent metadata used by the existing Finance
  // dossiers. Those fields are not all stored on the original D1 request rows.

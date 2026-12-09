@@ -16,7 +16,16 @@ export async function payrollSource(env,u,period=today().slice(0,7)){
  if(!env.FINANCE)fail(503,'Sumber alokasi gaji belum tersambung.');
  const r=await env.FINANCE.fetch(new Request(env.APP_ORIGIN+'/finance/api/payroll-source',{headers:{'x-yg-finance-user':u.email,'oai-authenticated-user-email':u.email,'oai-authenticated-user-id':u.id}}));
  if(!r.ok)fail(503,'Data alokasi gaji belum dapat dimuat. Coba kembali.');const data=await r.json();
- if(!data.policy||!Array.isArray(data.rows)||!Array.isArray(data.entries)||!data.bank?.account||!Number.isFinite(data.bank.closing)||!data.asOf)fail(503,'Sumber alokasi gaji belum lengkap.');return applyStaffTerms(data,await staffTerms(env),period);
+ if(!data.policy||!Array.isArray(data.rows)||!Array.isArray(data.entries)||!data.bank?.account||!Number.isFinite(data.bank.closing)||!data.asOf)fail(503,'Sumber alokasi gaji belum lengkap.');
+ const bank=(await q(env,"SELECT json_extract(setting_value,'$.closing') AS closing FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first().catch(error=>{
+  if(/no such table: finance_settings\b/.test(String(error.message)))return null;
+  throw error;
+ }))?.closing;
+ const live=bank?JSON.parse(bank):null;
+ if(Array.isArray(live?.entries)&&live.asOf>=data.asOf&&live.entries.length>data.entries.length&&live.asOf.slice(0,4)===data.asOf.slice(0,4)){
+  data.entries=live.entries;data.asOf=live.asOf;data.bank.closing=live.bankClosing;data.generalSaving=live.ygCash;
+ }
+ return applyStaffTerms(data,await staffTerms(env),period);
 }
 function baseStaff(source){
  const result=new Map();for(const [name,p] of Object.entries(source.policy))result.set(staffKey(name),{id:staffKey(name),name:displayStaffName(name),active:p.active,monthlySalary:p.monthlySalary,effectiveMonth:p.effectiveMonth,fundingSource:p.fundingSource,fundingStatus:p.fundingStatus,notes:p.notes,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]});

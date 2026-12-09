@@ -189,6 +189,13 @@ async function advanceBankHistory(env){
   throw error;
  }
 }
+export function bankPaymentReference(bank){
+ const check=/^(?:CK|JM)[ -]+(\d+)/i.exec(bank.description)?.[1];
+ if(check)return check.padStart(8,'0');
+ const reference=String(bank.reference??'').trim();
+ if(reference&&!/^[-—–]$/.test(reference))return reference;
+ return /\bSA\s+(\d{6,})\b/i.exec(bank.description)?.[1]||'';
+}
 export async function reconcileAdvanceDisbursements(env,history){
  if(history===undefined)history=await advanceBankHistory(env);
  if(!history?.rows?.length)return;
@@ -203,8 +210,7 @@ export async function reconcileAdvanceDisbursements(env,history){
   const matches=[];
   for(const bank of history.rows){
    if(!bank.id||!bank.date||bank.dateIssue||bank.date>today()||bank.credit!==0||bank.debit<=0||bank.debit!==Math.round(row.total*100))continue;
-   const check=/^(?:CK|JM)[ -]+(\d+)/i.exec(bank.description)?.[1];
-   const reference=check?check.padStart(8,'0'):String(bank.reference??'').trim();
+   const reference=bankPaymentReference(bank);
    const key=normalizeRef(reference);
    if(!key||used.has(key))continue;
    const tokens=String(bank.description??'').toUpperCase().match(/[A-Z0-9_/-]+/g)||[];

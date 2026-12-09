@@ -1,4 +1,4 @@
-import {readFile,writeFile,copyFile} from 'node:fs/promises';
+import {readFile,writeFile,copyFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {prepareAprilCash} from './finance-april-cash.mjs';
 
@@ -20,6 +20,9 @@ export function financeLayout(source){
 }
 
 export async function applyFinanceReactShell(root){
+ await copyFile(new URL('../finance-ui/live-bank.tsx',import.meta.url),resolve(root,'app/live-bank.tsx'));
+ await mkdir(resolve(root,'app/bank'),{recursive:true});
+ await writeFile(resolve(root,'app/bank/page.tsx'),"import '../finance-history.css';\nexport {default} from '../live-bank';\n");
  await copyFile(new URL('../finance-ui/donation-balance-summary.tsx',import.meta.url),resolve(root,'app/donation-balance-summary.tsx'));
  await copyFile(new URL('../finance-ui/finance-notifications.tsx',import.meta.url),resolve(root,'app/finance-notifications.tsx'));
  await copyFile(new URL('../public/finance-notifications.css',import.meta.url),resolve(root,'app/finance-notifications.css'));
@@ -27,7 +30,7 @@ export async function applyFinanceReactShell(root){
  const layout=resolve(root,'app/layout.tsx'),dashboard=resolve(root,'app/finance-archive-dashboard.tsx');
  const source=await readFile(layout,'utf8'),page=await prepareAprilCash(root,await readFile(dashboard,'utf8'));
  await writeFile(layout,financeLayout(source));
- await writeFile(resolve(root,'app/finance-staff-tools.tsx'),`export default function FinanceStaffTools(){return <nav className="yg-finance-tools" aria-label="Layanan Finance"><a className="yg-finance-portal" href="/">← Portal staf YG</a><div><a href="/finance/donations">Donasi</a><a href="/finance/invoices">Invoice</a><a href="/finance/advances">Pengajuan UM &amp; PJUM</a><a href="/finance/journal">Jurnal &amp; Buku Besar</a><a href="/finance/payroll">Pengajuan gaji</a><a href="/finance/email-sync">Sinkronisasi email <span aria-hidden="true">↗</span></a></div></nav>;}`);
+ await writeFile(resolve(root,'app/finance-staff-tools.tsx'),`export default function FinanceStaffTools(){return <nav className="yg-finance-tools" aria-label="Layanan Finance"><a className="yg-finance-portal" href="/">← Portal staf YG</a><div><a href="/finance/bank">Tempel Mutasi</a><a href="/finance/donations">Donasi</a><a href="/finance/invoices">Invoice</a><a href="/finance/advances">Pengajuan UM &amp; PJUM</a><a href="/finance/journal">Jurnal &amp; Buku Besar</a><a href="/finance/payroll">Pengajuan gaji</a><a href="/finance/email-sync">Sinkronisasi email <span aria-hidden="true">↗</span></a></div></nav>;}`);
  await copyFile(new URL('../public/finance-shell.css',import.meta.url),resolve(root,'app/finance-staff-shell.css'));
  await writeFile(dashboard,page.replace(/src="\/logo-yayasan-gambut\.png"\s+alt="Logo Yayasan Gambut"/g,'src="/brand/yayasan-gambut-logo.png" alt="Logo Yayasan Gambut" style={{width:46,height:46,objectFit:"contain"}}'));
  console.log('Finance navigation and branding prepared inside the React layout; finance data unchanged.');

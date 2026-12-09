@@ -16,6 +16,18 @@ export async function applyAvailableCashDisplay(root){
  summary=summary.slice(0,start)+` <div className="closing-total-saving"><span>Total kas teralokasi <small>· saving umum + saving gaji + dana proyek{linked.pendingStaffCash ? " + alokasi tertunda" : ""}</small></span><strong>{money(cash.totalCash)}</strong></div>
  <details className="closing-calculation"><summary><span>Dasar pembagian saldo</span><span>Selisih {money(linked.bank-cash.totalCash)}</span></summary><p>Saving umum tersedia {money(cash.generalAvailable)} + saving gaji {money(linked.salaryReserve)} + dana proyek positif {money(cash.projectAvailable)}{linked.pendingStaffCash ? <> + alokasi tertunda {money(linked.pendingStaffCash)}</> : null} = {money(cash.totalCash)}.</p><p>Total saving tersedia (umum + gaji) {money(cash.savingAvailable)}. Talangan gaji sudah dikurangi dalam jurnal saving umum. Talangan proyek {money(cash.projectAdvance)} dikurangi satu kali untuk mendapatkan kas tersedia. Ketika penerimaan proyek sudah tercatat di mutasi dan dialokasikan ke proyek terkait, dana itu memulihkan talangannya terlebih dahulu; hanya sisanya menjadi dana proyek tersedia. Pengajuan atau janji pencairan belum menambah kas.</p></details>
 `+summary.slice(end);
+
+ summary=replace(summary,"import PendingStaffAllocation","import {useLiveBank} from './live-bank';\nimport PendingStaffAllocation");
+ const cashAnchor=' const cash=availableCash(linked,a.projects);';
+ const cashAt=summary.indexOf(cashAnchor);
+ if(cashAt<0)throw Error('Live cash summary anchor missing.');
+ const liveSummary=[
+  ' const liveBank=useLiveBank();',
+  ' const position=liveBank?{...linked,bank:liveBank.bankClosing,projectCash:liveBank.projectCash,salaryReserve:liveBank.salaryReserve,generalSaving:liveBank.generalSaving,pendingStaffCash:liveBank.pendingStaffCash,ygAdvance:liveBank.staffAdvance}:linked;',
+  ' const cash=availableCash(position,liveBank?.projects??a.projects);',
+ ].join('\n');
+ summary=summary.slice(0,cashAt)+liveSummary+summary.slice(cashAt+cashAnchor.length)
+  .replace(/\blinked\./g,'position.').replace(/\ba\.asOf\b/g,'(liveBank?.asOf??a.asOf)').replace(/\ba\.transactionCount\b/g,'(liveBank?.transactionCount??a.transactionCount)');
  let details=await read('app/fund-balance-details.tsx');
  details=replace(details,"import PendingStaffAllocation", "import {availableCash} from './available-cash.js';\nimport PendingStaffAllocation");
  details=replace(details,' const staffRows=', ' const cash=availableCash(connected,audit.projects);\n const staffRows=');
@@ -34,6 +46,14 @@ export async function applyAvailableCashDisplay(root){
  workspace=replace(workspace,'<span>Saving umum YG</span><b>{money(linked.generalSaving)}</b>','<span>Saving umum YG tersedia</span><b>{money(cash.generalAvailable)}</b>');
  workspace=replace(workspace,'<span>Kas proyek</span><b>{money(linked.projectCash)}</b>','<span>Dana proyek tersedia</span><b>{money(cash.projectAvailable)}</b>');
  workspace=replace(workspace,'<span>{status}</span></summary><p>{next}</p>','<span>{name==="Riena"?`Talangan tercatat ${money(linked.ygAdvance)}`:status}</span></summary><p>{name==="Riena"?"Pembayaran dan pemulihan hak staf yang teralokasi sudah diperhitungkan. Talangan sudah mengurangi saving umum dan tidak dikurangi lagi.":next}</p>');
+
+ if(!/^\s*['"]use client['"]/.test(summary))summary="'use client';\n"+summary;
+ let projectTable=await read('app/project-cash-audit-panel.tsx');
+ projectTable=replace(projectTable,' const rows=audit.projects.filter(', ' const liveBank=useLiveBank();\n const rows=((liveBank?.projects as typeof audit.projects|undefined)??audit.projects).filter(');
+ if(!/^\s*['"]use client['"]/.test(projectTable))projectTable="'use client';\n"+projectTable;
+ const importAt=projectTable.match(/^\s*['"]use client['"];?/)?.[0].length??0;
+ projectTable=projectTable.slice(0,importAt)+"\nimport {useLiveBank} from './live-bank';\n"+projectTable.slice(importAt);
+ await writeFile(resolve(root,'app/project-cash-audit-panel.tsx'),projectTable);
  for(const [file,value] of Object.entries({'app/available-cash.js':helper,'app/closing-august-panel.tsx':summary,'app/fund-balance-details.tsx':details,'app/salary-balance-enhancer.tsx':salary,'app/reconciliation-workspace.tsx':workspace}))await writeFile(resolve(root,file),value);
 }
 
