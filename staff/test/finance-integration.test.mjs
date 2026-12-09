@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {integrateFinance,financeProject,financeIntegrationRoute,mergeFinanceMetadata} from '../src/finance-integration.mjs';
-import {accountLedger,financeJournalRoute,journalPreview} from '../src/finance-journal.mjs';
+import {accountLedger,financeJournalRoute,journalPreview,postVerifiedAdvance} from '../src/finance-journal.mjs';
 import {workflowArchiveRows,applyLiveFinanceIntegration} from '../scripts/finance-live-integration.mjs';
 import {stripWorkflowArchive} from '../src/finance-budget-integration.mjs';
 import {projectCommitments} from '../src/advance-projects.mjs';
@@ -58,6 +58,36 @@ test('journal follows approval and matched returns, with linked source documents
  assert.match(activeLedger,/2131 · Pendapatan diterima di muka/);
  const projectOnly=await html('view=buku-besar&proyek=Piutang&dari=2026-01-01');
  assert.doesNotMatch(projectOnly,/Saldo awal periode/);
+});
+test('verified UM posts once from the bank register and enters the ledger, with drafts removed',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec('CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY, setting_value TEXT)');
+ const put=db.prepare('INSERT OR REPLACE INTO finance_settings VALUES (?,?)');
+ const workflow={...row,status:'disbursed',payment_reference:'00699041'};
+ const statement={id:'2026:2:0',date:row.paid_date,year:'2026',project:'ARC3',credit:0,debit:10000,reference:'-',description:'JM 699041'};
+ const coverage=outgoing=>[{year:'2026',opening:20000,ending:20000-outgoing,incoming:0,outgoing,difference:0}];
+ const history={...bank,rows:[statement],coverage:coverage(statement.debit)};
+ const seed=rows=>put.run('finance_bank_history_v1',JSON.stringify({...history,rows,coverage:coverage(rows[0].debit)}));
+ const env={DB:{prepare:sql=>{
+  const bind=(...args)=>({
+   first:async()=>db.prepare(sql).get(...args)??null,
+   run:async()=>db.prepare(sql).run(...args),
+  });
+  return {...bind(),bind,all:async()=>({results:sql.includes('finance_settings')?db.prepare(sql).all():sql.includes('yg_advance_requests')?[workflow]:[]})};
+ }}};
+ const id=integrateFinance([],[workflow],history).projects.find(p=>p.id==='ARC3').requests[0].id;
+ const req=()=>new Request('https://staff.example/finance/journal/verified-advance',{method:'POST',headers:{Origin:'https://staff.example'},body:new URLSearchParams({um:id,mutasi:statement.id})});
+ seed([{...statement,debit:9900}]);
+ assert.equal((await postVerifiedAdvance(req(),env,'director@example.org')).status,409);
+ seed([statement]);
+ assert.equal((await postVerifiedAdvance(req(),env,null)).status,403);
+ assert.equal((await postVerifiedAdvance(req(),env,'director@example.org')).status,303);
+ assert.equal((await postVerifiedAdvance(req(),env,'director@example.org')).status,303);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'").get().n,1);
+ const html=async query=>(await financeJournalRoute(new Request('https://staff.example/finance/journal?'+query),env)).text();
+ assert.match(await html('view=buku-besar&proyek=ARC3'),/JV-2026-UM-2/);
+ assert.doesNotMatch(await html('view=jurnal&status=draft'),/Pencairan UM/);
+ db.close();
 });
 test('historical closed PJUM is recognized and reporting status is distinct from disbursement',async()=>{
  const {legacyAdvances}=await import('../src/advance-legacy.mjs');
