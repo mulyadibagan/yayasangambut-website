@@ -30,7 +30,27 @@ export function liveDonationSalary(source){
  for(const e of edits.sort((a,b)=>b.start-a.start))source=source.slice(0,e.start)+e.value+source.slice(e.end);
  return source+'\n/* live-donation-salary-v3 */\n';
 }
+export function livePendingStaffAllocation(source){
+ const anchor=" const rows=ledger.entries.filter(e=>e.allocations.some(a=>a.bucket==='STAFF_PENDING'));";
+ if(!source.includes(anchor))throw Error('Pending staff allocation anchor changed.');
+ return "'use client';\nimport {useEffect,useState} from 'react';\n"+source.replace(anchor,` const [resolved,setResolved]=useState<number[]>([]);
+ useEffect(()=>{
+  const controller=new AbortController();
+  fetch('/finance/payroll/api/report',{cache:'no-store',signal:controller.signal})
+   .then(response=>response.ok?response.json():null)
+   .then(report=>{
+    if(report?.sourceAsOf===ledger.asOf&&Array.isArray(report.donationResolvedPendingIndexes)){
+     setResolved(report.donationResolvedPendingIndexes);
+    }
+   }).catch(()=>{});
+  return ()=>controller.abort();
+ },[]);
+ const rows=ledger.entries.filter(e=>!resolved.includes(e.index)&&e.allocations.some(a=>a.bucket==='STAFF_PENDING'));
+ const pendingCents=rows.reduce((total,row)=>total+row.allocations.filter(a=>a.bucket==='STAFF_PENDING').reduce((sum,a)=>sum+Math.round(a.amount*100),0),0);`).replace('money(ledger.pendingStaffCash)','money(pendingCents/100)');
+}
 export async function applyDonationSalary(root){
  await copyFile(new URL('../finance-ui/donation-salary-data.js',import.meta.url),resolve(root,'app/donation-salary-data.js'));
+ const pending=resolve(root,'app/pending-staff-allocation.tsx');
+ await writeFile(pending,livePendingStaffAllocation(await readFile(pending,'utf8')));
  const file=resolve(root,'app/salary-balance-enhancer.tsx');await writeFile(file,liveDonationSalary(await readFile(file,'utf8')));
 }
