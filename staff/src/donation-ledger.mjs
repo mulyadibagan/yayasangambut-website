@@ -10,7 +10,7 @@ export async function savedDonations(env){
 // immutable. When it catches up, replace the matching source allocation instead
 // of recognizing a second receipt or a second staff contribution.
 export function donationReport(report,source,donations,reconciliation={staffAllocations:[]}){
- const out=structuredClone(report),staff=out.staff,issues=[];let added=0,pendingUsed=0,total=0;
+ const out=structuredClone(report),staff=out.staff,issues=[],resolvedPendingIndexes=[];let added=0,pendingUsed=0,total=0;
  const before=staff.reduce((n,s)=>n+Math.max(0,Number(s.position)||0),0),claimed=new Set();
  out.donations=[];
  for(const row of donations){
@@ -36,11 +36,16 @@ export function donationReport(report,source,donations,reconciliation={staffAllo
    s.donationAmount=(cents(s.donationAmount)+cents(a.amount))/100;
    s.sources.push({id:'donation:'+row.id,program:a.cluster==='APRIL'?'Donasi Gaji APRIL':'Donasi',...(a.cluster==='APRIL'?{cluster:a.cluster,date:p.date}:{}),amount:a.amount,url:'/finance/donations/'+row.id+'/receipt'});
   }
-  if(!bank)added+=p.amount;else pendingUsed+=allocations.filter(a=>a.bucket==='STAFF_PENDING').reduce((n,a)=>n+a.amount,0);
+  if(!bank)added+=p.amount;
+  else {
+   const pending=allocations.filter(a=>a.bucket==='STAFF_PENDING');
+   pendingUsed+=pending.reduce((n,a)=>n+a.amount,0);
+   if(pending.length)resolvedPendingIndexes.push(bank.index);
+  }
   total+=p.amount;out.donations.push({id:row.id,amount:p.amount,date:p.date,bankMatched:!!bank,allocations:p.allocations,version:row.version});
  }
  const reserve=staff.reduce((n,s)=>n+Math.max(0,Number(s.position)||0),0);
- out.donationAdditional=added;out.donationTotal=total;out.donationPendingUsed=pendingUsed;
+ out.donationAdditional=added;out.donationTotal=total;out.donationPendingUsed=pendingUsed;out.donationResolvedPendingIndexes=resolvedPendingIndexes;
  if(out.bookBalance!==null)out.bookBalance=(cents(out.bookBalance)+cents(added))/100;
  if(out.generalSaving!==null)out.generalSaving=(cents(out.generalSaving)+cents(added)+cents(pendingUsed)-cents(reserve-before))/100;
  if(out.salaryReserve!==null)out.salaryReserve=reserve;
