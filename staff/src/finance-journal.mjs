@@ -200,6 +200,71 @@ ${posting ? `<h3 id="buku-besar-piutang">Buku besar</h3>
 <p class="journal-action"><a href="/finance">Buka Mutasi Rekening</a></p></section>`;
 }
 
+const umPostingPrefix = 'journal_bank_posting:';
+const umOrigin = '/finance/journal?view=jurnal&status=posted';
+const umStage = 'Pencairan UM';
+const bankIdentity = id => /^20\d{2}:\d+(?::\d+)?$/.test(id ?? '') ? id.split(':').slice(0,2).join(':') : null;
+
+function matchedAdvance(request, statements) {
+  const reference = String(request.paymentReference ?? '').trim();
+  const ref = value => String(value ?? '').trim().replace(/^0+(?=\d)/,'');
+  const date = evidenceDate(request.paymentDate);
+  if (!request.paid || !date || !/^\d{6,}$/.test(reference)) return null;
+  const found = statements.filter(row => bankIdentity(row.id) && !row.dateIssue && row.date === date &&
+    (ref(row.reference) === ref(reference) ||
+      Array.from(String(row.description ?? '').matchAll(/\b(?:CK|JM|SA)\s+(\d+)\b/gi), hit=>ref(hit[1])).includes(ref(reference))));
+  if(found.length!==1||found[0].debit!==request.amount||found[0].credit!==0)return null;
+  const row=found[0];
+  const identity=bankIdentity(row.id);
+  if(statements.some(other=>other!==row&&bankIdentity(other.id)===identity))return null;
+  return {identity,date,reference,bankId:row.id};
+}
+
+async function postedBankEntries(env) {
+  const result = await env.DB.prepare(
+    "SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'"
+  ).all();
+  return result.results.map(row=>JSON.parse(row.setting_value));
+}
+
+export async function postVerifiedAdvance(req, env, email) {
+  const headers={'Cache-Control':'private, no-store'};
+  const reply=(message,status)=>new Response(message,{status,headers});
+  if(req.method!=='POST')return reply('Metode tidak didukung.',405);
+  if(!email||req.headers.get('Origin')!==new URL(req.url).origin)return reply('Akses ditolak.',403);
+  if(!req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded'))return reply('Formulir pembukuan tidak valid.',400);
+  const body=new URLSearchParams(await req.text());
+  const id=body.get('um');
+  const bankId=body.get('mutasi');
+  if(!id||id.length>180||!bankIdentity(bankId))return reply('Rincian UM atau mutasi tidak valid.',400);
+  const bankRaw=await repaymentSetting(env,staffBankKey);
+  const data=await readIntegratedFinance(env);
+  const project=data.projects.find(item=>item.requests.some(request=>request.id===id));
+  const request=project?.requests.find(item=>item.id===id);
+  const bankRows=bankRaw?JSON.parse(bankRaw).rows??[]:[];
+  const match=request&&matchedAdvance(request,bankRows);
+  if(!match||match.bankId!==bankId)return reply('Tanggal, referensi dan nominal UM perlu dicocokkan ulang.',409);
+  const legacy=await repaymentSetting(env,staffPostingKey);
+  if(legacy&&JSON.parse(legacy).rows.some(row=>bankIdentity(row.id)===match.identity))return reply('Mutasi sudah dibukukan.',409);
+  const key=umPostingPrefix+match.identity;
+  const record={
+    date:match.date, source:'JV-'+match.identity.replace(':','-UM-'), stage:umStage,
+    project:project.id, requestId:id, advance:request.number, url:request.url,
+    debit:'117 · Uang muka kegiatan', credit:'1102 · Bank', amount:request.amount,
+    bankReference:match.reference, bankId:match.bankId, posted:true,
+    postedAt:new Date().toISOString(), postedBy:email,
+  };
+  await env.DB.prepare(
+    "INSERT INTO finance_settings (setting_key, setting_value) SELECT ?, ? "+
+    "WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) "+
+    "AND NOT EXISTS (SELECT 1 FROM finance_settings WHERE setting_key GLOB ? AND json_extract(setting_value,'$.requestId')=?) "+
+    "ON CONFLICT(setting_key) DO NOTHING"
+  ).bind(key,JSON.stringify(record),staffBankKey,bankRaw,umPostingPrefix+'*',id).run();
+  const saved=await repaymentSetting(env,key);
+  if(!saved||JSON.parse(saved).requestId!==id)return reply('Mutasi sudah digunakan atau register berubah. Periksa ulang.',409);
+  return new Response(null,{status:303,headers:{...headers,Location:umOrigin}});
+}
+
 const openingAccountLabels = new Map([
   ['1102','Bank'], ['1121','Piutang lain-lain'], ['117','Uang muka kegiatan'],
   ['1201','Aset tetap — biaya perolehan'], ['1209','Akumulasi penyusutan'],
@@ -213,13 +278,14 @@ const journalViews = [
 const journalNav = current => '<nav aria-label="Menu pembukuan">' + journalViews.map(([id, label, anchor]) =>
   `<a href="?view=${id}${anchor}"${current === id ? ' aria-current="page"' : ''}>${label}</a>`).join('') + '</nav>';
 
-async function renderJournalWorkspace(env, data, url, view) {
+async function renderJournalWorkspace(env, data, url, view, canPost) {
   const raw = await repaymentSetting(env, staffPostingKey);
   const posting = raw ? JSON.parse(raw) : null;
+  const postedUM = await postedBankEntries(env);
   const posted = (posting?.rows ?? []).map(row => ({
     date: row.date, stage: row.description, source: posting.number, project: 'Piutang',
     debit: row.debitCode + ' · Bank', credit: row.creditCode + ' · Piutang staf', amount: row.credit,
-    bankReference: row.reference, bankId: row.id, posted: true,
+    bankReference: row.reference, bankId: row.id, posted: true, staffBatch: true,
   }));
   const isLedger = view === 'buku-besar';
   const status = ['posted', 'draft', 'review', 'all'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'posted';
@@ -230,16 +296,20 @@ async function renderJournalWorkspace(env, data, url, view) {
   const accountName = url.searchParams.get('akun') ?? '';
   const within = entry => (!from && !through) || (entry.date && (!from || entry.date >= from) && (!through || entry.date <= through));
   const labels = {posted:'Dibukukan', draft:'Draf', review:'Perlu verifikasi', all:'Semua status'};
+  const draftIds = new Set(postedUM.map(entry=>entry.requestId));
+  const bankRaw = canPost && !isLedger && status !== 'posted' ? await repaymentSetting(env,staffBankKey) : null;
+  const statements = bankRaw ? JSON.parse(bankRaw).rows ?? [] : [];
+  const used = new Set([...posted,...postedUM].map(entry=>bankIdentity(entry.bankId)));
   const proposed = isLedger || status === 'posted' ? [] : data.projects.flatMap(project => {
     const requests = new Map(project.requests.map(request => [request.id, request]));
     const classify = entry => ({...entry, project: project.id, request: requests.get(entry.requestId)});
     return [
-      ...journalPreview(project).entries.map(classify),
+      ...journalPreview(project).entries.filter(entry=>entry.stage!==umStage||!draftIds.has(entry.requestId)).map(classify),
       ...submittedJournalEntries(project.requests).map(entry => classify({...entry, stage:'PJUM menunggu persetujuan', underReview:true})),
     ];
   });
   const statusOf = entry => entry.posted ? 'posted' : entry.date || entry.underReview ? 'draft' : 'review';
-  const entries = [...posted, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const entries = [...posted, ...postedUM, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const year = (from || through || data.bankAsOf || dateWib.format(new Date())).slice(0,4);
   const inYear = entry => entry.date?.slice(0,4) === year;
   const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year) && (!through || through.startsWith(year+'-'));
@@ -274,7 +344,8 @@ async function renderJournalWorkspace(env, data, url, view) {
     <label>Dari tanggal<input type="date" name="dari" value="${escape(from)}"></label>
     <label>Sampai tanggal<input type="date" name="sampai" value="${escape(through)}"></label>
     ${isLedger ? '' : select('status','Status',Object.entries(labels),status)}<button type="submit">Tampilkan</button></form>`;
-  const postedSource = entry => sourceLink(entry.source, '/finance/journal?project=Piutang#pelunasan-piutang', url.origin);
+  const postedSource = entry => sourceLink(entry.source, entry.staffBatch
+    ? '/finance/journal?project=Piutang#pelunasan-piutang' : '?view=jurnal&status=posted#'+encodeURIComponent(entry.source), url.origin);
   const heading = isLedger ? 'Buku Besar' : 'Jurnal Umum';
   if (isLedger) {
     const eligible = opened ? selected.filter(inYear) : selected;
@@ -302,22 +373,28 @@ async function renderJournalWorkspace(env, data, url, view) {
     return `<section><h2>${heading}</h2><p class="note">${opened ? 'Saldo awal '+escape(year)+' digabungkan dengan jurnal yang sudah dibukukan. Selisih cakupan bank diperiksa di Rekonsiliasi.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
       ${filter}${contents || '<p class="note">Belum ada jurnal dibukukan untuk pilihan ini.</p>'}</section>`;
   }
-  const batchRows = shown.filter(entry => entry.posted);
+  const batchRows = shown.filter(entry => entry.staffBatch);
   const batch = batchRows.length ? `<tr><td class="journal-date">${escape(batchRows[0].date)} – ${escape(batchRows.at(-1).date)}</td>
     <td>${postedSource(batchRows[0])}</td><th scope="row"><details><summary>Pelunasan piutang staf</summary>
     <ul>${batchRows.map(entry=>`<li>${escape(entry.date)} · ${escape(entry.stage)} · ${money(entry.amount)} · Ref. ${escape(entry.bankReference||entry.bankId)}</li>`).join('')}</ul>
     <p>Debit · 1102 · Bank</p><p>Kredit · 1121 · Piutang staf</p></details></th><td>Piutang</td><td>Dibukukan</td>
     <td class="amount">${money(batchRows.reduce((sum, entry) => sum + entry.amount, 0))}</td></tr>` : '';
-  const rows = batch + shown.filter(entry=>!entry.posted).map(entry => {
-    const documents = entry.posted ? postedSource(entry) : [
-      sourceLink(entry.advance,entry.request?.url,url.origin),
+  const rows = batch + shown.filter(entry=>!entry.staffBatch).map(entry => {
+    const documents = [
+      sourceLink(entry.advance,entry.url ?? entry.request?.url,url.origin),
       ...(entry.reports ?? []).map(report=>sourceLink(report.number,report.url,url.origin)),
     ].join(' · ');
-    return `<tr><td class="journal-date">${escape(entry.date || '—')}</td><td>${entry.posted ? postedSource(entry) : '—'}</td>
+    const match = canPost && !entry.posted && entry.stage===umStage && entry.request
+      ? matchedAdvance(entry.request,statements) : null;
+    const action = match && !used.has(match.identity) ? `<form class="journal-action" method="post" action="/finance/journal/verified-advance">
+      <input type="hidden" name="um" value="${escape(entry.requestId)}">
+      <input type="hidden" name="mutasi" value="${escape(match.bankId)}">
+      <button type="submit">Bukukan pencairan UM</button></form>` : '';
+    return `<tr${entry.posted ? ' id="'+escape(entry.source)+'"' : ''}><td class="journal-date">${escape(entry.date || '—')}</td><td>${entry.posted ? postedSource(entry) : '—'}</td>
       <th scope="row"><details><summary>${escape(entry.stage)}</summary>
         <p>Debit · ${escape(accountLabel(entry.debit))}</p><p>Kredit · ${escape(accountLabel(entry.credit))}</p>
         <p>Dokumen · ${documents}</p>${entry.bankReference ? `<p>Referensi bank · ${escape(entry.bankReference)}</p>` : ''}
-        ${entry.bankId ? `<p>ID mutasi · ${escape(entry.bankId)}</p>` : ''}</details></th>
+        ${entry.bankId ? `<p>ID mutasi · ${escape(entry.bankId)}</p>` : ''}${action}</details></th>
       <td>${escape(entry.project)}</td><td>${labels[statusOf(entry)]}</td><td class="amount">${money(entry.amount)}</td></tr>`;
   }).join('');
   const total = shown.reduce((sum,entry)=>sum+entry.amount,0);
@@ -425,7 +502,7 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
     ['Uang muka belum diselesaikan', project.outstanding],
     ['Penggantian biaya terutang', project.overrun],
   ];
-  const workspaceContent = workspace ? await renderJournalWorkspace(env, data, url, workspace) : '';
+  const workspaceContent = workspace ? await renderJournalWorkspace(env, data, url, workspace, canPost) : '';
   const staffRepaymentSection = projectId === 'Piutang' && !requestId ? await renderStaffRepaymentDrafts(env, canPost) : '';
   const projectContent = staffRepaymentSection || `<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#bagan-akun">Bagan Akun</a><a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}
