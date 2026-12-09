@@ -11,6 +11,7 @@ import {advancesPage} from './advances-page.mjs';
 import {legacySource} from './advance-legacy.mjs';
 import {receiptReviewKey,receiptChecks,receiptImage,scanReceipt,receiptPageCount,today} from './pjum-evidence.mjs';
 import {loadBudget,saveBudget,budgetPage} from './project-budget.mjs';
+import {dayunWorkplanPage,loadDayunSchedule} from './dayun-workplan.mjs';
 
 const applicantNames=new Map([
  ['mulyadi@yayasangambut.org','Mulyadi'],
@@ -238,6 +239,20 @@ export async function advancesRoute(req,env,u,ctx){
  if(req.method==='GET'&&path===prefix+'/api')await reconcileAdvanceDisbursements(env);
  if([prefix,prefix+'/'].includes(path)&&req.method==='GET')return new Response(advancesPage(),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  if(path===prefix+'/budget'&&req.method==='GET')return new Response(budgetPage(await loadBudget(env),manager(u)),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+ if(path===prefix+'/dayun'&&req.method==='GET'){
+  const [schedule,budget]=await Promise.allSettled([
+   loadDayunSchedule(),
+   (async()=>{
+    const source=await projectSource(env,u,'APRIL');
+    if(source.unconfigured)return null;
+    const rows=(await q(env,"SELECT id,status,payload,report FROM yg_advance_requests WHERE json_extract(payload,'$.project_id')='APRIL' OR legacy_id IS NOT NULL").all()).results;
+    return projectCommitments(source,rows);
+   })()
+  ]);
+  return new Response(dayunWorkplanPage(schedule.value,budget.value),{headers:{
+   'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'
+  }});
+ }
  if(path===prefix+'/api/budget'){
   if(!manager(u))fail(403,'Anggaran dikelola Direktur dan Finance.');
   if(req.method==='GET')return json(await loadBudget(env));
