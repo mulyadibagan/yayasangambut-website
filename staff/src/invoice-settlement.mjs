@@ -63,7 +63,7 @@ export async function postInvoiceSettlement(req, env, email) {
   return new Response(null,{status:303,headers:{...headers,Location:'/finance/journal?view=jurnal&status=posted'}});
 }
 
-export function settlementPanel(records, year, canPost, escape, money) {
+export function settlementPanel(records, year, canPost, escape, money, statements) {
   const credits = records.filter(row=>row.taxDate.slice(0,4)===year);
   const total = credits.reduce((sum,row)=>sum+row.tax,0);
   return `<section><h2>Kredit PPh 23 untuk PPh Badan ${escape(year)}</h2>
@@ -71,7 +71,7 @@ export function settlementPanel(records, year, canPost, escape, money) {
     <ul>${credits.map(row=>`<li>${escape(row.invoice)} · ${escape(row.taxDate)} · <a href="${escape(row.proofUrl)}">${escape(row.proof)}</a> · ${money(row.tax)}</li>`).join('')}</ul>
     ${canPost ? `<details><summary>Bukukan pelunasan termin di muka</summary>
       <form method="post" action="/finance/journal/invoice-settlement"><label>Nomor invoice final <input required name="invoice"></label>
-      <label>Proyek <input required name="project"></label><label>ID mutasi masuk <input required name="bankId"></label>
+      <label>Proyek <input required name="project"></label><label>Mutasi masuk <select required name="bankId"><option value="">Pilih penerimaan bank</option>${statements.filter(row=>row.credit>0 && !row.debit && !row.dateIssue).map(row=>`<option value="${escape(row.id)}">${escape(row.date)} · ${escape(row.description)} · ${money(row.credit)}</option>`).join('')}</select></label>
       <label>Nomor bukti potong <input required name="proof"></label><label>Tanggal bukti potong <input type="date" required name="taxDate"></label>
       <label>PPh 23 (Rp) <input type="number" min="1" step="1" required name="tax"></label>
       <label>Tautan bukti di Drive <input type="url" required name="proofUrl"></label>

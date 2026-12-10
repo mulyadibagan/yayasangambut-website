@@ -300,7 +300,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
   const within = entry => (!from && !through) || (entry.date && (!from || entry.date >= from) && (!through || entry.date <= through));
   const labels = {posted:'Dibukukan', draft:'Draf', review:'Perlu verifikasi', all:'Semua status'};
   const draftIds = new Set(postedUM.map(entry=>entry.requestId));
-  const bankRaw = canPost && !isLedger && status !== 'posted' ? await repaymentSetting(env,staffBankKey) : null;
+  const bankRaw = canPost && !isLedger ? await repaymentSetting(env,staffBankKey) : null;
   const statements = bankRaw ? JSON.parse(bankRaw).rows ?? [] : [];
   const used = new Set([...posted,...postedUM].map(entry=>bankIdentity(entry.bankId)));
   const proposed = isLedger || status === 'posted' ? [] : data.projects.flatMap(project => {
@@ -401,7 +401,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
       <td>${escape(entry.project)}</td><td>${labels[statusOf(entry)]}</td><td class="amount">${money(entry.amount)}</td></tr>`;
   }).join('');
   const total = shown.reduce((sum,entry)=>sum+entry.amount,0);
-  return `${settlementPanel(settlements,year,canPost,escape,money)}<section><h2>${heading}</h2>${filter}<div class="table-wrap"><table>
+  return `${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${filter}<div class="table-wrap"><table>
     <thead><tr><th>Tanggal transaksi</th><th>Nomor jurnal</th><th>Uraian</th><th>Proyek</th><th>Status</th><th>Nominal per sisi</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="6">Belum ada entri untuk pilihan ini.</td></tr>'}</tbody>
     <tfoot><tr><th scope="row" colspan="5">Total per sisi</th><td>${money(total)}</td></tr></tfoot></table></div></section>`;
