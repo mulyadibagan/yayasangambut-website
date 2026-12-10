@@ -1,3 +1,4 @@
+import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
 import {payrollReport} from './payroll-data.mjs';
 import {fail, sha} from './core.mjs';
 import {compileHistory, isoDate} from '../scripts/finance-history-policy.mjs';
@@ -116,17 +117,14 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const view=new URL(req.url).searchParams.get('view');
   if(view==='history'){
    const {rows,coverage,from,to}=history;
-   const receipts=(await q(env,`SELECT id,seq,created_at,json_extract(payload,'$.bankId') AS bankId,
-    json_extract(payload,'$.date') AS date,json_extract(payload,'$.amount') AS amount
-    FROM yg_donations WHERE json_extract(payload,'$.bankId') IS NOT NULL`).all()).results;
+   const receipts=(await q(env,donationDocumentsQuery).all()).results;
    const byId=new Map(receipts.map(receipt=>[receipt.bankId,receipt]));
    const linked=rows.map(row=>{
     const receipt=byId.get(row.id.split(':').slice(0,2).join(':'));
     if(!receipt||row.date!==receipt.date||row.credit!==receipt.amount*100||row.debit)return row;
-    const number='DON/'+receipt.created_at.slice(0,4)+'/'+String(receipt.seq).padStart(5,'0');
-    const url=new URL('/finance/donations/'+receipt.id+'/receipt',req.url).href;
-    const evidence=(row.evidence??[]).filter(item=>item.url!==url);
-    return {...row,evidence:[...evidence,{label:'Kuitansi '+number,url}]};
+    const document=receiptEvidence(receipt,new URL('/finance/donations/'+receipt.id+'/receipt',req.url).href);
+    const evidence=(row.evidence??[]).filter(item=>item.url!==document.url && item.label!==document.label);
+    return {...row,evidence:[...evidence,document]};
    });
    return response({rows:linked,coverage,from,to});
   }
