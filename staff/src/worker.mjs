@@ -20,6 +20,7 @@ import {driveCallback} from './agenda-drive.mjs';
 import {assetApi} from './assets.mjs';
 import {financeOwner,financeDashboardAccess} from './finance-access.mjs';
 import {advanceAccess,advancesRoute} from './advances.mjs';
+import {expenseClaimsRoute} from './expense-claims.mjs';
 import {payrollAccess,payrollOperator,payrollRoute} from './payroll.mjs';
 import {financeEmailSync} from './finance-email-sync.mjs';
 import {minutesApi} from './agenda-minutes.mjs';
@@ -276,6 +277,7 @@ async function route(req,env,ctx){
       throw e;
     }
     if(url.pathname==='/finance/donations'||url.pathname.startsWith('/finance/donations/'))return donationsRoute(req,env,u,{readLimited,payload,ctx});
+    if(url.pathname==='/finance/advances/claims'||url.pathname.startsWith('/finance/advances/claims/'))return expenseClaimsRoute(req,env,u,readLimited);
     if(url.pathname==='/finance/advances'||url.pathname.startsWith('/finance/advances/'))return advancesRoute(req,env,u,ctx);
     if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&u.email?.toLowerCase()==='zamharier@yayasangambut.org'&&advanceAccess(u)&&!financeDashboardAccess(u)&&!payrollAccess(u,env))return redirect(env.APP_ORIGIN+'/finance/advances');
     if(url.pathname==='/finance/signature'||url.pathname==='/finance/signature/api')return signatureRoute(req,env,u,readLimited);
