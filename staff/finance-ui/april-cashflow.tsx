@@ -3,7 +3,7 @@ import {Children,cloneElement,isValidElement,useEffect,useRef,useState,Fragment}
 import type {ReactNode,ReactElement,FormEvent} from 'react';
 import baselineHistory from './finance-history.json';
 import {useLiveBankHistory} from './live-bank';
-import {aprilCash,aprilServiceReceipt} from './april-cash-policy';
+import {aprilCash,aprilFunding,aprilServiceReceipt} from './april-cash-policy';
 const money=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
 type ActivityBudget={
  code:string;name:string;management:boolean;advanceEligible?:boolean;annualBudget:number;periodBudget:number;
@@ -67,16 +67,6 @@ function AprilAdvances(){
 type MonthlyBankRow = {date?:string|null; description:string; credit:number; debit:number; funding?:'services'|'activities'};
 const fundingLabels={services:'Dana jasa',activities:'Dana kegiatan',pending:'Belum diklasifikasikan'};
 type AprilFunding = keyof typeof fundingLabels;
-
-function aprilFunding(row:MonthlyBankRow):AprilFunding{
- if(row.funding)return row.funding;
- // Use reconciled bank references rather than inferring funding from the APRIL project label.
- if(row.date===aprilServiceReceipt.date&&row.credit===aprilServiceReceipt.amount*100&&row.description.includes('RIAU ANDALAN PULP'))return 'services';
- if(row.debit>0&&/\b(?:pmbyrn|pembayaran)\s+jasa\s+tim\s+april\s+dayun\b/i.test(row.description)&&/\bUM\s+\d+\/YG-APRDYN\/\d{2}\/\d{4}\b/i.test(row.description))return 'services';
- if(row.credit>0&&/20261118CENAIDJA010O0267316311|20261119CENAIDJA010O0270734209|20261119CENAIDJA010O0270904473/.test(row.description))return 'activities';
- if(row.debit>0&&/\b0069903[78]\b/.test(row.description))return 'activities';
- return 'pending';
-}
 
 type AprilBankRow = MonthlyBankRow & {
  id:string; rawDate?:string|null; reference?:string; dateIssue?:string|boolean|null;
@@ -399,7 +389,7 @@ export default function AprilCashflow(){
  {s&&<AprilActivityClaim claim={claim} budget={s} budgetVersion={budget.claimBudgetVersion} activities={activities}
   onSave={activityClaim=>setBudget((previous:any)=>({...previous,activityClaim}))} />}
  <AprilAdvances />
- <nav aria-label="Layanan APRIL Dayun"><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
+ <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Ringkasan kas proyek</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
  {s&&<><section className="april-budget-detail"><h3>Serapan per kegiatan</h3>
   <p>Serapan termin dihitung dari nilai klaim kegiatan dibagi pagu termin, termasuk klaim yang belum dibayar.
    Sisa pagu di kolom terakhir memperhitungkan komitmen UM.</p>

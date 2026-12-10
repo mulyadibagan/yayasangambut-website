@@ -1,0 +1,13 @@
+.april-project-cash main { max-width: 1080px; }
+.april-project-cash h1 { margin-bottom: 28px; }
+.cash-section { margin-top: 24px; }
+.cash-section > h2 { margin: 0 0 12px; }
+.cash-cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
+.cash-cards h3 { margin: 0; }
+.cash-cards p { margin: 8px 0 0; }
+.cash-cards .cash-balance { color: #204d39; font-size: 1.65rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cash-cards dl { display: flex; flex-wrap: wrap; gap: 14px 24px; margin-bottom: 0; }
+.cash-cards dt { color: #52655a; }
+.cash-cards dd { margin: 3px 0 0; }
+.april-project-cash .cash-amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.april-project-cash td { padding: 12px 10px; }
