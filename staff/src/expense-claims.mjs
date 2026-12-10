@@ -1,0 +1,212 @@
+import {advanceAccess, advanceFinance} from './advances.mjs';
+import {financeOwner} from './finance-access.mjs';
+import {fail, now} from './core.mjs';
+
+const path = '/finance/advances/claims';
+const statuses = {
+  submitted: 'Menunggu pemeriksaan',
+  reviewed: 'Menunggu persetujuan',
+  approved: 'Menunggu pembayaran',
+  paid: 'Dibayar',
+  returned: 'Dikembalikan',
+  withdrawn: 'Ditarik'
+};
+const currency = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', maximumFractionDigits: 0});
+const jakartaDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Jakarta'});
+const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[char]);
+const query = (env, sql, ...args) => env.DB.prepare(sql).bind(...args);
+
+function field(form, name, limit, required = true) {
+  const value = (form.get(name) ?? '').trim();
+  if (value.length > limit || (required && !value)) fail(400, 'Lengkapi isian klaim sesuai batas yang tersedia.');
+  return value;
+}
+
+function pastDate(value) {
+  if (!/^20\d\d-\d\d-\d\d$/.test(value) || !Number.isFinite(Date.parse(value))
+      || new Date(value).toISOString().slice(0, 10) !== value || value > jakartaDate.format(new Date())) {
+    fail(400, 'Gunakan tanggal pembayaran yang valid dan sudah terjadi.');
+  }
+  return value;
+}
+
+function driveLink(form, name, required = true) {
+  const value = field(form, name, 1000, required);
+  if (!value) return null;
+  let url;
+  try { url = new URL(value); } catch { fail(400, 'Gunakan tautan dokumen Google Drive yang valid.'); }
+  if (url.origin !== 'https://drive.google.com' || url.username || url.password) {
+    fail(400, 'Gunakan tautan dokumen Google Drive yang valid.');
+  }
+  return url.href;
+}
+
+async function createClaim(env, user, form) {
+  const amount = Number(field(form, 'amount', 11));
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > 10_000_000_000) {
+    fail(400, 'Nominal klaim harus rupiah bulat antara Rp1 dan Rp10 miliar.');
+  }
+  const result = await query(env, `INSERT INTO yg_expense_claims
+    (applicant_email, applicant_name, title, allocation, expense_date, amount, expense_reference,
+     evidence_url, supporting_url, submitted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    user.email.toLowerCase(), user.name || user.email, field(form, 'title', 200),
+    field(form, 'allocation', 160), pastDate(field(form, 'expense_date', 10)), amount,
+    field(form, 'expense_reference', 160), driveLink(form, 'evidence_url'),
+    driveLink(form, 'supporting_url', false), now()).run();
+  if (!result.meta.changes) fail(409, 'Referensi pembayaran pribadi ini sudah tercatat pada klaim aktif Anda.');
+  return result.meta.last_row_id;
+}
+
+function availableActions(row, user) {
+  const finance = advanceFinance(user);
+  const director = financeOwner(user);
+  const own = row.applicant_email === user.email.toLowerCase();
+  const actions = [];
+  if (row.status === 'submitted' && own) actions.push('withdraw');
+  if (row.status === 'submitted' && finance && !own) actions.push('review', 'return');
+  if (row.status === 'submitted' && director && !own && row.applicant_email === 'rienaprasiddha@yayasangambut.org') {
+    actions.push('review', 'return');
+  }
+  if (row.status === 'reviewed' && director) actions.push('approve', 'return');
+  if (row.status === 'approved' && finance) actions.push('pay');
+  return actions;
+}
+
+async function changeClaim(env, user, form, id) {
+  const email = user.email.toLowerCase();
+  const row = await query(env, 'SELECT * FROM yg_expense_claims WHERE id=?', id).first();
+  if (!row || (row.applicant_email !== email && !advanceFinance(user) && !financeOwner(user))) {
+    fail(404, 'Klaim tidak ditemukan.');
+  }
+  const action = form.get('action');
+  if (!availableActions(row, user).includes(action)) fail(409, 'Tindakan ini tidak tersedia untuk status klaim saat ini.');
+  const at = now();
+  let update;
+  switch (action) {
+    case 'review':
+      update = ["status='reviewed', reviewed_by=?, reviewed_at=?", email, at];
+      break;
+    case 'approve':
+      update = ["status='approved', approved_by=?, approved_at=?", email, at];
+      break;
+    case 'return':
+      update = ["status='returned', closed_by=?, closed_at=?, return_reason=?", email, at, field(form, 'reason', 1000)];
+      break;
+    case 'withdraw':
+      update = ["status='withdrawn', closed_by=?, closed_at=?", email, at];
+      break;
+    case 'pay': {
+      const paid = pastDate(field(form, 'payment_date', 10));
+      if (paid < row.expense_date) fail(400, 'Tanggal penggantian mendahului pembayaran pribadi.');
+      update = ["status='paid', closed_by=?, closed_at=?, payment_date=?, payment_reference=?, payment_url=?",
+        email, at, paid, field(form, 'payment_reference', 160), driveLink(form, 'payment_url')];
+      break;
+    }
+  }
+  const [columns, ...values] = update;
+  const result = await query(env, `UPDATE OR IGNORE yg_expense_claims SET ${columns} WHERE id=? AND status=?`,
+    ...values, id, row.status).run();
+  if (!result.meta.changes) fail(409, 'Status klaim sudah berubah atau referensi transfer penggantian sudah digunakan.');
+}
+
+function actionForms(row, user) {
+  const labels = {review: 'Tandai sudah diperiksa', approve: 'Setujui klaim', return: 'Kembalikan klaim',
+    withdraw: 'Tarik klaim', pay: 'Catat pembayaran'};
+  return availableActions(row, user).map(action => {
+    const fields = action === 'return'
+      ? '<label>Alasan pengembalian<textarea name="reason" maxlength="1000" required></textarea></label>'
+      : action === 'pay'
+        ? `<p>Catat transfer yang sudah dilakukan sebesar ${currency.format(row.amount)}.</p>
+          <div class="grid"><label>Tanggal transfer<input name="payment_date" type="date" required></label>
+          <label>Referensi transfer Yayasan<input name="payment_reference" maxlength="160" required></label></div>
+          <label>Tautan Drive bukti transfer Yayasan<input name="payment_url" type="url" maxlength="1000" required></label>`
+        : '';
+    return `<form method="post" action="${path}/${row.id}">
+      <input type="hidden" name="action" value="${action}">${fields}
+      <button type="submit"${action === 'return' || action === 'withdraw' ? ' class="secondary"' : ''}>${labels[action]}</button>
+    </form>`;
+  }).join('');
+}
+
+function claimDetail(row, user) {
+  if (!row) return '<p>Pilih nomor klaim untuk melihat rincian.</p>';
+  const steps = [
+    ['Diajukan', row.applicant_email, row.submitted_at],
+    ['Diperiksa', row.reviewed_by, row.reviewed_at],
+    ['Disetujui', row.approved_by, row.approved_at],
+    [statuses[row.status], row.closed_by, row.closed_at]
+  ].filter(([, actor]) => actor);
+  const time = new Intl.DateTimeFormat('id-ID', {timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short'});
+  return `<h2>Klaim PG-${row.id} · ${escape(row.title)}</h2>
+    <p>${escape(row.applicant_name)} · ${escape(row.allocation)} · ${statuses[row.status]}</p>
+    <p>Pembayaran pribadi ${row.expense_date} · ${escape(row.expense_reference)} · <strong>${currency.format(row.amount)}</strong></p>
+    <ul><li><a href="${escape(row.evidence_url)}" rel="noreferrer">Bukti pembayaran pribadi</a></li>
+    ${row.supporting_url ? `<li><a href="${escape(row.supporting_url)}" rel="noreferrer">Dokumen pendukung</a></li>` : ''}
+    ${row.payment_url ? `<li><a href="${escape(row.payment_url)}" rel="noreferrer">Bukti transfer Yayasan</a> ·
+      ${row.payment_date} · ${escape(row.payment_reference)}</li>` : ''}</ul>
+    ${row.return_reason ? `<p>Alasan pengembalian: ${escape(row.return_reason)}</p>` : ''}
+    <h3>Riwayat</h3><ol>${steps.map(([label, actor, date]) =>
+      `<li>${label} · ${escape(actor)} · ${time.format(new Date(date))} WIB</li>`).join('')}</ol>
+    <div class="actions">${actionForms(row, user)}</div>`;
+}
+
+function page(rows, selected, user) {
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Penggantian Biaya · YG Finance</title><link rel="stylesheet" href="/advances.css"></head><body>
+    <header><a class="brand" href="/finance">YG Finance</a><nav><a href="/finance/advances">UM &amp; PJUM</a></nav></header>
+    <main><h1>Penggantian Biaya</h1><p>Ajukan penggantian atas biaya Yayasan yang sudah dibayar pribadi tanpa uang muka.</p>
+    <details class="panel"><summary>Ajukan klaim baru</summary>
+    <form method="post" action="${path}">
+      <div class="grid"><label>Keperluan<input name="title" maxlength="200" required></label>
+      <label>Proyek atau pos biaya<input name="allocation" maxlength="160" required></label>
+      <label>Tanggal pembayaran pribadi<input name="expense_date" type="date" required></label>
+      <label>Nominal yang diklaim (Rp)<input name="amount" type="number" min="1" max="10000000000" required></label>
+      <label>Nomor bukti atau referensi pembayaran<input name="expense_reference" maxlength="160" required></label>
+      <label>Tautan Drive bukti pembayaran pribadi<input name="evidence_url" type="url" maxlength="1000" required></label>
+      <label>Tautan Drive dokumen pendukung (opsional)<input name="supporting_url" type="url" maxlength="1000"></label></div>
+      <p>Gunakan tautan Drive yang dapat dibuka oleh Finance dan Direktur.</p><button type="submit">Kirim klaim</button>
+    </form></details>
+    <h2>Daftar klaim</h2>
+    <div class="panel scroll"><table><thead><tr><th>Nomor</th><th>Keperluan</th><th>Pengaju</th><th>Nominal</th><th>Status</th></tr></thead>
+    <tbody>${rows.length ? rows.map(row => `<tr><td><a href="${path}/${row.id}#rincian">PG-${row.id}</a></td>
+    <td>${escape(row.title)}</td><td>${escape(row.applicant_name)}</td><td>${currency.format(row.amount)}</td>
+    <td>${statuses[row.status]}</td></tr>`).join('') : '<tr><td colspan="5">Belum ada klaim.</td></tr>'}</tbody></table></div>
+    <section class="panel" id="rincian" aria-label="Rincian klaim">${claimDetail(selected, user)}</section>
+    </main></body></html>`;
+}
+
+export async function expenseClaimsRoute(req, env, user, readLimited) {
+  if (!advanceAccess(user)) fail(403, 'Anda tidak memiliki akses ke penggantian biaya.');
+  const pathname = new URL(req.url).pathname;
+  const suffix = pathname.slice(path.length);
+  const id = suffix === '' ? null : Number(suffix.match(/^\/([1-9]\d*)$/)?.[1]);
+  if (suffix && !Number.isSafeInteger(id)) fail(404, 'Klaim tidak ditemukan.');
+  if (req.method === 'POST') {
+    if (req.headers.get('Origin') !== env.APP_ORIGIN) fail(403, 'Asal permintaan tidak valid.');
+    const form = new URLSearchParams(new TextDecoder().decode(await readLimited(req, 20000)));
+    const savedId = id === null ? await createClaim(env, user, form) : id;
+    if (id !== null) await changeClaim(env, user, form, id);
+    return new Response(null, {status: 303, headers: {Location: `${path}/${savedId}#rincian`}});
+  }
+  if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');
+  const staff = advanceFinance(user) || financeOwner(user);
+  const email = user.email.toLowerCase();
+  const visibility = staff ? '' : ' WHERE applicant_email=?';
+  const bindings = staff ? [] : [email];
+  const {results} = await query(env, 'SELECT id, title, applicant_name, amount, status FROM yg_expense_claims'
+    + visibility + ' ORDER BY id DESC', ...bindings).all();
+  let selected;
+  if (id !== null) {
+    selected = await query(env, 'SELECT * FROM yg_expense_claims' + visibility
+      + (staff ? ' WHERE id=?' : ' AND id=?'), ...bindings, id).first();
+    if (!selected) fail(404, 'Klaim tidak ditemukan.');
+  }
+  return new Response(page(results, selected, user), {headers: {
+    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store',
+    'Referrer-Policy': 'same-origin'
+  }});
+}
