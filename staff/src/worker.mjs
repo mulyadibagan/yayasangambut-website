@@ -1,3 +1,4 @@
+import {postManualJournal} from './finance-manual-journal.mjs';
 import {postInvoiceSettlement} from './invoice-settlement.mjs';
 import {bankImportRoute} from './finance-bank-import.mjs';
 import {financeJournalRoute,postStaffRepayments,postVerifiedAdvance} from './finance-journal.mjs';
@@ -364,6 +365,7 @@ async function route(req,env,ctx){
     if(url.pathname==='/finance/journal/invoice-settlement')return postInvoiceSettlement(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/verified-advance')return postVerifiedAdvance(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/staff-repayments')return postStaffRepayments(req,env,financeOwner(u)?u.email:null);
+    if(url.pathname==='/finance/journal/manual')return postManualJournal(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal')return financeJournalRoute(req,env,{canPost:financeOwner(u)});
     if(url.pathname==='/finance/integration/api')return financeIntegrationRoute(req,env,u);
     if(url.pathname==='/finance/email-sync')return financeEmailSync(req,env,headers);

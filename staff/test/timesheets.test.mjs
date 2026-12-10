@@ -66,7 +66,7 @@ for(const driveVersion of ['v3','v2'])test('connected Drive sync backs up origin
  db.exec('CREATE TABLE agenda_drive_connection(id INTEGER PRIMARY KEY,user_id TEXT,email TEXT,refresh_token TEXT,root_id TEXT,folder_id TEXT,status TEXT,updated_at TEXT)');
  db.prepare('INSERT INTO agenda_drive_connection VALUES(1,?,?,?,?,?,?,?)').run('director','director@example.test',await sealToken(env,'agenda-drive:director','refresh'),env.AGENDA_DRIVE_ROOT_ID,'archive-folder','connected','now');
  db.prepare('INSERT INTO team_tasks(id,creator,assigned_by,title,description,program,location,assignees,due_date,priority,status,mutation_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run('t1','director','director','Task','Notes','APRIL','Place','["one"]','2026-11-01','normal','todo','m1','now','now');
- let file=fixture(),writes=0,backup;const originalFetch=globalThis.fetch;t.after(()=>{globalThis.fetch=originalFetch;});const hash=b=>createHash('md5').update(b).digest('hex');
+ const original=fixture();let file=original,writes=0,backup;const originalFetch=globalThis.fetch;t.after(()=>{globalThis.fetch=originalFetch;});const hash=b=>createHash('md5').update(b).digest('hex');
  env.AI={async run(model,input){const {segments}=JSON.parse(input.messages[1].content);return {response:{translations:segments}};}};
  env.MEDIA={async put(key,bytes){if(key.includes('/backups/'))backup={key,bytes};}};
  globalThis.fetch=async (input,init={})=>{
@@ -80,7 +80,7 @@ for(const driveVersion of ['v3','v2'])test('connected Drive sync backs up origin
  };
  const actor={id:'director',email:'director@example.test',role:'admin'},url=new URL('https://staff.test/api/timesheets/connect?staff=one');
  const result=await(await timesheetApi(new Request(url,{method:'POST'}),env,url,actor,{payload:async()=>({url:'abcdefghijklmnop'})})).json();
- assert.equal(writes,1);assert.equal(result.changedCells,1);assert.deepEqual(backup.bytes,fixture());assert.equal(openTimesheet(file).sheets[0].cells.get('C10').value,'');
+ assert.equal(writes,1);assert.equal(result.changedCells,1);assert.deepEqual(backup.bytes,original);assert.equal(openTimesheet(file).sheets[0].cells.get('C10').value,'');
  const retry=new URL('https://staff.test/api/timesheets/sync?staff=one');await timesheetApi(new Request(retry,{method:'POST'}),env,retry,actor,{payload:async()=>({})});assert.equal(writes,1);
  assert.equal(db.prepare('SELECT last_error FROM team_timesheet_files').get().last_error,'');
 });
