@@ -30,7 +30,7 @@ export async function postInvoiceSettlement(req, env, email) {
   const data = JSON.parse(invoice.data);
   const proof = field('proof').toUpperCase(), proofUrl = URL.parse(field('proofUrl'));
   const taxDate = field('taxDate'), project = field('project');
-  if (data.currency !== 'IDR' || data.withholding || data.vat || !/^\d+$/.test(field('tax')) ||
+  if ((data.currency ?? 'IDR') !== 'IDR' || data.withholding || data.vat || !/^\d+$/.test(field('tax')) ||
       !/^[A-Z0-9]{6,30}$/.test(proof) || !/^20\d\d-\d\d-\d\d$/.test(taxDate) ||
       !Number.isFinite(Date.parse(taxDate)) || new Date(taxDate).toISOString().slice(0,10)!==taxDate ||
       proofUrl?.origin !== 'https://drive.google.com' || !/^\/file\/d\/[\w-]+\/view$/.test(proofUrl.pathname) ||

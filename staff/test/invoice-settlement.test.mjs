@@ -12,7 +12,7 @@ test('settlement consumes one existing receipt and proof, preserving bank histor
   }}}}};
   const raw=JSON.stringify({rows:[{id:'2026:1:0',date:'2026-02-10',debit:0,credit:98000}]});
   db.prepare('INSERT INTO finance_settings VALUES(?,?)').run('finance_bank_history_v1',raw);
-  db.prepare('INSERT INTO yg_invoices VALUES(?,?,?,?,?,?)').run('a','INV1',JSON.stringify({currency:'IDR',date:'2026-01-01'}),1000,1,'issued');
+  db.prepare('INSERT INTO yg_invoices VALUES(?,?,?,?,?,?)').run('a','INV1',JSON.stringify({date:'2026-01-01'}),1000,1,'issued');
   const form={invoice:'INV1',project:'Sample',proof:'TEST1234',taxDate:'2026-01-31',tax:'20',proofUrl:'https://drive.google.com/file/d/sample/view',bankId:'2026:1:0',basis:'advance'};
   const post=(extra={})=>postInvoiceSettlement(new Request('https://sample.test/post',{method:'POST',headers:{Origin:'https://sample.test'},body:new URLSearchParams({...form,...extra})}),env,'finance@example.test');
   assert.equal((await post({tax:'21'})).status,409);
