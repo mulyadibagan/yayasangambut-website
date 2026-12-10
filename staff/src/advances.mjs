@@ -11,6 +11,7 @@ import {advancesPage} from './advances-page.mjs';
 import {legacySource} from './advance-legacy.mjs';
 import {receiptReviewKey,receiptChecks,receiptImage,scanReceipt,receiptPageCount,today} from './pjum-evidence.mjs';
 import {loadBudget,saveBudget,budgetPage} from './project-budget.mjs';
+import {loadAprilClaim,saveAprilClaim} from './april-activity-claims.mjs';
 import {dayunWorkplanPage,loadDayunSchedule} from './dayun-workplan.mjs';
 
 const applicantNames=new Map([
@@ -253,6 +254,11 @@ export async function advancesRoute(req,env,u,ctx){
    'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'
   }});
  }
+ if(path===prefix+'/api/april-activity-claim'){
+  if(!manager(u))fail(403,'Klaim kegiatan dikelola Direktur dan Finance.');
+  if(req.method==='POST')return json(await saveAprilClaim(env,u,await input(req)));
+  fail(405,'Metode tidak didukung.');
+ }
  if(path===prefix+'/api/budget'){
   if(!manager(u))fail(403,'Anggaran dikelola Direktur dan Finance.');
   if(req.method==='GET')return json(await loadBudget(env));
@@ -327,7 +333,10 @@ export async function advancesRoute(req,env,u,ctx){
     WHERE s.setting_key=? AND r.type='PJUM' AND r.status NOT IN ('Ditolak','Dibatalkan')
     AND r.actual_amount=(SELECT sum(json_extract(line.value,'$.amount')) FROM json_each(entry.value,'$.lines') line)`)
     .bind('project_report_lines:'+source.id).all();
-  return json({...summary,activityReports:reports.map(r=>({...r,lines:JSON.parse(r.lines)}))});
+  const aprilBudget=source.id==='APRIL'&&manager(u)?summary.budgetSummary:null;
+  const claimData=aprilBudget
+    ?{activityClaim:await loadAprilClaim(env,aprilBudget),claimBudgetVersion:aprilBudget.version}:{};
+  return json({...summary,...claimData,activityReports:reports.map(r=>({...r,lines:JSON.parse(r.lines)}))});
  }
  if(path===prefix+'/api'){
   if(req.method==='GET'){const rows=(await q(env,'SELECT *, '+aprilOrdinal+' FROM yg_advance_requests '+(manager(u)?'':'WHERE creator=? ')+'ORDER BY seq DESC LIMIT 500',...(manager(u)?[]:[u.id])).all()).results;const attachments=(await q(env,`SELECT f.request_id,f.id,f.purpose,${env.FINANCE_DRIVE_FOLDER_ID?"d.web_url":"NULL AS web_url"} FROM yg_advance_files f
