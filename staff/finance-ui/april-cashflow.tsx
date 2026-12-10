@@ -267,6 +267,10 @@ export default function AprilCashflow(){
  useEffect(()=>{const c=new AbortController();fetch('/finance/advances/api/project?id=APRIL',{cache:'no-store',signal:c.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Anggaran belum dapat dimuat.');setBudget(b);}).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>c.abort();},[]);
  const history=useLiveBankHistory(baselineHistory);
  const cash=aprilCash(history.rows),s=budget?.budgetSummary,rows:ActivityBudget[]=budget?.activities||[];
+ const relatedReturns=(history.rows as AprilBankRow[]).filter(row=>
+  row.credit>0 && /april\s*dayun/i.test(row.description) &&
+  row.evidence?.some(item=>item.label?.startsWith('Kuitansi DON/')) &&
+  !cash.rows.some((entry:AprilBankRow)=>entry.id===row.id));
  const fundingGroups=(Object.keys(fundingLabels) as AprilFunding[]).map(key=>{
   const transactions=cash.rows.filter(row=>aprilFunding(row)===key);
   return {
@@ -327,6 +331,10 @@ export default function AprilCashflow(){
  <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{contractServices.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
 
 
+ {relatedReturns.length>0&&<section className="april-budget-detail"><h3>Bukti pengembalian dana ke kantor</h3>
+  {relatedReturns.map(row=><div key={row.id}><p>{date(row.date||'')} · {money(row.credit/100)} · {row.description}</p>
+   <ul>{aprilEvidence(row).map(([url,label])=><li key={url}><a href={url} target="_blank" rel="noopener">{label}</a></li>)}</ul></div>)}
+ </section>}
  {cash.rows.length>0&&<AprilMutations key={mutationRequest?.revision??0} rows={cash.rows} selection={mutationRequest?.selection} onBack={cashflowOrigin.current?returnToCashflow:undefined}/>}
  </>;
 }
