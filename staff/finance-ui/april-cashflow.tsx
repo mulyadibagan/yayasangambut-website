@@ -319,6 +319,10 @@ export default function AprilCashflow(){
   };
  }).filter(group=>group.key!=='pending'||group.transactions.length>0);
  const activities=rows.filter(row=>!row.management);
+ const claimMatchesTerm=s?.periodStart==='2026-10-01' && s?.periodEnd==='2026-12-31';
+ const claimByActivity=new Map<string,number>(claimMatchesTerm
+  ? activityClaimOctNov.items.map(item=>[item.code,item.amount] as const)
+  : []);
  const contractServices=rows.filter(row=>row.management&&!row.advanceEligible);
  const [selected,setSelected]=useState<string|null>(null);
  const [mutationRequest,setMutationRequest]=useState<{selection:AprilMutationSelection;revision:number}>();
@@ -358,13 +362,17 @@ export default function AprilCashflow(){
    <div><dt>Kegiatan · termin berjalan</dt><dd>{money(s.periodTotal)}</dd><small>{date(s.periodStart)} – {date(s.periodEnd)}</small></div>
   </dl>
  </section>}
- <AprilActivityClaim periodBudget={s?.periodStart==='2026-10-01' && s?.periodEnd==='2026-12-31'?s.periodTotal:undefined} />
+ <AprilActivityClaim periodBudget={claimMatchesTerm?s.periodTotal:undefined} />
  <AprilAdvances />
  <nav aria-label="Layanan APRIL Dayun"><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
  {s&&<><section className="april-budget-detail"><h3>Serapan per kegiatan</h3>
-  <p>PJUM dilaporkan mencakup laporan yang masih diperiksa. Persentase membandingkan nilai PJUM dilaporkan dengan pagu termin. Sisa pagu memperhitungkan komitmen UM.</p>
-  <div className="scroll"><table><thead><tr><th>Kegiatan</th><th className="amount">Pagu proposal</th><th className="amount">Pagu termin</th><th className="amount">UM cair</th><th className="amount">PJUM dilaporkan</th><th className="amount">Serapan termin</th><th className="amount">Sisa pagu termin</th></tr></thead>
-   <tbody>{activities.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td><td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reported)}</td><td className="amount">{percent(row.reported,row.periodBudget)}</td><td className="amount">{row.remaining===null?'—':money(row.remaining)}</td></tr>)}</tbody>
+  <p>Serapan termin dihitung dari nilai klaim kegiatan dibagi pagu termin, termasuk klaim yang belum dibayar.
+   Sisa pagu di kolom terakhir memperhitungkan komitmen UM.</p>
+  <div className="scroll"><table><thead><tr><th>Kegiatan</th><th className="amount">Pagu proposal</th><th className="amount">Pagu termin</th><th className="amount">UM cair</th><th className="amount">PJUM dilaporkan</th><th className="amount">Nilai klaim</th><th className="amount">Serapan termin</th><th className="amount">Sisa pagu setelah komitmen UM</th></tr></thead>
+   <tbody>{activities.map(row=>{
+    const claimAmount=claimByActivity.get(row.code)??0;
+    return <tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td><td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reported)}</td><td className="amount">{claimMatchesTerm?money(claimAmount):'—'}</td><td className="amount">{claimMatchesTerm?percent(claimAmount,row.periodBudget):'—'}</td><td className="amount">{row.remaining===null?'—':money(row.remaining)}</td></tr>;
+   })}</tbody>
   </table></div>
  </section>
  {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={contractServices} transactions={cash.rows} onViewMutations={viewMutations}/>}
