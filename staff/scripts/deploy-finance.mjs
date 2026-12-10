@@ -1,3 +1,4 @@
+import {donationDocumentsQuery,receiptEvidence} from '../src/donation-bank-documents.mjs';
 import {applyDonationSalary} from './finance-donation-salary.mjs';
 import {workflowArchiveRows,applyLiveFinanceIntegration} from './finance-live-integration.mjs';
 import {applyAdvanceArchiveDisplay} from './finance-advance-archive-display.mjs';
@@ -78,6 +79,23 @@ const sourceUpdates=await query('SELECT setting_value FROM finance_settings WHER
 if(sourceUpdates[0].results.length){
  let patches;try{patches=JSON.parse(sourceUpdates[0].results[0].setting_value);}catch{throw Error('Invalid private Finance source configuration.');}
  await applyPrivateSourceUpdates(root,patches);
+}
+// The dashboard bank tab reads the private statement directly at build time.
+const bankSourcePath=resolve(root,'app/bank-statement-2026.ts');
+const statement=(await import(pathToFileURL(bankSourcePath).href+'?receipt-evidence')).bankStatement2026;
+const receiptLinks=[];
+for(const receipt of (await query(donationDocumentsQuery))[0].results){
+ const match=/^2026:(\d+)$/.exec(receipt.bankId);
+ const document=receiptEvidence(receipt);
+ if(!match||!document)continue;
+ const rows=statement.mutations.filter(row=>row.archiveIndex===Number(match[1]) &&
+  row.credit===receipt.amount && !row.debit);
+ if(rows.length!==1 || rows[0].evidence?.some(item=>item.url===document.url))continue;
+ receiptLinks.push({index:statement.mutations.indexOf(rows[0]),document});
+}
+if(receiptLinks.length){
+ const source=await readFile(bankSourcePath,'utf8');
+ await writeFile(bankSourcePath,source+'\nfor(const {index,document} of '+JSON.stringify(receiptLinks)+'){const row=bankStatement2026.mutations[index];row.evidence=[...(row.evidence||[]).filter(item=>item.label!==document.label),document];}\n');
 }
 const reconciliationUpdates=await query('SELECT setting_value FROM finance_settings WHERE setting_key=?',['finance_reconciliation_v1']);
 if(reconciliationUpdates[0].results.length){
