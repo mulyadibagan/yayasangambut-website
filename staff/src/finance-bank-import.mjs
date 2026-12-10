@@ -116,7 +116,19 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const view=new URL(req.url).searchParams.get('view');
   if(view==='history'){
    const {rows,coverage,from,to}=history;
-   return response({rows,coverage,from,to});
+   const receipts=(await q(env,`SELECT id,seq,created_at,json_extract(payload,'$.bankId') AS bankId,
+    json_extract(payload,'$.date') AS date,json_extract(payload,'$.amount') AS amount
+    FROM yg_donations WHERE json_extract(payload,'$.bankId') IS NOT NULL`).all()).results;
+   const byId=new Map(receipts.map(receipt=>[receipt.bankId,receipt]));
+   const linked=rows.map(row=>{
+    const receipt=byId.get(row.id.split(':').slice(0,2).join(':'));
+    if(!receipt||row.date!==receipt.date||row.credit!==receipt.amount*100||row.debit)return row;
+    const number='DON/'+receipt.created_at.slice(0,4)+'/'+String(receipt.seq).padStart(5,'0');
+    const url=new URL('/finance/donations/'+receipt.id+'/receipt',req.url).href;
+    const evidence=(row.evidence??[]).filter(item=>item.url!==url);
+    return {...row,evidence:[...evidence,{label:'Kuitansi '+number,url}]};
+   });
+   return response({rows:linked,coverage,from,to});
   }
   if(view==='register')return response({rows:closing.entries.slice(-30).reverse()});
   const report=await payrollReport(env,user).catch(()=>null);
