@@ -1,3 +1,4 @@
+import {manualJournalForm, readManualJournals} from './finance-manual-journal.mjs';
 import {settlementLines,settlementPanel} from './invoice-settlement.mjs';
 import {readIntegratedFinance} from './finance-integration.mjs';
 
@@ -312,7 +313,8 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
     ];
   });
   const statusOf = entry => entry.posted ? 'posted' : entry.date || entry.underReview ? 'draft' : 'review';
-  const entries = [...posted, ...postedUM, ...settlements.flatMap(settlementLines), ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const manual = await readManualJournals(env);
+  const entries = [...posted, ...postedUM, ...settlements.flatMap(settlementLines), ...manual, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const year = (from || through || data.bankAsOf || dateWib.format(new Date())).slice(0,4);
   const inYear = entry => entry.date?.slice(0,4) === year;
   const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year) && (!through || through.startsWith(year+'-'));
@@ -386,7 +388,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
     const documents = [
       sourceLink(entry.advance,entry.url ?? entry.request?.url,url.origin),
       ...(entry.reports ?? []).map(report=>sourceLink(report.number,report.url,url.origin)),
-    ].join(' · ');
+    ].filter(Boolean).join(' · ');
     const match = canPost && !entry.posted && entry.stage===umStage && entry.request
       ? matchedAdvance(entry.request,statements) : null;
     const action = match && !used.has(match.identity) ? `<form class="journal-action" method="post" action="/finance/journal/verified-advance">
@@ -396,12 +398,12 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
     return `<tr${entry.posted ? ' id="'+escape(entry.source)+'"' : ''}><td class="journal-date">${escape(entry.date || '—')}</td><td>${entry.posted ? postedSource(entry) : '—'}</td>
       <th scope="row"><details><summary>${escape(entry.stage)}</summary>
         <p>Debit · ${escape(accountLabel(entry.debit))}</p><p>Kredit · ${escape(accountLabel(entry.credit))}</p>
-        <p>Dokumen · ${documents}</p>${entry.bankReference ? `<p>Referensi bank · ${escape(entry.bankReference)}</p>` : ''}
+        <p>Dokumen · ${documents || '—'}</p>${entry.reference ? `<p>Referensi · ${escape(entry.reference)}</p>` : ''}${entry.bankReference ? `<p>Referensi bank · ${escape(entry.bankReference)}</p>` : ''}
         ${entry.bankId ? `<p>ID mutasi · ${escape(entry.bankId)}</p>` : ''}${action}</details></th>
       <td>${escape(entry.project)}</td><td>${labels[statusOf(entry)]}</td><td class="amount">${money(entry.amount)}</td></tr>`;
   }).join('');
   const total = shown.reduce((sum,entry)=>sum+entry.amount,0);
-  return `${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${filter}<div class="table-wrap"><table>
+  return `${canPost ? manualJournalForm(projects, escape) : ''}${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${filter}<div class="table-wrap"><table>
     <thead><tr><th>Tanggal transaksi</th><th>Nomor jurnal</th><th>Uraian</th><th>Proyek</th><th>Status</th><th>Nominal per sisi</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="6">Belum ada entri untuk pilihan ini.</td></tr>'}</tbody>
     <tfoot><tr><th scope="row" colspan="5">Total per sisi</th><td>${money(total)}</td></tr></tfoot></table></div></section>`;
