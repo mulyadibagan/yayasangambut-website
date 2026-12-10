@@ -262,6 +262,45 @@ function AprilMonthlyCashflow({start,end,services,transactions,onViewMutations}:
  </details>;
 }
 
+
+const activityClaimOctNov = {
+ period:'Oktober–November 2026',
+ status:'Diperiksa APRIL · siap diajukan',
+ document:'https://drive.google.com/file/d/1QkZXBLVxG58QsdNDB5A7MRPW0rMMQrUc/view',
+ items:[
+  {code:'1.1',name:'Verifikasi baseline Gold dan rencana kerja awal',amount:9918000},
+  {code:'2.1',name:'Pemetaan kebun, register, SOP dan pencatatan teknis',amount:11300000},
+  {code:'2.2',name:'Supervisi teknis dan pemantauan produksi',amount:3356000},
+  {code:'3.4',name:'Penyusunan dan validasi rencana bisnis / CBA',amount:2760000},
+ ],
+};
+
+function AprilActivityClaim({periodBudget}:{periodBudget?:number}){
+ const claim=activityClaimOctNov;
+ const total=claim.items.reduce((sum,item)=>sum+item.amount,0);
+ const share=periodBudget && periodBudget>0
+  ? new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:2}).format(total/periodBudget)
+  : '—';
+ return <section className="april-budget-detail" id="klaim-kegiatan" aria-labelledby="april-claim-title">
+  <h3 id="april-claim-title">Klaim dana kegiatan</h3>
+  <p>{claim.period} · <strong>{claim.status}</strong> · Pemeriksaan 10 Desember 2026</p>
+  <div className="scroll"><table><thead><tr><th scope="col">Ringkasan</th><th scope="col" className="amount">Nilai</th></tr></thead>
+   <tbody>
+    <tr><th scope="row">Pagu kegiatan Oktober–Desember</th><td className="amount">{periodBudget==null?'—':money(periodBudget)}</td></tr>
+    <tr><th scope="row">Nilai berkas klaim</th><td className="amount"><strong>{money(total)}</strong></td></tr>
+    <tr><th scope="row">Klaim terhadap pagu</th><td className="amount">{share}</td></tr>
+    <tr><th scope="row">Selisih pagu terhadap klaim ini</th><td className="amount">{periodBudget==null?'—':money(periodBudget-total)}</td></tr>
+    <tr><th scope="row">Penerimaan untuk klaim ini</th><td className="amount">Belum terverifikasi</td></tr>
+   </tbody></table></div>
+  <details><summary>Rincian klaim per kegiatan</summary><div className="scroll">
+   <table><thead><tr><th scope="col">Kegiatan</th><th scope="col" className="amount">Nilai klaim</th></tr></thead>
+    <tbody>{claim.items.map(item=><tr key={item.code}><th scope="row">{item.code} · {item.name}</th><td className="amount">{money(item.amount)}</td></tr>)}</tbody>
+   </table></div></details>
+  <p><a href={claim.document} target="_blank" rel="noopener noreferrer">Buka PDF klaim yang ditandatangani ↗</a></p>
+  <p>Nilai klaim ditampilkan terpisah dari UM dan PJUM. Penerimaan kas mengikuti transfer yang cocok dengan mutasi bank.</p>
+ </section>;
+}
+
 export default function AprilCashflow(){
  const [budget,setBudget]=useState<any>(null),[error,setError]=useState('');
  useEffect(()=>{const c=new AbortController();fetch('/finance/advances/api/project?id=APRIL',{cache:'no-store',signal:c.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Anggaran belum dapat dimuat.');setBudget(b);}).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>c.abort();},[]);
@@ -319,6 +358,7 @@ export default function AprilCashflow(){
    <div><dt>Kegiatan · termin berjalan</dt><dd>{money(s.periodTotal)}</dd><small>{date(s.periodStart)} – {date(s.periodEnd)}</small></div>
   </dl>
  </section>}
+ <AprilActivityClaim periodBudget={s?.periodStart==='2026-10-01' && s?.periodEnd==='2026-12-31'?s.periodTotal:undefined} />
  <AprilAdvances />
  <nav aria-label="Layanan APRIL Dayun"><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
  {s&&<><section className="april-budget-detail"><h3>Serapan per kegiatan</h3>
