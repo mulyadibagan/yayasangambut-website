@@ -1,6 +1,6 @@
 'use client';
 import {Children,cloneElement,isValidElement,useEffect,useRef,useState,Fragment} from 'react';
-import type {ReactNode,ReactElement} from 'react';
+import type {ReactNode,ReactElement,FormEvent} from 'react';
 import baselineHistory from './finance-history.json';
 import {useLiveBankHistory} from './live-bank';
 import {aprilCash,aprilServiceReceipt} from './april-cash-policy';
@@ -263,41 +263,77 @@ function AprilMonthlyCashflow({start,end,services,transactions,onViewMutations}:
 }
 
 
-const activityClaimOctNov = {
- period:'Oktober–November 2026',
- status:'Diperiksa APRIL · siap diajukan',
- document:'https://drive.google.com/file/d/1QkZXBLVxG58QsdNDB5A7MRPW0rMMQrUc/view',
- items:[
-  {code:'1.1',name:'Verifikasi baseline Gold dan rencana kerja awal',amount:9918000},
-  {code:'2.1',name:'Pemetaan kebun, register, SOP dan pencatatan teknis',amount:11300000},
-  {code:'2.2',name:'Supervisi teknis dan pemantauan produksi',amount:3356000},
-  {code:'3.4',name:'Penyusunan dan validasi rencana bisnis / CBA',amount:2760000},
- ],
-};
+const claimStatuses={reviewed:'Diperiksa · siap diajukan',submitted:'Diajukan',accepted:'Disetujui APRIL'};
+type ActivityClaim={version:number;period:string;status:keyof typeof claimStatuses;document:string;items:{code:string;amount:number}[]};
 
-function AprilActivityClaim({periodBudget}:{periodBudget?:number}){
- const claim=activityClaimOctNov;
- const total=claim.items.reduce((sum,item)=>sum+item.amount,0);
- const share=periodBudget && periodBudget>0
-  ? new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:2}).format(total/periodBudget)
-  : '—';
+function AprilActivityClaim({claim, budget, budgetVersion, activities, onSave}:{
+ claim:ActivityClaim|null;budget:{periodTotal:number;periodStart:string;periodEnd:string};
+ budgetVersion?:number;activities:ActivityBudget[];onSave:(claim:ActivityClaim)=>void;
+}){
+ const [notice,setNotice]=useState(''),[saving,setSaving]=useState(false);
+ const amounts=new Map(claim?.items.map(item=>[item.code,item.amount] as const));
+ const total=claim?.items.reduce((sum,item)=>sum+item.amount,0)??0;
+ const coveredBudget=activities.filter(row=>amounts.has(row.code)).reduce((sum,row)=>sum+row.periodBudget,0);
+ const names=new Map(activities.map(row=>[row.code,row.name] as const));
+
+ async function save(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(saving)return;
+  const fields=new FormData(event.currentTarget);
+  const items=activities.map(row=>({code:row.code,amount:Number(fields.get('amount:'+row.code))})).filter(row=>row.amount!==0);
+  setSaving(true);
+  setNotice('');
+  try {
+   const response=await fetch('/finance/advances/api/april-activity-claim',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({budgetVersion,version:claim?.version??0,period:fields.get('period'),
+     status:fields.get('status'),document:fields.get('document'),items})
+   });
+   const saved=await response.json();
+   if(!response.ok)throw Error(saved.error||'Klaim belum tersimpan.');
+   onSave(saved);
+   setNotice('Klaim tersimpan. Serapan termin sudah diperbarui.');
+  } catch(error) {
+   setNotice(error instanceof Error?error.message:'Klaim belum tersimpan.');
+  } finally {
+   setSaving(false);
+  }
+ }
  return <section className="april-budget-detail" id="klaim-kegiatan" aria-labelledby="april-claim-title">
   <h3 id="april-claim-title">Klaim dana kegiatan</h3>
-  <p>{claim.period} · <strong>{claim.status}</strong> · Pemeriksaan 10 Desember 2026</p>
+  {claim?<><p>{claim.period} · <strong>{claimStatuses[claim.status]}</strong></p>
   <div className="scroll"><table><thead><tr><th scope="col">Ringkasan</th><th scope="col" className="amount">Nilai</th></tr></thead>
    <tbody>
-    <tr><th scope="row">Pagu kegiatan Oktober–Desember</th><td className="amount">{periodBudget==null?'—':money(periodBudget)}</td></tr>
-    <tr><th scope="row">Nilai berkas klaim</th><td className="amount"><strong>{money(total)}</strong></td></tr>
-    <tr><th scope="row">Klaim terhadap pagu</th><td className="amount">{share}</td></tr>
-    <tr><th scope="row">Selisih pagu terhadap klaim ini</th><td className="amount">{periodBudget==null?'—':money(periodBudget-total)}</td></tr>
-    <tr><th scope="row">Penerimaan untuk klaim ini</th><td className="amount">Belum terverifikasi</td></tr>
+    <tr><th scope="row">Pagu seluruh kegiatan termin · {date(budget.periodStart)} – {date(budget.periodEnd)}</th><td className="amount">{money(budget.periodTotal)}</td></tr>
+    <tr><th scope="row">Pagu kegiatan yang tercantum dalam klaim</th><td className="amount">{money(coveredBudget)}</td></tr>
+    <tr><th scope="row">Total klaim kegiatan</th><td className="amount"><strong>{money(total)}</strong></td></tr>
+    <tr><th scope="row">Klaim terhadap seluruh pagu termin</th><td className="amount">{percent(total,budget.periodTotal)}</td></tr>
+    <tr><th scope="row">Klaim terhadap pagu kegiatan yang diklaim</th><td className="amount">{percent(total,coveredBudget)}</td></tr>
+    <tr><th scope="row">Selisih pagu termin terhadap klaim</th><td className="amount">{money(budget.periodTotal-total)}</td></tr>
    </tbody></table></div>
   <details><summary>Rincian klaim per kegiatan</summary><div className="scroll">
    <table><thead><tr><th scope="col">Kegiatan</th><th scope="col" className="amount">Nilai klaim</th></tr></thead>
-    <tbody>{claim.items.map(item=><tr key={item.code}><th scope="row">{item.code} · {item.name}</th><td className="amount">{money(item.amount)}</td></tr>)}</tbody>
+    <tbody>{claim.items.map(item=><tr key={item.code}><th scope="row">{item.code} · {names.get(item.code)??'Kode di luar anggaran terkini'}</th><td className="amount">{money(item.amount)}</td></tr>)}</tbody>
    </table></div></details>
-  <p><a href={claim.document} target="_blank" rel="noopener noreferrer">Buka PDF klaim yang ditandatangani ↗</a></p>
-  <p>Nilai klaim ditampilkan terpisah dari UM dan PJUM. Penerimaan kas mengikuti transfer yang cocok dengan mutasi bank.</p>
+  <p><a href={claim.document} target="_blank" rel="noopener noreferrer">Buka dokumen pendukung ↗</a></p>
+  </>:<p>Belum ada klaim kegiatan yang tercatat untuk termin ini.</p>}
+  {budgetVersion!=null&&<details><summary>{claim?'Perbarui data klaim':'Catat klaim kegiatan'}</summary>
+   <form key={claim?.version??0} onSubmit={save}>
+    <p>Isi total kumulatif per kegiatan untuk termin ini. Gunakan tautan rekap apabila ada beberapa berkas klaim.</p>
+    <p><label>Periode klaim <input name="period" defaultValue={claim?.period} maxLength={100} required /></label></p>
+    <p><label>Status <select name="status" defaultValue={claim?.status??'reviewed'}>
+     {Object.entries(claimStatuses).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+    </select></label></p>
+    <p><label>Tautan dokumen Google Drive <input name="document" type="url" maxLength={1000} defaultValue={claim?.document} required /></label></p>
+    <div className="scroll"><table><thead><tr><th>Kegiatan</th><th className="amount">Pagu termin</th><th>Nominal klaim (Rp)</th></tr></thead>
+     <tbody>{activities.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.periodBudget)}</td>
+      <td><input type="number" min={0} max={10000000000} step={1} name={'amount:'+row.code}
+       aria-label={'Nominal klaim '+row.code+' '+row.name} defaultValue={amounts.get(row.code)??''} /></td></tr>)}</tbody>
+    </table></div>
+    <button type="submit" disabled={saving}>{saving?'Menyimpan…':'Simpan klaim'}</button>
+   </form>
+   <p role="status">{notice}</p>
+  </details>}
  </section>;
 }
 
@@ -319,10 +355,8 @@ export default function AprilCashflow(){
   };
  }).filter(group=>group.key!=='pending'||group.transactions.length>0);
  const activities=rows.filter(row=>!row.management);
- const claimMatchesTerm=s?.periodStart==='2026-10-01' && s?.periodEnd==='2026-12-31';
- const claimByActivity=new Map<string,number>(claimMatchesTerm
-  ? activityClaimOctNov.items.map(item=>[item.code,item.amount] as const)
-  : []);
+ const claim:ActivityClaim|null=budget?.activityClaim??null;
+ const claimByActivity=new Map(claim?.items.map(item=>[item.code,item.amount] as const));
  const contractServices=rows.filter(row=>row.management&&!row.advanceEligible);
  const [selected,setSelected]=useState<string|null>(null);
  const [mutationRequest,setMutationRequest]=useState<{selection:AprilMutationSelection;revision:number}>();
@@ -362,7 +396,8 @@ export default function AprilCashflow(){
    <div><dt>Kegiatan · termin berjalan</dt><dd>{money(s.periodTotal)}</dd><small>{date(s.periodStart)} – {date(s.periodEnd)}</small></div>
   </dl>
  </section>}
- <AprilActivityClaim periodBudget={claimMatchesTerm?s.periodTotal:undefined} />
+ {s&&<AprilActivityClaim claim={claim} budget={s} budgetVersion={budget.claimBudgetVersion} activities={activities}
+  onSave={activityClaim=>setBudget((previous:any)=>({...previous,activityClaim}))} />}
  <AprilAdvances />
  <nav aria-label="Layanan APRIL Dayun"><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
  {s&&<><section className="april-budget-detail"><h3>Serapan per kegiatan</h3>
@@ -371,7 +406,7 @@ export default function AprilCashflow(){
   <div className="scroll"><table><thead><tr><th>Kegiatan</th><th className="amount">Pagu proposal</th><th className="amount">Pagu termin</th><th className="amount">UM cair</th><th className="amount">PJUM dilaporkan</th><th className="amount">Nilai klaim</th><th className="amount">Serapan termin</th><th className="amount">Sisa pagu setelah komitmen UM</th></tr></thead>
    <tbody>{activities.map(row=>{
     const claimAmount=claimByActivity.get(row.code)??0;
-    return <tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td><td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reported)}</td><td className="amount">{claimMatchesTerm?money(claimAmount):'—'}</td><td className="amount">{claimMatchesTerm?percent(claimAmount,row.periodBudget):'—'}</td><td className="amount">{row.remaining===null?'—':money(row.remaining)}</td></tr>;
+    return <tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td><td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reported)}</td><td className="amount">{claim?money(claimAmount):'—'}</td><td className="amount">{claim?percent(claimAmount,row.periodBudget):'—'}</td><td className="amount">{row.remaining===null?'—':money(row.remaining)}</td></tr>;
    })}</tbody>
   </table></div>
  </section>
