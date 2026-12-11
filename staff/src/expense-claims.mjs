@@ -1,8 +1,15 @@
 import {advanceAccess, advanceFinance} from './advances.mjs';
 import {financeOwner} from './finance-access.mjs';
 import {fail, now} from './core.mjs';
+import {readAdvanceWorkbook} from './pjum-excel.mjs';
+import {PDFDocument} from 'pdf-lib';
 
 const path = '/finance/advances/claims';
+const maxFileSize = 5 * 1024 * 1024;
+const attachmentTypes = {
+  workbook: {label: 'Excel klaim', extension: '.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'},
+  receipts: {label: 'PDF kuitansi', extension: '.pdf', mime: 'application/pdf'}
+};
 const statuses = {
   submitted: 'Menunggu pemeriksaan',
   reviewed: 'Menunggu persetujuan',
@@ -19,7 +26,8 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
 const query = (env, sql, ...args) => env.DB.prepare(sql).bind(...args);
 
 function field(form, name, limit, required = true) {
-  const value = (form.get(name) ?? '').trim();
+  const raw = form.get(name);
+  const value = typeof raw === 'string' ? raw.trim() : '';
   if (value.length > limit || (required && !value)) fail(400, 'Lengkapi isian klaim sesuai batas yang tersedia.');
   return value;
 }
@@ -43,21 +51,75 @@ function driveLink(form, name, required = true) {
   return url.href;
 }
 
+function attachmentFields() {
+  return Object.entries(attachmentTypes).map(([kind, {label, extension}]) =>
+    `<label>${label}<input name="${kind}" type="file" accept="${extension}" required></label>`).join('');
+}
+
+async function claimAttachments(env, form, save) {
+  const files = {};
+  for (const [kind, {label, extension, mime}] of Object.entries(attachmentTypes)) {
+    const file = form.get(kind);
+    if (!(file instanceof File) || !file.size || !file.name.toLowerCase().endsWith(extension)) {
+      fail(400, `Unggah ${label} dalam format ${extension}.`);
+    }
+    if (file.size > maxFileSize) fail(413, `${label} maksimal 5 MB.`);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (kind === 'workbook') {
+      const {sheets, readSheet} = readAdvanceWorkbook(bytes);
+      if (!sheets.length || !readSheet(sheets[0]).size) fail(400, 'Excel klaim kosong atau tidak valid.');
+    } else {
+      if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') fail(400, 'PDF kuitansi tidak valid.');
+      let pages = 0;
+      try { pages = (await PDFDocument.load(bytes, {updateMetadata: false})).getPageCount(); } catch {}
+      if (!pages) fail(400, 'PDF kuitansi tidak dapat dibaca atau tidak memiliki halaman.');
+    }
+    const filename = file.name.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 180);
+    files[kind] = {bytes, filename, mime, key: `expense-claims/${crypto.randomUUID()}${extension}`};
+  }
+  if (!env.MEDIA) fail(503, 'Penyimpanan lampiran belum tersedia.');
+  const stored = [];
+  try {
+    for (const [kind, {bytes, ...file}] of Object.entries(files)) {
+      await env.MEDIA.put(file.key, bytes, {httpMetadata: {contentType: file.mime}});
+      stored.push(file.key);
+      files[kind] = file;
+    }
+    return await save(JSON.stringify(files));
+  } catch (error) {
+    await Promise.allSettled(stored.map(key => env.MEDIA.delete(key)));
+    throw error;
+  }
+}
+
+async function addLegacyAttachments(env, user, form, id) {
+  const email = user.email.toLowerCase();
+  const eligible = await query(env, `SELECT id FROM yg_expense_claims
+    WHERE id=? AND applicant_email=? AND status='submitted' AND attachments IS NULL`, id, email).first();
+  if (!eligible) fail(409, 'Lampiran hanya dapat ditambahkan oleh pengaju saat klaim menunggu pemeriksaan.');
+  await claimAttachments(env, form, async attachments => {
+    const result = await query(env, `UPDATE yg_expense_claims SET attachments=?
+      WHERE id=? AND applicant_email=? AND status='submitted' AND attachments IS NULL`, attachments, id, email).run();
+    if (!result.meta.changes) fail(409, 'Klaim telah berubah. Muat ulang sebelum menambahkan lampiran.');
+  });
+}
+
 async function createClaim(env, user, form) {
   const amount = Number(field(form, 'amount', 11));
   if (!Number.isSafeInteger(amount) || amount < 1 || amount > 10_000_000_000) {
     fail(400, 'Nominal klaim harus rupiah bulat antara Rp1 dan Rp10 miliar.');
   }
-  const result = await query(env, `INSERT INTO yg_expense_claims
-    (applicant_email, applicant_name, title, allocation, expense_date, amount, expense_reference,
-     evidence_url, supporting_url, submitted_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-    user.email.toLowerCase(), user.name || user.email, field(form, 'title', 200),
+  const values = [user.email.toLowerCase(), user.name || user.email, field(form, 'title', 200),
     field(form, 'allocation', 160), pastDate(field(form, 'expense_date', 10)), amount,
-    field(form, 'expense_reference', 160), driveLink(form, 'evidence_url'),
-    driveLink(form, 'supporting_url', false), now()).run();
-  if (!result.meta.changes) fail(409, 'Referensi pembayaran pribadi ini sudah tercatat pada klaim aktif Anda.');
-  return result.meta.last_row_id;
+    field(form, 'expense_reference', 160), now()];
+  return claimAttachments(env, form, async attachments => {
+    const result = await query(env, `INSERT INTO yg_expense_claims
+      (applicant_email, applicant_name, title, allocation, expense_date, amount, expense_reference,
+       evidence_url, submitted_at, attachments)
+      VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?) ON CONFLICT DO NOTHING`, ...values, attachments).run();
+    if (!result.meta.changes) fail(409, 'Referensi pembayaran pribadi ini sudah tercatat pada klaim aktif Anda.');
+    return result.meta.last_row_id;
+  });
 }
 
 function availableActions(row, user) {
@@ -140,14 +202,23 @@ function claimDetail(row, user) {
     [statuses[row.status], row.closed_by, row.closed_at]
   ].filter(([, actor]) => actor);
   const time = new Intl.DateTimeFormat('id-ID', {timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short'});
+  const attachments = JSON.parse(row.attachments || '{}');
+  const canAttach = !row.attachments && row.status === 'submitted' && row.applicant_email === user.email.toLowerCase();
   return `<h2>Klaim PG-${row.id} · ${escape(row.title)}</h2>
     <p>${escape(row.applicant_name)} · ${escape(row.allocation)} · ${statuses[row.status]}</p>
     <p>Pembayaran pribadi ${row.expense_date} · ${escape(row.expense_reference)} · <strong>${currency.format(row.amount)}</strong></p>
-    <ul><li><a href="${escape(row.evidence_url)}" rel="noreferrer">Bukti pembayaran pribadi</a></li>
+    <ul>${Object.entries(attachmentTypes).filter(([kind]) => attachments[kind]).map(([kind, {label}]) =>
+      `<li><a href="${path}/${row.id}/files/${kind}">${label} · ${escape(attachments[kind].filename)}</a></li>`).join('')}
+    ${row.evidence_url ? `<li><a href="${escape(row.evidence_url)}" rel="noreferrer">Bukti pembayaran pribadi</a></li>` : ''}
     ${row.supporting_url ? `<li><a href="${escape(row.supporting_url)}" rel="noreferrer">Dokumen pendukung</a></li>` : ''}
     ${row.payment_url ? `<li><a href="${escape(row.payment_url)}" rel="noreferrer">Bukti transfer Yayasan</a> ·
       ${row.payment_date} · ${escape(row.payment_reference)}</li>` : ''}</ul>
     ${row.return_reason ? `<p>Alasan pengembalian: ${escape(row.return_reason)}</p>` : ''}
+    ${canAttach ? `<form method="post" enctype="multipart/form-data" action="${path}/${row.id}">
+      <input type="hidden" name="action" value="attach">
+      <div class="grid">${attachmentFields()}</div>
+      <p>Unggah Excel klaim dan satu PDF sesuai urutan nomor kuitansi. Maksimal 5 MB per file.</p>
+      <button type="submit">Tambahkan lampiran</button></form>` : ''}
     <h3>Riwayat</h3><ol>${steps.map(([label, actor, date]) =>
       `<li>${label} · ${escape(actor)} · ${time.format(new Date(date))} WIB</li>`).join('')}</ol>
     <div class="actions">${actionForms(row, user)}</div>`;
@@ -160,15 +231,14 @@ function page(rows, selected, user) {
     <header><a class="brand" href="/finance">YG Finance</a><nav><a href="/finance/advances">UM &amp; PJUM</a></nav></header>
     <main><h1>Penggantian Biaya</h1><p>Ajukan penggantian atas biaya Yayasan yang sudah dibayar pribadi tanpa uang muka.</p>
     <details class="panel"><summary>Ajukan klaim baru</summary>
-    <form method="post" action="${path}">
+    <form method="post" enctype="multipart/form-data" action="${path}">
       <div class="grid"><label>Keperluan<input name="title" maxlength="200" required></label>
       <label>Proyek atau pos biaya<input name="allocation" maxlength="160" required></label>
       <label>Tanggal pembayaran pribadi<input name="expense_date" type="date" required></label>
       <label>Nominal yang diklaim (Rp)<input name="amount" type="number" min="1" max="10000000000" required></label>
       <label>Nomor bukti atau referensi pembayaran<input name="expense_reference" maxlength="160" required></label>
-      <label>Tautan Drive bukti pembayaran pribadi<input name="evidence_url" type="url" maxlength="1000" required></label>
-      <label>Tautan Drive dokumen pendukung (opsional)<input name="supporting_url" type="url" maxlength="1000"></label></div>
-      <p>Gunakan tautan Drive yang dapat dibuka oleh Finance dan Direktur.</p><button type="submit">Kirim klaim</button>
+      ${attachmentFields()}</div>
+      <p>Unggah Excel klaim dan satu PDF sesuai urutan nomor kuitansi. Maksimal 5 MB per file.</p><button type="submit">Kirim klaim</button>
     </form></details>
     <h2>Daftar klaim</h2>
     <div class="panel scroll"><table><thead><tr><th>Nomor</th><th>Keperluan</th><th>Pengaju</th><th>Nominal</th><th>Status</th></tr></thead>
@@ -183,26 +253,55 @@ export async function expenseClaimsRoute(req, env, user, readLimited) {
   if (!advanceAccess(user)) fail(403, 'Anda tidak memiliki akses ke penggantian biaya.');
   const pathname = new URL(req.url).pathname;
   const suffix = pathname.slice(path.length);
-  const id = suffix === '' ? null : Number(suffix.match(/^\/([1-9]\d*)$/)?.[1]);
+  const match = suffix.match(/^\/([1-9]\d*)(?:\/files\/(workbook|receipts))?$/);
+  const id = suffix === '' ? null : Number(match?.[1]);
   if (suffix && !Number.isSafeInteger(id)) fail(404, 'Klaim tidak ditemukan.');
-  if (req.method === 'POST') {
-    if (req.headers.get('Origin') !== env.APP_ORIGIN) fail(403, 'Asal permintaan tidak valid.');
-    const form = new URLSearchParams(new TextDecoder().decode(await readLimited(req, 20000)));
-    const savedId = id === null ? await createClaim(env, user, form) : id;
-    if (id !== null) await changeClaim(env, user, form, id);
-    return new Response(null, {status: 303, headers: {Location: `${path}/${savedId}#rincian`}});
-  }
-  if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');
+  const kind = match?.[2];
   const staff = advanceFinance(user) || financeOwner(user);
   const email = user.email.toLowerCase();
   const visibility = staff ? '' : ' WHERE applicant_email=?';
   const bindings = staff ? [] : [email];
+  const readClaim = () => query(env, 'SELECT * FROM yg_expense_claims' + visibility
+    + (staff ? ' WHERE id=?' : ' AND id=?'), ...bindings, id).first();
+  if (kind) {
+    if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');
+    const row = await readClaim();
+    const file = row && JSON.parse(row.attachments || '{}')[kind];
+    const object = file && await env.MEDIA?.get(file.key);
+    if (!object) fail(404, 'Lampiran tidak ditemukan.');
+    return new Response(object.body, {headers: {
+      'Content-Type': attachmentTypes[kind].mime,
+      'Content-Disposition': "attachment; filename*=UTF-8''" +
+        encodeURIComponent(file.filename).replace(/'/g, '%27'),
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff'
+    }});
+  }
+  if (req.method === 'POST') {
+    if (req.headers.get('Origin') !== env.APP_ORIGIN) fail(403, 'Asal permintaan tidak valid.');
+    const contentType = req.headers.get('Content-Type') || '';
+    const multipart = /^multipart\/form-data;/i.test(contentType);
+    const bytes = await readLimited(req, multipart ? 2 * maxFileSize + 20000 : 20000);
+    let form;
+    if (multipart) {
+      try { form = await new Response(bytes, {headers: {'Content-Type': contentType}}).formData(); }
+      catch { fail(400, 'Unggahan lampiran tidak valid.'); }
+    } else {
+      form = new URLSearchParams(new TextDecoder().decode(bytes));
+    }
+    const savedId = id === null ? await createClaim(env, user, form) : id;
+    if (id !== null) {
+      if (form.get('action') === 'attach') await addLegacyAttachments(env, user, form, id);
+      else await changeClaim(env, user, form, id);
+    }
+    return new Response(null, {status: 303, headers: {Location: `${path}/${savedId}#rincian`}});
+  }
+  if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');
   const {results} = await query(env, 'SELECT id, title, applicant_name, amount, status FROM yg_expense_claims'
     + visibility + ' ORDER BY id DESC', ...bindings).all();
   let selected;
   if (id !== null) {
-    selected = await query(env, 'SELECT * FROM yg_expense_claims' + visibility
-      + (staff ? ' WHERE id=?' : ' AND id=?'), ...bindings, id).first();
+    selected = await readClaim();
     if (!selected) fail(404, 'Klaim tidak ditemukan.');
   }
   return new Response(page(results, selected, user), {headers: {

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
+import {zipSync, strToU8} from 'fflate';
+import {PDFDocument} from 'pdf-lib';
 import {expenseClaimsRoute} from '../src/expense-claims.mjs';
 
 const origin = 'https://staff.yayasangambut.org';
@@ -15,10 +17,33 @@ const sample = {
   evidence_url: 'https://drive.google.com/file/d/bukti/view'
 };
 
+const workbook = zipSync(Object.fromEntries(Object.entries({
+  'xl/workbook.xml': '<workbook><sheets><sheet name="Formulir Klaim" r:id="rId1"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+  'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row><c r="A1"><v>1</v></c></row></sheetData></worksheet>'
+}).map(([name, xml]) => [name, strToU8(xml)])));
+const pdf = await PDFDocument.create();
+pdf.addPage();
+const receipt = await pdf.save();
+
+function attachments(fields = {}) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  form.set('workbook', new File([workbook], 'klaim.xlsx'));
+  form.set('receipts', new File([receipt], 'kuitansi.pdf'));
+  return form;
+}
+
 function setup() {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../migrations/0092_expense_claims.sql', import.meta.url), 'utf8'));
-  const env = {APP_ORIGIN: origin, DB: {
+  db.exec(readFileSync(new URL('../migrations/0094_expense_claim_attachments.sql', import.meta.url), 'utf8'));
+  const files = new Map();
+  const env = {APP_ORIGIN: origin, MEDIA: {
+    put: (key, body) => files.set(key, {body}),
+    get: key => files.get(key),
+    delete: key => files.delete(key)
+  }, DB: {
     prepare(sql) {
       return {bind(...args) {
         const statement = db.prepare(sql);
@@ -35,23 +60,23 @@ function setup() {
   }};
   function call(user, suffix = '', fields, requestOrigin = origin) {
     const req = new Request(origin + route + suffix, fields ? {
-      method: 'POST', headers: {Origin: requestOrigin}, body: new URLSearchParams(fields)
+      method: 'POST', headers: {Origin: requestOrigin}, body: fields instanceof FormData ? fields : new URLSearchParams(fields)
     } : {});
     return expenseClaimsRoute(req, env, user, async request => new Uint8Array(await request.arrayBuffer()));
   }
-  return {call, db};
+  return {call, db, files};
 }
 const reject = (fn, status) => assert.rejects(fn, error => error.status === status);
 
 test('personal tax payment can be claimed without UM and can only be paid after review and approval', async () => {
   const {call, db} = setup();
-  const created = await call(director, '', sample);
+  const created = await call(director, '', attachments(sample));
   assert.equal(created.status, 303);
   const suffix = created.headers.get('Location').slice(route.length).split('#')[0];
   await reject(() => call(staff, suffix), 404);
   await reject(() => call(director, suffix, {action: 'review'}), 409);
   await reject(() => call(director, suffix, {action: 'approve'}), 409);
-  await reject(() => call(director, '', {...sample, expense_reference: 'pribadi-01'}), 409);
+  await reject(() => call(director, '', attachments({...sample, expense_reference: 'pribadi-01'})), 409);
   const review = await Promise.allSettled([
     call(finance, suffix, {action: 'review'}), call(finance, suffix, {action: 'review'})
   ]);
@@ -76,8 +101,39 @@ test('invalid proof and foreign origin are rejected, and returned claims can be 
   await reject(() => call(staff, '', sample, 'https://other.example'), 403);
   await reject(() => call(staff, '', {...sample, evidence_url: 'javascript:alert(1)'}), 400);
   await reject(() => call({...staff, disabled: true}), 403);
-  const created = await call(staff, '', sample);
+  const created = await call(staff, '', attachments(sample));
   const suffix = created.headers.get('Location').slice(route.length).split('#')[0];
   await call(finance, suffix, {action: 'return', reason: 'Cocokkan nominal dengan kuitansi.'});
-  assert.equal((await call(staff, '', {...sample, amount: '68000'})).status, 303);
+  assert.equal((await call(staff, '', attachments({...sample, amount: '68000'}))).status, 303);
+});
+
+test('requires both valid files, keeps downloads private and cleans up rejected duplicate uploads', async () => {
+  const {call, files} = setup();
+  await reject(() => call(director, '', sample), 400);
+  const invalid = attachments(sample);
+  invalid.set('receipts', new File(['not a PDF'], 'kuitansi.pdf'));
+  await reject(() => call(director, '', invalid), 400);
+  assert.equal(files.size, 0);
+  await call(director, '', attachments(sample));
+  await reject(() => call(director, '', attachments(sample)), 409);
+  assert.equal(files.size, 2);
+  await reject(() => call(staff, '/1/files/receipts'), 404);
+  const download = await call(finance, '/1/files/receipts');
+  assert.equal(download.headers.get('Content-Type'), 'application/pdf');
+  assert.deepEqual(new Uint8Array(await download.arrayBuffer()), receipt);
+});
+
+test('the submitter can add files to an existing pending Drive-based claim', async () => {
+  const {call, db, files} = setup();
+  db.prepare(`INSERT INTO yg_expense_claims
+    (applicant_email, applicant_name, title, allocation, expense_date, amount, expense_reference, evidence_url, submitted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(staff.email, staff.name, sample.title, sample.allocation,
+    sample.expense_date, Number(sample.amount), sample.expense_reference, sample.evidence_url, new Date().toISOString());
+  await reject(() => call(finance, '/1', attachments({action: 'attach'})), 409);
+  await call(staff, '/1', attachments({action: 'attach'}));
+  await reject(() => call(staff, '/1', attachments({action: 'attach'})), 409);
+  assert.equal(files.size, 2);
+  const html = await (await call(finance, '/1')).text();
+  assert.match(html, /Bukti pembayaran pribadi/);
+  assert.match(html, /Excel klaim/);
 });
