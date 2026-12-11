@@ -390,7 +390,9 @@ export default function AprilCashflow(){
   onSave={activityClaim=>setBudget((previous:any)=>({...previous,activityClaim}))} />}
  <AprilAdvances />
  <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Ringkasan kas proyek</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
- {s&&<><section className="april-budget-detail"><h3>Serapan per kegiatan</h3>
+ {s&&<><section className="april-budget-detail"><h3>Serapan per pos anggaran</h3>
+  <p><a href="/finance/advances/dayun">Lihat jadwal dan pemetaan anggaran per kegiatan</a></p>
+  <p>Satu pos RAB dapat mencakup beberapa kegiatan atau sesi di timeline WebGIS Dayun.</p>
   <p>Serapan termin dihitung dari nilai klaim kegiatan dibagi pagu termin, termasuk klaim yang belum dibayar.
    Sisa pagu di kolom terakhir memperhitungkan komitmen UM.</p>
   <div className="scroll"><table><thead><tr><th>Kegiatan</th><th className="amount">Pagu proposal</th><th className="amount">Pagu termin</th><th className="amount">UM cair</th><th className="amount">PJUM dilaporkan</th><th className="amount">Nilai klaim</th><th className="amount">Serapan termin</th><th className="amount">Sisa pagu setelah komitmen UM</th></tr></thead>
