@@ -1,4 +1,4 @@
-import {manualJournalForm, readManualJournals} from './finance-manual-journal.mjs';
+import {manualJournalPanel, readManualJournals} from './finance-manual-journal.mjs';
 import {settlementLines,settlementPanel} from './invoice-settlement.mjs';
 import {readIntegratedFinance} from './finance-integration.mjs';
 
@@ -280,7 +280,7 @@ const journalViews = [
 const journalNav = current => '<nav aria-label="Menu pembukuan">' + journalViews.map(([id, label, anchor]) =>
   `<a href="?view=${id}${anchor}"${current === id ? ' aria-current="page"' : ''}>${label}</a>`).join('') + '</nav>';
 
-async function renderJournalWorkspace(env, data, url, view, canPost) {
+async function renderJournalWorkspace(env, data, url, view, canPost, manualUser) {
   const raw = await repaymentSetting(env, staffPostingKey);
   const posting = raw ? JSON.parse(raw) : null;
   const bankPostings = await postedBankEntries(env);
@@ -313,7 +313,8 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
     ];
   });
   const statusOf = entry => entry.posted ? 'posted' : entry.date || entry.underReview ? 'draft' : 'review';
-  const manual = await readManualJournals(env);
+  const manualRecords = await readManualJournals(env, {includePending: !isLedger && !!manualUser});
+  const manual = manualRecords.filter(entry => entry.posted);
   const entries = [...posted, ...postedUM, ...settlements.flatMap(settlementLines), ...manual, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const year = (from || through || data.bankAsOf || dateWib.format(new Date())).slice(0,4);
   const inYear = entry => entry.date?.slice(0,4) === year;
@@ -399,17 +400,18 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
       <th scope="row"><details><summary>${escape(entry.stage)}</summary>
         <p>Debit · ${escape(accountLabel(entry.debit))}</p><p>Kredit · ${escape(accountLabel(entry.credit))}</p>
         <p>Dokumen · ${documents || '—'}</p>${entry.reference ? `<p>Referensi · ${escape(entry.reference)}</p>` : ''}${entry.bankReference ? `<p>Referensi bank · ${escape(entry.bankReference)}</p>` : ''}
+        ${entry.history?.length ? '<ul>' + entry.history.map(event => '<li>' + escape(event.at) + ' · ' + escape(event.by) + ' · ' + escape(({pending:'Diajukan',reviewed:'Diperiksa',returned:'Perlu revisi',posted:'Dibukukan'})[event.status]) + (event.reason ? ' · ' + escape(event.reason) : '') + '</li>').join('') + '</ul>' : ''}
         ${entry.bankId ? `<p>ID mutasi · ${escape(entry.bankId)}</p>` : ''}${action}</details></th>
       <td>${escape(entry.project)}</td><td>${labels[statusOf(entry)]}</td><td class="amount">${money(entry.amount)}</td></tr>`;
   }).join('');
   const total = shown.reduce((sum,entry)=>sum+entry.amount,0);
-  return `${canPost ? manualJournalForm(projects, escape) : ''}${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${filter}<div class="table-wrap"><table>
+  return `${manualUser ? manualJournalPanel(projects, manualRecords, manualUser, escape, money, (label, href) => sourceLink(label, href, url.origin)) : ''}${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${filter}<div class="table-wrap"><table>
     <thead><tr><th>Tanggal transaksi</th><th>Nomor jurnal</th><th>Uraian</th><th>Proyek</th><th>Status</th><th>Nominal per sisi</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="6">Belum ada entri untuk pilihan ini.</td></tr>'}</tbody>
     <tfoot><tr><th scope="row" colspan="5">Total per sisi</th><td>${money(total)}</td></tr></tfoot></table></div></section>`;
 }
 
-export async function financeJournalRoute(req, env, {canPost = false} = {}) {
+export async function financeJournalRoute(req, env, {canPost = false, manualUser = null} = {}) {
   const headers = {'Cache-Control': 'private, no-store'};
   if (req.method !== 'GET') {
     return new Response('Metode tidak didukung.', {status: 405, headers: {...headers, Allow: 'GET'}});
@@ -507,7 +509,7 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
     ['Uang muka belum diselesaikan', project.outstanding],
     ['Penggantian biaya terutang', project.overrun],
   ];
-  const workspaceContent = workspace ? await renderJournalWorkspace(env, data, url, workspace, canPost) : '';
+  const workspaceContent = workspace ? await renderJournalWorkspace(env, data, url, workspace, canPost, manualUser) : '';
   const staffRepaymentSection = projectId === 'Piutang' && !requestId ? await renderStaffRepaymentDrafts(env, canPost) : '';
   const projectContent = staffRepaymentSection || `<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#bagan-akun">Bagan Akun</a><a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}

@@ -367,8 +367,8 @@ async function route(req,env,ctx){
     if(url.pathname==='/finance/journal/invoice-settlement')return postInvoiceSettlement(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/verified-advance')return postVerifiedAdvance(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/staff-repayments')return postStaffRepayments(req,env,financeOwner(u)?u.email:null);
-    if(url.pathname==='/finance/journal/manual')return postManualJournal(req,env,financeOwner(u)?u.email:null);
-    if(url.pathname==='/finance/journal')return financeJournalRoute(req,env,{canPost:financeOwner(u)});
+    if(url.pathname==='/finance/journal/manual')return postManualJournal(req,env,u);
+    if(url.pathname==='/finance/journal')return financeJournalRoute(req,env,{canPost:financeOwner(u),manualUser:u});
     if(url.pathname==='/finance/integration/api')return financeIntegrationRoute(req,env,u);
     if(url.pathname==='/finance/email-sync')return financeEmailSync(req,env,headers);
     const response=await env.FINANCE.fetch(new Request(req,{headers}));
