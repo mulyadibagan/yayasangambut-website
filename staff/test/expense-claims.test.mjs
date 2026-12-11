@@ -34,10 +34,13 @@ function attachments(fields = {}) {
   return form;
 }
 
-function setup() {
+const numberMigration = readFileSync(new URL('../migrations/0095_expense_claim_numbers.sql', import.meta.url), 'utf8');
+
+function setup({numbered = true} = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../migrations/0092_expense_claims.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0094_expense_claim_attachments.sql', import.meta.url), 'utf8'));
+  if (numbered) db.exec(numberMigration);
   const files = new Map();
   const env = {APP_ORIGIN: origin, MEDIA: {
     put: (key, body) => files.set(key, {body}),
@@ -136,4 +139,23 @@ test('the submitter can add files to an existing pending Drive-based claim', asy
   const html = await (await call(finance, '/1')).text();
   assert.match(html, /Bukti pembayaran pribadi/);
   assert.match(html, /Excel klaim/);
+});
+
+test('KPB numbering starts at one after the old withdrawn claim and is never reused', async () => {
+  const {call, db} = setup({numbered: false});
+  const insert = db.prepare(`INSERT INTO yg_expense_claims
+    (applicant_email, applicant_name, title, allocation, expense_date, amount, expense_reference, evidence_url, submitted_at, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const [reference, status] of [['LEGACY-1', 'withdrawn'], ['LEGACY-2', 'submitted']]) {
+    insert.run(staff.email, staff.name, sample.title, sample.allocation, sample.expense_date,
+      Number(sample.amount), reference, sample.evidence_url, new Date().toISOString(), status);
+  }
+  db.exec(numberMigration);
+  assert.match(await (await call(staff, '/2')).text(), /Klaim KPB 1/);
+  assert.match(await (await call(staff, '/1')).text(), /Klaim Arsip 1/);
+  await call(staff, '', attachments(sample));
+  await call(staff, '/3', {action: 'withdraw'});
+  await call(staff, '', attachments(sample));
+  assert.deepEqual(db.prepare('SELECT claim_number FROM yg_expense_claims ORDER BY id').all()
+    .map(row => row.claim_number), [null, 1, 2, 3]);
 });

@@ -19,6 +19,7 @@ const statuses = {
   withdrawn: 'Ditarik'
 };
 const currency = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', maximumFractionDigits: 0});
+const claimLabel = row => row.claim_number === null ? `Arsip ${row.id}` : `KPB ${row.claim_number}`;
 const jakartaDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Jakarta'});
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -115,8 +116,9 @@ async function createClaim(env, user, form) {
   return claimAttachments(env, form, async attachments => {
     const result = await query(env, `INSERT INTO yg_expense_claims
       (applicant_email, applicant_name, title, allocation, expense_date, amount, expense_reference,
-       evidence_url, submitted_at, attachments)
-      VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?) ON CONFLICT DO NOTHING`, ...values, attachments).run();
+       evidence_url, submitted_at, attachments, claim_number)
+      VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?,
+        (SELECT COALESCE(MAX(claim_number), 0) + 1 FROM yg_expense_claims)) ON CONFLICT DO NOTHING`, ...values, attachments).run();
     if (!result.meta.changes) fail(409, 'Referensi pembayaran pribadi ini sudah tercatat pada klaim aktif Anda.');
     return result.meta.last_row_id;
   });
@@ -204,7 +206,7 @@ function claimDetail(row, user) {
   const time = new Intl.DateTimeFormat('id-ID', {timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short'});
   const attachments = JSON.parse(row.attachments || '{}');
   const canAttach = !row.attachments && row.status === 'submitted' && row.applicant_email === user.email.toLowerCase();
-  return `<h2>Klaim PG-${row.id} · ${escape(row.title)}</h2>
+  return `<h2>Klaim ${claimLabel(row)} · ${escape(row.title)}</h2>
     <p>${escape(row.applicant_name)} · ${escape(row.allocation)} · ${statuses[row.status]}</p>
     <p>Pembayaran pribadi ${row.expense_date} · ${escape(row.expense_reference)} · <strong>${currency.format(row.amount)}</strong></p>
     <ul>${Object.entries(attachmentTypes).filter(([kind]) => attachments[kind]).map(([kind, {label}]) =>
@@ -242,7 +244,7 @@ function page(rows, selected, user) {
     </form></details>
     <h2>Daftar klaim</h2>
     <div class="panel scroll"><table><thead><tr><th>Nomor</th><th>Keperluan</th><th>Pengaju</th><th>Nominal</th><th>Status</th></tr></thead>
-    <tbody>${rows.length ? rows.map(row => `<tr><td><a href="${path}/${row.id}#rincian">PG-${row.id}</a></td>
+    <tbody>${rows.length ? rows.map(row => `<tr><td><a href="${path}/${row.id}#rincian">${claimLabel(row)}</a></td>
     <td>${escape(row.title)}</td><td>${escape(row.applicant_name)}</td><td>${currency.format(row.amount)}</td>
     <td>${statuses[row.status]}</td></tr>`).join('') : '<tr><td colspan="5">Belum ada klaim.</td></tr>'}</tbody></table></div>
     <section class="panel" id="rincian" aria-label="Rincian klaim">${claimDetail(selected, user)}</section>
@@ -297,7 +299,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited) {
     return new Response(null, {status: 303, headers: {Location: `${path}/${savedId}#rincian`}});
   }
   if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');
-  const {results} = await query(env, 'SELECT id, title, applicant_name, amount, status FROM yg_expense_claims'
+  const {results} = await query(env, 'SELECT id, claim_number, title, applicant_name, amount, status FROM yg_expense_claims'
     + visibility + ' ORDER BY id DESC', ...bindings).all();
   let selected;
   if (id !== null) {
