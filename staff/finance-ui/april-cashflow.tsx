@@ -337,23 +337,29 @@ function AprilTimelineBudget({timeline,budgets,claim}:{
  const shown=new Set<string>();
  const budgetRow=(row:ActivityBudget)=>{
   const claimAmount=claim?.get(row.code)??0;
-  return <tr key={row.code} id={'april-budget-'+row.code}>
-   <th scope="row" colSpan={2}>Pos RAB {row.code} · {row.name}</th><td>{row.management?'Dana jasa':'Dana kegiatan'}</td>
-   <td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td>
-   <td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reportDraft??0)}</td>
-   <td className="amount">{money(row.reported)}</td><td className="amount">{claim?money(claimAmount):'—'}</td>
-   <td className="amount">{claim?percent(claimAmount,row.periodBudget):'—'}</td>
-   <td className="amount">{row.remaining===null?'—':money(row.remaining)}</td>
-  </tr>;
+  const metrics=[
+   ['Pagu proposal',money(row.annualBudget)],['Pagu termin',money(row.periodBudget)],
+   ['UM cair',money(row.legacyUm+row.disbursed)],['Draf PJUM',money(row.reportDraft??0)],
+   ['PJUM dilaporkan',money(row.reported)],['Nilai klaim',claim?money(claimAmount):'—'],
+   ['Serapan termin',claim?percent(claimAmount,row.periodBudget):'—'],
+   ['Sisa pagu',row.remaining===null?'—':money(row.remaining)]
+  ];
+  return <article className="dayun-budget-position" key={row.code} id={'april-budget-'+row.code}>
+   <div className="dayun-budget-title"><strong>Pos RAB {row.code} · {row.name}</strong>
+    <span>{row.management?'Dana jasa':'Dana kegiatan'}</span></div>
+   <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+  </article>;
  };
  const scheduleRows=timeline?.map(item=>{
   const row=item.budgetCode?byCode.get(item.budgetCode):undefined;
   const first=!!row&&!shown.has(row.code);
   if(row)shown.add(row.code);
   return <Fragment key={item.code}>
-   {item.group&&<tr><th colSpan={11}>{item.group}</th></tr>}
-   <tr><th scope="row">{item.code} · {item.title}</th><td>{item.months}</td>
-    <td>{row?<a href={'#april-budget-'+row.code}>{row.code}</a>:'—'}</td><td colSpan={8}>{item.state}</td></tr>
+   {item.group&&<h4>{item.group}</h4>}
+   <div className="dayun-schedule-activity">
+    <strong>{item.code} · {item.title}</strong><span>{item.months}</span>
+    <span>{row&&<><a href={'#april-budget-'+row.code}>RAB {row.code}</a> · </>}{item.state}</span>
+   </div>
    {first&&row&&budgetRow(row)}
   </Fragment>;
  });
@@ -363,15 +369,25 @@ function AprilTimelineBudget({timeline,budgets,claim}:{
   <p><a href="https://webgisyg.id/dayun.html#perjalanan-program">Timeline WebGIS Dayun</a> · <a href="/finance/advances/dayun">Jadwal dan pemetaan anggaran</a></p>
   <p>Pagu dan transaksi ditampilkan satu kali pada baris pos RAB. Serapan termin dihitung dari nilai klaim dibagi pagu termin. Sisa pagu memperhitungkan komitmen UM.</p>
   {!timeline&&<p role="status">Timeline WebGIS sementara belum dapat dimuat. Rincian pos RAB tetap tersedia.</p>}
-  <div className="scroll"><table><thead><tr>
-   <th>Kegiatan / pos RAB</th><th>Jadwal WebGIS</th><th>Pos / dana</th>
-   <th>Pagu proposal</th><th>Pagu termin</th><th>UM cair</th><th>Draf PJUM</th><th>PJUM dilaporkan</th>
-   <th>Nilai klaim</th><th>Serapan termin</th><th>Sisa pagu setelah komitmen UM</th>
-  </tr></thead><tbody>
+  <div className="dayun-schedule-budget">
    {scheduleRows}
-   {!!timeline&&remaining.length>0&&<tr><th colSpan={11}>Pos RAB lainnya</th></tr>}
+   {!!timeline&&remaining.length>0&&<h4>Pos RAB lainnya</h4>}
    {remaining.map(budgetRow)}
-  </tbody></table></div>
+  </div>
+  <style>{`
+   .dayun-schedule-budget{min-width:0;font-size:.875rem}
+   .dayun-schedule-budget h4{margin:1rem 0 .25rem;padding:.45rem .65rem;background:#e9f1ec;color:#234437;border-radius:.35rem}
+   .dayun-schedule-activity{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) minmax(0,.75fr);gap:.25rem .75rem;padding:.45rem .65rem;border-bottom:1px solid #e1e9e4}
+   .dayun-schedule-budget :is(strong,span,dt,dd){min-width:0;overflow-wrap:anywhere}
+   .dayun-budget-position{min-width:0;margin:.25rem 0 .4rem;padding:.5rem .65rem;background:#f4f8f5;border:1px solid #d9e6dd;border-radius:.4rem;scroll-margin-top:1rem}
+   .dayun-budget-title{display:flex;flex-wrap:wrap;gap:.2rem .7rem;align-items:baseline}
+   .dayun-budget-title span,.dayun-budget-position dt{color:#476457;font-size:.78rem}
+   .dayun-budget-position dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6.75rem),1fr));gap:.4rem .75rem;margin:.4rem 0 0}
+   .dayun-budget-position dl>div{min-width:0}
+   .dayun-budget-position dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+   @media(max-width:650px){.dayun-schedule-activity{grid-template-columns:repeat(2,minmax(0,1fr))}.dayun-schedule-activity>strong{grid-column:1 / -1}}
+   @media(max-width:380px){.dayun-schedule-activity{grid-template-columns:minmax(0,1fr)}}
+  `}</style>
  </section>;
 }
 export default function AprilCashflow(){
