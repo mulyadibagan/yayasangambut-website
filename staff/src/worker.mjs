@@ -1,7 +1,7 @@
 import {postManualJournal} from './finance-manual-journal.mjs';
 import {postInvoiceSettlement} from './invoice-settlement.mjs';
 import {bankImportRoute} from './finance-bank-import.mjs';
-import {financeJournalRoute,postStaffRepayments,postVerifiedAdvance,postPriorMonthJournals} from './finance-journal.mjs';
+import {financeJournalRoute,postStaffRepayments,postVerifiedAdvance,postPriorMonthJournals,postBankNote} from './finance-journal.mjs';
 import {proposals} from './proposals.mjs';
 import {syncDonationDrive} from './donation-drive.mjs';
 import {donationsRoute} from './donations.mjs';
@@ -368,7 +368,8 @@ async function route(req,env,ctx){
     if(url.pathname==='/finance/journal/verified-advance')return postVerifiedAdvance(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/staff-repayments')return postStaffRepayments(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/manual')return postManualJournal(req,env,financeOwner(u)?u.email:null);
-    if(url.pathname==='/finance/journal')return financeJournalRoute(req,env,{canPost:financeOwner(u)});
+    if(url.pathname==='/finance/journal/bank-note')return postBankNote(req,env,u);
+    if(url.pathname==='/finance/journal')return financeJournalRoute(req,env,{canPost:financeOwner(u),user:u});
     if(url.pathname==='/finance/integration/api')return financeIntegrationRoute(req,env,u);
     if(url.pathname==='/finance/email-sync')return financeEmailSync(req,env,headers);
     const response=await env.FINANCE.fetch(new Request(req,{headers}));

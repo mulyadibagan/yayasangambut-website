@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
-import {financeJournalRoute, journalPreview} from '../src/finance-journal.mjs';
+import {financeJournalRoute, journalPreview, postBankNote} from '../src/finance-journal.mjs';
 
 function preview(amount, approved, refund, reimbursement, paid = true) {
   return journalPreview({requests: [{
@@ -46,16 +47,17 @@ test('preview rejects modification and does not consult the database', async () 
 
 test('Mandiri reconciliation compares the same cutoff and counts split allocations once', async () => {
   const history = {
-    coverage: [{year: '2026', from: '2026-11-01', to: '2026-11-30', opening: 100000, ending: 125000}],
+    coverage: [{year: '2026', from: '2026-11-01', to: '2026-11-30', opening: 100000, ending: 125000, incoming:30000, outgoing:5000, difference:0}],
     rows: [
-      {year: '2026', id: '2026:1:0', date: '2026-11-01', credit: 10000, debit: 0, description: 'Pembayaran termin', project: 'APRIL'},
-      {year: '2026', id: '2026:1:1', date: '2026-11-01', credit: 20000, debit: 0, description: 'Pembayaran termin', project: 'YG'},
-      {year: '2026', id: '2026:2', date: '2026-11-25', credit: 0, debit: 5000, description: '<Biaya bank>'},
+      {year: '2026', id: '2026:1:0', date: '2026-11-01', credit: 10000, debit: 0, description: 'Pembayaran termin', project: 'APRIL', evidence: [{label:'Invoice <termin>', url:'https://drive.google.com/file/d/invoice/view', origin:'email'}]},
+      {year: '2026', id: '2026:1:1', date: '2026-11-01', credit: 20000, debit: 0, description: 'Pembayaran termin', project: 'YG', evidence: [{label:'Invoice <termin>', url:'https://drive.google.com/file/d/invoice/view'}, {label:'Bukti palsu', url:'https://drive.google.com.example.test/file'}]},
+      {year: '2026', id: '2026:2:0', date: '2026-11-25', credit: 0, debit: 3000, description: '<Biaya bank>', project:'SPM-CLS', reference:'00123456'},
+      {year: '2026', id: '2026:2:1', date: '2026-11-25', credit: 0, debit: 2000, description: '<Biaya bank>', project:'PENABULU', reference:'00123456'},
     ],
   };
   const opening = {rows: [{code: '1102', d: 1000, c: 0}]};
   const postings = [
-    {bankId: '2026:1:0', date: '2026-11-01', debit: '1102 · Bank', credit: 'Piutang', amount: 30000, source: 'JV-1'},
+    {bankId: '2026:1:0', date: '2026-11-01', debit: '1102 · Bank', credit: 'Piutang', amount: 30000, source: 'JV-1', advance:'UM-001', url:'/finance/advances?id=um-1'},
     {bankId: '2026:3', date: '2026-12-01', debit: '1102 · Bank', credit: 'Piutang', amount: 50000, source: 'JV-2'},
   ];
   const env = {DB: {prepare(sql) {
@@ -66,7 +68,17 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
     if (sql.includes("GLOB 'journal_bank_posting:*'")) return {
       all: async () => ({results: postings.map(value => ({setting_value: JSON.stringify(value)}))}),
     };
-    if (sql.includes('journal_manual:')) return {all: async () => ({results: []})};
+    if (sql.includes('journal_manual:') || sql.includes('yg_advance_requests')) return {all: async () => ({results: []})};
+    if (sql.includes('FROM finance_requests')) return {all: async () => ({results: [
+      {id:'um-spm', type:'UM', documentNumber:'UM-SPM', project:'SPMCLS', amount:30, status:'Dicairkan',
+        documentUrl:'/finance/advances?id=um-spm', paymentDate:'2026-11-25', paymentReference:'123456'},
+      {id:'pjum-spm', type:'PJUM', parentUmId:'um-spm', documentNumber:'PJUM-SPM', project:'SPMCLS', amount:30,
+        documentUrl:'https://drive.google.com/file/d/pjum/view'},
+      {id:'um-pen', type:'UM', documentNumber:'UM-PEN', project:'PENABULU', amount:20, status:'Dicairkan',
+        paymentDate:'2026-11-25', paymentReference:'654321'},
+    ]})};
+    if (sql.includes('FROM finance_settings')) return {first: async () => sql.includes('finance_bank_history_v1')
+      ? {setting_value: JSON.stringify(history)} : null};
     throw Error('Unexpected query: ' + sql);
   }}};
   const page = async query => {
@@ -79,17 +91,84 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
   assert.match(pending, /Saldo Buku Besar · 1102<\/dt><dd>Rp\s*1\.300,00/);
   assert.match(pending, /Buku Besar<\/dt><dd>-Rp\s*50,00/);
   assert.match(pending, /&lt;Biaya bank&gt;/);
+  assert.match(pending, /SPM-CLS ·\s+Kas keluar Rp\s*30,00 · UM cocok/);
+  assert.match(pending, /id=um-spm">UM-SPM<\/a>/);
+  assert.match(pending, /PJUM-SPM<\/a>/);
+  assert.match(pending, /PENABULU ·\s+Kas keluar Rp\s*20,00 · UM belum terkonfirmasi/);
+  assert.doesNotMatch(pending, /UM-PEN/);
   assert.doesNotMatch(pending, /Pembayaran termin/);
   const all = await page('&mutasi=semua');
   assert.match(all, /Cocok dengan jurnal/);
   assert.match(all, /APRIL, YG/);
   assert.match(all, /#JV-1/);
+  assert.match(all, /Bukti tertaut \(2\)/);
+  assert.match(all, /Invoice &lt;termin&gt;<\/a> · Email/);
+  assert.match(all, /UM-001<\/a> · Finance WEBYG/);
+  assert.doesNotMatch(all, /Bukti palsu/);
+  assert.match(pending, /Bukti belum tertaut ke mutasi/);
 
   const earlier = await page('&sampai=2026-11-10');
   assert.match(earlier, /0 dari 1 mutasi perlu ditelusuri/);
   assert.match(earlier, /Saldo register Mandiri<\/dt><dd>Rp\s*1\.300,00/);
   assert.match(earlier, /Selisih · register dikurangi Buku Besar<\/dt><dd>Rp\s*0,00/);
 
+  const filtered = await page('&mutasi=semua&cari=123456%20SPM-CLS&bulan=2026-11&bukti=belum');
+  assert.match(filtered, /Menampilkan 1 mutasi/);
+  assert.match(filtered, /Rp\s*1\.250,00/);
+  assert.match(filtered, /&lt;Biaya bank&gt;/);
+  assert.doesNotMatch(filtered, /Pembayaran termin/);
+  assert.match(filtered, /Hapus filter/);
+  const noResult = await page('&mutasi=semua&cari=123456&bukti=ada');
+  assert.match(noResult, /Menampilkan 0 mutasi/);
+
   opening.rows = [];
   assert.match(await page(''), /Belum dapat dihitung/);
+});
+
+test('Mandiri notes record both Finance roles, reject stale mutations, and deduplicate retries', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY, setting_value TEXT)');
+  const insert = db.prepare('INSERT OR REPLACE INTO finance_settings VALUES (?,?)');
+  const env = {DB:{prepare(sql) {
+    const bind = (...args) => ({
+      first: () => db.prepare(sql).get(...args),
+      all: () => ({results:db.prepare(sql).all(...args)}),
+      run: () => ({meta:db.prepare(sql).run(...args)}),
+    });
+    return {...bind(), bind};
+  }}};
+  const origin = 'https://staff.example';
+  const row = {id:'2026:12', year:'2026', date:'2026-11-20', reference:'123456', debit:5000, credit:0,
+    project:'YG', description:'Mutasi pemeriksaan'};
+  const history = {rows:[row], coverage:[{year:'2026', from:row.date, to:row.date, opening:5000, ending:0}]};
+  const saveRegister = () => insert.run('finance_bank_history_v1', JSON.stringify(history));
+  saveRegister();
+  const owner = {email:'mulyadi@yayasangambut.org', role:'admin'};
+  const finance = {email:'rienaprasiddha@yayasangambut.org', role:'staff'};
+  const signature = JSON.stringify([[row.id,row.date,row.reference,row.debit,row.credit,row.project,row.description]]);
+  const token = crypto.randomUUID();
+  const post = (user, values = {}, requestOrigin = origin) => postBankNote(
+    new Request(origin + '/finance/journal/bank-note', {method:'POST', headers:{Origin:requestOrigin},
+      body:new URLSearchParams({bankId:row.id, signature, token, note:'Periksa <bukti>', cari:'123456', ...values})}), env, user);
+  assert.equal((await post(null)).status, 403);
+  assert.equal((await post(finance, {}, 'https://other.example')).status, 403);
+  assert.equal((await post(finance, {note:' '})).status, 400);
+  const result = await post(owner);
+  assert.equal(result.status, 303);
+  assert.match(result.headers.get('Location'), /cari=123456#mutasi-2026%3A12$/);
+  assert.equal((await post(owner)).status, 303);
+  assert.equal((await post(finance, {token:crypto.randomUUID(), note:'Sedang ditelusuri'})).status, 303);
+  row.project = 'APRIL';
+  saveRegister();
+  assert.equal((await post(finance, {token:crypto.randomUUID()})).status, 409);
+
+  const page = await financeJournalRoute(new Request(origin + result.headers.get('Location')), env, {user:finance});
+  assert.equal(page.status, 200);
+  const rendered = await page.text();
+  assert.match(rendered, /Catatan pemeriksaan \(2\)/);
+  assert.match(rendered, /Periksa &lt;bukti&gt;/);
+  assert.match(rendered, /Sedang ditelusuri/);
+  assert.match(rendered, /Versi mutasi sebelumnya/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'").get().n, 0);
+  db.close();
 });

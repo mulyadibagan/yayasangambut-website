@@ -161,7 +161,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
  return {records:list,projects,totals,warnings,cashAvailable:!!history,bankAsOf:history?.to||null,bankClosing:coverage.at(-1)?.ending??null,coverage};
 }
 
-export async function readIntegratedFinance(env,archive,{includeApprovalEvents=false}={}){
+export async function readIntegratedFinance(env,archive,{includeApprovalEvents=false,reconcileAdvances=true}={}){
  if(!archive)archive=(await env.DB.prepare('SELECT * FROM finance_requests').all()).results;
  const setting=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();
  const reconciliation=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first();
@@ -171,7 +171,7 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
   const config=reconciliation?JSON.parse(reconciliation.setting_value):{};
   history.verifiedReturns=[...(config.umReturns||[]),...(config.reportedUmReturns||[])];
  }
- if(history?.rows?.length){
+ if(reconcileAdvances&&history?.rows?.length){
   const {reconcileAdvanceDisbursements}=await import('./advances.mjs');
   await reconcileAdvanceDisbursements(env,history);
  }

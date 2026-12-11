@@ -12,5 +12,5 @@ export function receiptEvidence(receipt,fallback){
  const archived=url?.origin==='https://drive.google.com' && url.pathname.startsWith('/file/d/');
  if(!archived && !fallback)return null;
  return {label:'Kuitansi DON/'+receipt.created_at.slice(0,4)+'/'+String(receipt.seq).padStart(5,'0'),
-         url:archived?url.href:fallback};
+         url:archived?url.href:fallback, origin:'system'};
 }
