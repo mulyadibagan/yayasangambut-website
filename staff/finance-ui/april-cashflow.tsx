@@ -49,6 +49,30 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   return active?null:el;
  })}<style>{'.dossier-rollforward .april-metric-value{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.april-budget-detail{margin:16px 0;border-top:1px solid #dbe3de;padding-top:16px}.april-budget-detail summary{cursor:pointer;font-weight:700}.april-budget-detail table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:12px}.april-budget-detail th,.april-budget-detail td{padding:10px 12px;border-bottom:1px solid #e3e9e5;text-align:left}.april-budget-detail .amount{text-align:right;white-space:nowrap}.april-budget-detail .scroll{overflow:auto}@media(max-width:640px){.april-budget-detail th,.april-budget-detail td{padding:8px}}'}</style></section>;
 }
+function AprilMobileTableStyles(){
+ return <style>{`
+  .april-mobile-field{display:none}
+  @media(max-width:640px){
+   .april-budget-detail .april-mobile-fit{min-width:0}
+   .april-budget-detail .april-mobile-fit table{min-width:0;table-layout:fixed}
+   .april-budget-detail .april-mobile-fit th,.april-budget-detail .april-mobile-fit td{
+    overflow-wrap:anywhere;white-space:normal;
+   }
+   .april-mobile-fit:not(.april-mobile-stack) .amount{width:42%}
+   .april-mobile-stack table,.april-mobile-stack tbody{display:block}
+   .april-mobile-stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+   .april-mobile-stack tbody tr{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem .75rem;
+    padding:.7rem;margin-bottom:.55rem;border:1px solid #d9e6dd;border-radius:.4rem;
+   }
+   .april-budget-detail .april-mobile-stack tbody :is(th,td){display:block;min-width:0;padding:0;border:0;text-align:left}
+   .april-mobile-stack tbody [data-mobile-wide]{grid-column:1 / -1}
+   .april-mobile-field{display:block;font-size:.8rem;color:#476457;font-weight:600}
+   #klaim-kegiatan form :is(input,select){max-width:100%;box-sizing:border-box}
+   #klaim-kegiatan .april-mobile-stack input{width:100%;min-width:0}
+  }
+ `}</style>;
+}
 type ProjectAdvance={id:string;number:string;activity:string;total:number;status:string;paidDate:string|null;paymentReference:string|null};
 const advanceStatus:Record<string,string>={draft:'Draf UM',returned:'UM dikembalikan',submitted:'Pemeriksaan Keuangan',checked:'Persetujuan Direktur',approved:'Siap dicairkan',disbursed:'Menunggu PJUM',pjum_draft:'Draf PJUM',pjum_returned:'PJUM dikembalikan',pjum_submitted:'Pemeriksaan PJUM',pjum_checked:'Persetujuan PJUM',settlement:'Penyelesaian selisih',closed:'Selesai',cancelled:'Dibatalkan'};
 function AprilAdvances(){
@@ -63,8 +87,15 @@ function AprilAdvances(){
  },[]);
  return <section className="april-budget-detail"><h3>Uang muka kegiatan</h3>
   {error?<p role="alert">{error}</p>:records===null?<p role="status">Memuat pengajuan UM…</p>:records.length===0?<p>Belum ada pengajuan UM yang dapat ditampilkan.</p>:
-   <div className="scroll"><table><thead><tr><th>Nomor UM</th><th>Kegiatan</th><th>Status</th><th>Tanggal pencairan</th><th>Referensi pencairan</th><th className="amount">Nilai UM</th></tr></thead>
-   <tbody>{records.map(row=><tr key={row.id}><td><a href={'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(row.id)}>{row.number}</a></td><td>{row.activity}</td><td>{advanceStatus[row.status]||row.status}</td><td>{row.paidDate?date(row.paidDate):"—"}</td><td>{row.paymentReference||"—"}</td><td className="amount">{money(row.total)}</td></tr>)}</tbody></table></div>}
+   <div className="april-mobile-fit april-mobile-stack"><table role="table"><thead role="rowgroup"><tr role="row"><th>Nomor UM</th><th>Kegiatan</th><th>Status</th><th>Tanggal pencairan</th><th>Referensi pencairan</th><th className="amount">Nilai UM</th></tr></thead>
+   <tbody role="rowgroup">{records.map(row=><tr key={row.id} role="row">
+    <th scope="row" role="rowheader" data-mobile-wide><span className="april-mobile-field" aria-hidden="true">Nomor UM</span><a href={'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(row.id)}>{row.number}</a></th>
+    <td role="cell" data-mobile-wide>{row.activity}</td>
+    <td role="cell"><span className="april-mobile-field" aria-hidden="true">Status</span>{advanceStatus[row.status]||row.status}</td>
+    <td role="cell"><span className="april-mobile-field" aria-hidden="true">Tanggal pencairan</span>{row.paidDate?date(row.paidDate):'—'}</td>
+    <td role="cell"><span className="april-mobile-field" aria-hidden="true">Referensi pencairan</span>{row.paymentReference||'—'}</td>
+    <td role="cell" className="amount"><span className="april-mobile-field" aria-hidden="true">Nilai UM</span>{money(row.total)}</td>
+   </tr>)}</tbody></table></div>}
  </section>;
 }
 type MonthlyBankRow = {date?:string|null; description:string; credit:number; debit:number; funding?:'services'|'activities'};
@@ -295,7 +326,7 @@ function AprilActivityClaim({claim, budget, budgetVersion, activities, onSave}:{
  return <section className="april-budget-detail" id="klaim-kegiatan" aria-labelledby="april-claim-title">
   <h3 id="april-claim-title">Klaim dana kegiatan</h3>
   {claim?<><p>{claim.period} · <strong>{claimStatuses[claim.status]}</strong></p>
-  <div className="scroll"><table><thead><tr><th scope="col">Ringkasan</th><th scope="col" className="amount">Nilai</th></tr></thead>
+  <div className="april-mobile-fit"><table><thead><tr><th scope="col">Ringkasan</th><th scope="col" className="amount">Nilai</th></tr></thead>
    <tbody>
     <tr><th scope="row">Pagu seluruh kegiatan termin · {date(budget.periodStart)} – {date(budget.periodEnd)}</th><td className="amount">{money(budget.periodTotal)}</td></tr>
     <tr><th scope="row">Pagu kegiatan yang tercantum dalam klaim</th><td className="amount">{money(coveredBudget)}</td></tr>
@@ -304,7 +335,7 @@ function AprilActivityClaim({claim, budget, budgetVersion, activities, onSave}:{
     <tr><th scope="row">Klaim terhadap pagu kegiatan yang diklaim</th><td className="amount">{percent(total,coveredBudget)}</td></tr>
     <tr><th scope="row">Selisih pagu termin terhadap klaim</th><td className="amount">{money(budget.periodTotal-total)}</td></tr>
    </tbody></table></div>
-  <details><summary>Rincian klaim per kegiatan</summary><div className="scroll">
+  <details><summary>Rincian klaim per kegiatan</summary><div className="april-mobile-fit">
    <table><thead><tr><th scope="col">Kegiatan</th><th scope="col" className="amount">Nilai klaim</th></tr></thead>
     <tbody>{claim.items.map(item=><tr key={item.code}><th scope="row">{item.code} · {names.get(item.code)??'Kode di luar anggaran terkini'}</th><td className="amount">{money(item.amount)}</td></tr>)}</tbody>
    </table></div></details>
@@ -318,9 +349,10 @@ function AprilActivityClaim({claim, budget, budgetVersion, activities, onSave}:{
      {Object.entries(claimStatuses).map(([key,label])=><option key={key} value={key}>{label}</option>)}
     </select></label></p>
     <p><label>Tautan dokumen Google Drive <input name="document" type="url" maxLength={1000} defaultValue={claim?.document} required /></label></p>
-    <div className="scroll"><table><thead><tr><th>Kegiatan</th><th className="amount">Pagu termin</th><th>Nominal klaim (Rp)</th></tr></thead>
-     <tbody>{activities.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.periodBudget)}</td>
-      <td><input type="number" min={0} max={10000000000} step={1} name={'amount:'+row.code}
+    <div className="april-mobile-fit april-mobile-stack"><table role="table"><thead role="rowgroup"><tr role="row"><th>Kegiatan</th><th className="amount">Pagu termin</th><th>Nominal klaim (Rp)</th></tr></thead>
+     <tbody role="rowgroup">{activities.map(row=><tr key={row.code} role="row"><th scope="row" role="rowheader" data-mobile-wide>{row.code} · {row.name}</th>
+      <td role="cell" className="amount"><span className="april-mobile-field" aria-hidden="true">Pagu termin</span>{money(row.periodBudget)}</td>
+      <td role="cell"><span className="april-mobile-field" aria-hidden="true">Nominal klaim (Rp)</span><input type="number" min={0} max={10000000000} step={1} name={'amount:'+row.code}
        aria-label={'Nominal klaim '+row.code+' '+row.name} defaultValue={amounts.get(row.code)??''} /></td></tr>)}</tbody>
     </table></div>
     <button type="submit" disabled={saving}>{saving?'Menyimpan…':'Simpan klaim'}</button>
@@ -344,11 +376,16 @@ function AprilTimelineBudget({timeline,budgets,claim}:{
    ['Serapan termin',claim?percent(claimAmount,row.periodBudget):'—'],
    ['Sisa pagu',row.remaining===null?'—':money(row.remaining)]
   ];
-  return <article className="dayun-budget-position" key={row.code} id={'april-budget-'+row.code}>
-   <div className="dayun-budget-title"><strong>Pos RAB {row.code} · {row.name}</strong>
-    <span>{row.management?'Dana jasa':'Dana kegiatan'}</span></div>
-   <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-  </article>;
+  return <details className="dayun-budget-position" key={row.code} id={'april-budget-'+row.code}>
+   <summary>Rincian RAB {row.code}
+    {(row.reportDraft??0)>0&&<span className="dayun-budget-draft">Draf PJUM {money(row.reportDraft)}</span>}
+   </summary>
+   <div className="dayun-budget-body">
+    <p><strong>{row.name}</strong> · {row.management?'Dana jasa':'Dana kegiatan'}</p>
+    <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    <p>Serapan termin dihitung dari nilai klaim. Sisa pagu memperhitungkan komitmen UM.</p>
+   </div>
+  </details>;
  };
  const scheduleRows=timeline?.map(item=>{
   const row=item.budgetCode?byCode.get(item.budgetCode):undefined;
@@ -358,7 +395,9 @@ function AprilTimelineBudget({timeline,budgets,claim}:{
    {item.group&&<h4>{item.group}</h4>}
    <div className="dayun-schedule-activity">
     <strong>{item.code} · {item.title}</strong><span>{item.months}</span>
-    <span>{row&&<><a href={'#april-budget-'+row.code}>RAB {row.code}</a> · </>}{item.state}</span>
+    <span className="dayun-schedule-source">{row&&!first&&<><a href={'#april-budget-'+row.code}>RAB {row.code}</a> · </>}
+     {item.state==='Pos dengan pagu Termin 1'?'Termin 1':item.state}
+    </span>
    </div>
    {first&&row&&budgetRow(row)}
   </Fragment>;
@@ -367,7 +406,6 @@ function AprilTimelineBudget({timeline,budgets,claim}:{
  return <section className="april-budget-detail">
   <h3>Jadwal dan serapan APRIL Dayun</h3>
   <p><a href="https://webgisyg.id/dayun.html#perjalanan-program">Timeline WebGIS Dayun</a> · <a href="/finance/advances/dayun">Jadwal dan pemetaan anggaran</a></p>
-  <p>Pagu dan transaksi ditampilkan satu kali pada baris pos RAB. Serapan termin dihitung dari nilai klaim dibagi pagu termin. Sisa pagu memperhitungkan komitmen UM.</p>
   {!timeline&&<p role="status">Timeline WebGIS sementara belum dapat dimuat. Rincian pos RAB tetap tersedia.</p>}
   <div className="dayun-schedule-budget">
    {scheduleRows}
@@ -376,12 +414,15 @@ function AprilTimelineBudget({timeline,budgets,claim}:{
   </div>
   <style>{`
    .dayun-schedule-budget{min-width:0;font-size:.875rem}
-   .dayun-schedule-budget h4{margin:1rem 0 .25rem;padding:.45rem .65rem;background:#e9f1ec;color:#234437;border-radius:.35rem}
+   .dayun-schedule-budget h4{margin:1rem 0 .2rem;padding:.25rem .65rem;color:#234437;border-bottom:1px solid #d9e6dd}
    .dayun-schedule-activity{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) minmax(0,.75fr);gap:.25rem .75rem;padding:.45rem .65rem;border-bottom:1px solid #e1e9e4}
    .dayun-schedule-budget :is(strong,span,dt,dd){min-width:0;overflow-wrap:anywhere}
-   .dayun-budget-position{min-width:0;margin:.25rem 0 .4rem;padding:.5rem .65rem;background:#f4f8f5;border:1px solid #d9e6dd;border-radius:.4rem;scroll-margin-top:1rem}
-   .dayun-budget-title{display:flex;flex-wrap:wrap;gap:.2rem .7rem;align-items:baseline}
-   .dayun-budget-title span,.dayun-budget-position dt{color:#476457;font-size:.78rem}
+   .dayun-schedule-source,.dayun-budget-position dt{color:#476457;font-size:.8rem}
+   .dayun-budget-position{min-width:0;padding:.25rem .65rem .35rem;border-bottom:1px solid #e1e9e4;scroll-margin-top:1rem}
+   .dayun-budget-position summary{color:#285943;font-size:.8rem}
+   .dayun-budget-draft{margin-inline-start:.55rem;font-weight:400}
+   .dayun-budget-body{padding:.2rem .65rem .45rem;margin-top:.3rem;background:#f4f8f5;border-radius:.35rem}
+   .dayun-budget-body p{margin:.35rem 0}
    .dayun-budget-position dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6.75rem),1fr));gap:.4rem .75rem;margin:.4rem 0 0}
    .dayun-budget-position dl>div{min-width:0}
    .dayun-budget-position dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
@@ -452,6 +493,7 @@ export default function AprilCashflow(){
  {s&&<AprilActivityClaim claim={claim} budget={s} budgetVersion={budget.claimBudgetVersion} activities={activities}
   onSave={activityClaim=>setBudget((previous:any)=>({...previous,activityClaim}))} />}
  <AprilAdvances />
+ <AprilMobileTableStyles />
  <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Ringkasan kas proyek</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
  {s&&<><AprilTimelineBudget timeline={budget.timeline} budgets={rows} claim={claim?claimByActivity:null}/>
 
