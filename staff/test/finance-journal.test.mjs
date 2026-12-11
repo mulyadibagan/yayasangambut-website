@@ -111,6 +111,15 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
   assert.match(earlier, /Saldo register Mandiri<\/dt><dd>Rp\s*1\.300,00/);
   assert.match(earlier, /Selisih · register dikurangi Buku Besar<\/dt><dd>Rp\s*0,00/);
 
+  const filtered = await page('&mutasi=semua&cari=123456%20SPM-CLS&bulan=2026-11&bukti=belum');
+  assert.match(filtered, /Menampilkan 1 mutasi/);
+  assert.match(filtered, /Rp\s*1\.250,00/);
+  assert.match(filtered, /&lt;Biaya bank&gt;/);
+  assert.doesNotMatch(filtered, /Pembayaran termin/);
+  assert.match(filtered, /Hapus filter/);
+  const noResult = await page('&mutasi=semua&cari=123456&bukti=ada');
+  assert.match(noResult, /Menampilkan 0 mutasi/);
+
   opening.rows = [];
   assert.match(await page(''), /Belum dapat dihitung/);
 });

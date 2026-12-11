@@ -475,7 +475,20 @@ function bankReconciliation(history, opening, entries, projects, url) {
   const remaining = rows.filter(row => !row.matched);
   const unlinkedJournalCount = bankEntries.filter(entry => entry.date?.startsWith(year + '-') &&
     entry.date <= cutoff && !transactions.has(bankIdentity(entry.bankId) ?? entry.bankId)).length;
-  const visible = includeMatched ? rows : remaining;
+  const query = (url.searchParams.get('cari') ?? '').trim().slice(0, 160);
+  const months = [...new Set(rows.filter(row => row.date && !row.dateIssue).map(row => row.date.slice(0, 7)))].sort().reverse();
+  const selectedMonth = months.includes(url.searchParams.get('bulan')) ? url.searchParams.get('bulan') : '';
+  const evidenceStatus = ['ada', 'belum'].includes(url.searchParams.get('bukti')) ? url.searchParams.get('bukti') : '';
+  const keywords = query.toLocaleLowerCase('id-ID').split(/\s+/).filter(Boolean);
+  const visible = (includeMatched ? rows : remaining).filter(row => {
+    if (selectedMonth && (row.dateIssue || !row.date?.startsWith(selectedMonth + '-'))) return false;
+    if (evidenceStatus && (row.documents.size > 0) !== (evidenceStatus === 'ada')) return false;
+    const searchable = [row.date, row.id, row.reference, row.description, ...row.projects,
+      ...row.allocations.flatMap(allocation => [allocation.reference, allocation.description]),
+      ...row.matches.map(entry => entry.source), ...[...row.documents.values()].map(doc => doc.label)]
+      .join(' ').toLocaleLowerCase('id-ID');
+    return keywords.every(keyword => searchable.includes(keyword));
+  });
   const requestsByProject = new Map(projects.map(project => [project.id, project.requests]));
   const allocationDetails = row => {
     if (row.allocations.length < 2) return '';
@@ -498,15 +511,20 @@ function bankReconciliation(history, opening, entries, projects, url) {
   };
   const difference = closing === null || bookBalance === null || coverage.uncertainDates
     ? null : closing - bookBalance;
-  const filterHref = matched => '?' + escape(new URLSearchParams({
-    view:'rekonsiliasi-bank', ...(cutoff && {sampai:cutoff}), ...(matched && {mutasi:'semua'}),
+  const filters = {...(query && {cari:query}), ...(selectedMonth && {bulan:selectedMonth}), ...(evidenceStatus && {bukti:evidenceStatus})};
+  const hidden = (name, value) => `<input type="hidden" name="${escape(name)}" value="${escape(value)}">`;
+  const common = {view:'rekonsiliasi-bank', ...(cutoff && {sampai:cutoff})};
+  const filterHref = (matched, keepFilters = true) => '?' + escape(new URLSearchParams({
+    ...common, ...(matched && {mutasi:'semua'}), ...(keepFilters ? filters : {}),
   }));
+  const monthLabel = new Intl.DateTimeFormat('id-ID', {month:'long', year:'numeric', timeZone:'UTC'});
 
   return `<section><h2>Posisi kas Mandiri</h2>
     <p class="note">Cakupan tanggal transaksi register ${escape(from || '—')} sampai ${escape(to || '—')}.</p>
     <form class="filter" method="get">
       <input type="hidden" name="view" value="rekonsiliasi-bank">
-      ${includeMatched ? '<input type="hidden" name="mutasi" value="semua">' : ''}
+      ${includeMatched ? hidden('mutasi','semua') : ''}
+      ${Object.entries(filters).map(([name,value]) => hidden(name,value)).join('')}
       <label>Saldo per tanggal<input type="date" name="sampai" min="${escape(from)}" max="${escape(to)}" value="${escape(cutoff)}"></label>
       <button type="submit">Tampilkan</button>
     </form>
@@ -527,6 +545,20 @@ function bankReconciliation(history, opening, entries, projects, url) {
       <a href="${filterHref(true)}"${includeMatched ? ' aria-current="page"' : ''}>Semua mutasi</a>
       <a href="?view=rekonsiliasi#ringkasan">Rekonsiliasi UM/PJUM per proyek</a>
     </nav>
+    <form class="filter" method="get" role="search" aria-label="Cari dan filter mutasi">
+      ${Object.entries(common).map(([name,value]) => hidden(name,value)).join('')}
+      ${includeMatched ? hidden('mutasi','semua') : ''}
+      <label>Cari mutasi<input type="search" name="cari" maxlength="160" value="${escape(query)}" placeholder="Referensi, uraian, atau proyek"></label>
+      <label>Bulan mutasi<select name="bulan"><option value="">Semua bulan</option>${months.map(month =>
+        `<option value="${escape(month)}"${month === selectedMonth ? ' selected' : ''}>${escape(monthLabel.format(new Date(month + '-01T00:00:00Z')))}</option>`).join('')}</select></label>
+      <label>Bukti<select name="bukti"><option value="">Semua status bukti</option>
+        <option value="ada"${evidenceStatus === 'ada' ? ' selected' : ''}>Bukti tertaut</option>
+        <option value="belum"${evidenceStatus === 'belum' ? ' selected' : ''}>Bukti belum tertaut</option>
+      </select></label>
+      <button type="submit">Terapkan filter</button>
+      ${Object.keys(filters).length ? `<a href="${filterHref(includeMatched,false)}">Hapus filter</a>` : ''}
+    </form>
+    <p class="note">Menampilkan ${visible.length} mutasi.</p>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Daftar mutasi Mandiri">
       <table><thead><tr><th scope="col">Tanggal</th><th scope="col">Mutasi, proyek, dan bukti</th><th scope="col">Status jurnal</th><th scope="col" class="amount">Kas masuk</th><th scope="col" class="amount">Kas keluar</th></tr></thead>
       <tbody>${visible.map(row => `<tr>
