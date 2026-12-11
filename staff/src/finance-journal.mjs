@@ -1,3 +1,4 @@
+import {bankIdentity, monthlyPayrollPayments, payrollBankEntries, bankFeeEntries, pjumRecognition, pjumBankEntries} from './finance-monthly-sources.mjs';
 import {manualJournalForm, readManualJournals} from './finance-manual-journal.mjs';
 import {settlementLines,settlementPanel} from './invoice-settlement.mjs';
 import {readIntegratedFinance} from './finance-integration.mjs';
@@ -205,7 +206,8 @@ ${posting ? `<h3 id="buku-besar-piutang">Buku besar</h3>
 const umPostingPrefix = 'journal_bank_posting:';
 const umOrigin = '/finance/journal?view=jurnal&status=posted';
 const umStage = 'Pencairan UM';
-const bankIdentity = id => /^20\d{2}:\d+(?::\d+)?$/.test(id ?? '') ? id.split(':').slice(0,2).join(':') : null;
+const pjumPostingPrefix = 'journal_pjum_posting:';
+const automaticActor = 'Sistem · Jurnal bulanan';
 
 function matchedAdvance(request, statements) {
   const reference = String(request.paymentReference ?? '').trim();
@@ -242,40 +244,117 @@ async function saveVerifiedAdvance(env, bankRaw, project, request, match, actor)
   const result = await env.DB.prepare(
     "INSERT INTO finance_settings (setting_key, setting_value) SELECT ?, ? "+
     "WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) "+
-    "AND NOT EXISTS (SELECT 1 FROM finance_settings WHERE setting_key GLOB ? AND json_extract(setting_value,'$.requestId')=?) "+
+    "AND NOT EXISTS (SELECT 1 FROM finance_settings WHERE setting_key GLOB ? AND json_extract(setting_value,'$.requestId')=? AND json_extract(setting_value,'$.stage')='Pencairan UM') "+
     "ON CONFLICT(setting_key) DO NOTHING"
   ).bind(key,JSON.stringify(record),staffBankKey,bankRaw,umPostingPrefix+'*',id).run();
   return result?.meta?.changes ?? 0;
 }
 
+async function postedPjumEntries(env) {
+  const {results} = await env.DB.prepare(
+    "SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_pjum_posting:*'"
+  ).all();
+  return results.flatMap(row => JSON.parse(row.setting_value));
+}
+
+async function saveMonthlyPosting(env, bankRaw, key, value) {
+  const result = await env.DB.prepare(
+    'INSERT INTO finance_settings (setting_key, setting_value) SELECT ?, ? ' +
+    'WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) ' +
+    'ON CONFLICT(setting_key) DO NOTHING'
+  ).bind(key, JSON.stringify(value), staffBankKey, bankRaw).run();
+  return result.meta.changes;
+}
+
 export async function postPriorMonthJournals(env, scheduledTime) {
   const [year, month] = dateWib.format(new Date(scheduledTime)).split('-').map(Number);
   const period = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+  const inPeriod = date => date?.startsWith(period + '-');
   const bankRaw = await repaymentSetting(env, staffBankKey);
+  const statements = bankRaw ? JSON.parse(bankRaw).rows ?? [] : [];
   if (!bankRaw) return 0;
-  const statements = JSON.parse(bankRaw).rows ?? [];
-  if (!statements.some(row => row.date?.startsWith(period + '-'))) return 0;
 
-  const data = await readIntegratedFinance(env);
+  const data = await readIntegratedFinance(env, undefined, {includeApprovalEvents:true});
   const legacyRaw = await repaymentSetting(env, staffPostingKey);
   const legacy = new Set((legacyRaw ? JSON.parse(legacyRaw).rows : []).map(row => bankIdentity(row.id)));
-  const candidates = new Map();
-  const ambiguous = new Set();
-  for (const project of data.projects) {
-    for (const request of project.requests) {
-      if (!evidenceDate(request.paymentDate)?.startsWith(period + '-')) continue;
-      const match = matchedAdvance(request, statements);
-      if (!match || legacy.has(match.identity)) continue;
-      if (candidates.has(match.identity)) ambiguous.add(match.identity);
-      candidates.set(match.identity, {project, request, match});
+  const existingBank = await postedBankEntries(env);
+  const advances = new Map(existingBank.filter(entry => entry.stage === umStage).map(entry => [entry.requestId, entry]));
+  const recognized = new Map();
+  for (const entry of await postedPjumEntries(env)) {
+    const lines = recognized.get(entry.requestId) ?? [];
+    lines.push(entry);
+    recognized.set(entry.requestId, lines);
+  }
+  const monthlyManual = (await readManualJournals(env)).filter(entry => inPeriod(entry.date));
+  const orders = data.projects.flatMap(project => project.requests.map(request => ({project, request})));
+  const counts = new Map();
+  for (const row of statements) {
+    const id = bankIdentity(row.id);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const uniqueRows = new Map(statements.filter(row => inPeriod(row.date) && counts.get(bankIdentity(row.id)) === 1 && bankIdentity(row.id))
+    .map(row => [bankIdentity(row.id), row]));
+  const preliminary = [];
+  const add = (entry, advance = null) => preliminary.push({entry, advance});
+  for (const {project, request} of orders) {
+    if (!inPeriod(evidenceDate(request.paymentDate))) continue;
+    const match = matchedAdvance(request, statements);
+    if (match) add({bankId:match.bankId}, {project, request, match});
+  }
+
+  for (const entry of payrollBankEntries(await monthlyPayrollPayments(env, period), uniqueRows)) add(entry);
+  for (const entry of bankFeeEntries(uniqueRows)) add(entry);
+
+  // Reserve any plausible PJUM settlement before posting a different interpretation of its bank row.
+  for (const {project, request} of orders) {
+    const report = request.reports.find(report => report.approved);
+    if (!report) continue;
+    const approval = evidenceDate(report.approvalDate);
+    const lines = recognized.get(request.id) ?? pjumRecognition(project, request, approval, {date:'',amount:request.amount});
+    for (const entry of pjumBankEntries(project, request, uniqueRows, lines)) {
+      add(entry);
     }
   }
-  let posted = 0;
-  for (const {project, request, match} of candidates.values()) {
-    if (ambiguous.has(match.identity)) continue;
-    posted += await saveVerifiedAdvance(env, bankRaw, project, request, match, 'Sistem · Jurnal bulanan');
+  const claims = new Map();
+  for (const {entry} of preliminary) {
+    const id = bankIdentity(entry.bankId);
+    claims.set(id, (claims.get(id) ?? 0) + 1);
   }
-  return posted;
+  const bankClaims = new Set(existingBank.map(entry => bankIdentity(entry.bankId)));
+  const available = entry => {
+    const id = bankIdentity(entry.bankId);
+    const row = uniqueRows.get(id);
+    return row && claims.get(id) === 1 && !legacy.has(id) && !bankClaims.has(id) &&
+      !monthlyManual.some(journal => journal.date === row.date && (row.debit
+        ? journal.credit === '1102 · Bank' && journal.amount === row.debit
+        : journal.debit === '1102 · Bank' && journal.amount === row.credit));
+  };
+  const posted = entry => ({...entry, posted:true, postedAt:new Date().toISOString(), postedBy:automaticActor});
+  let count = 0;
+  for (const {entry, advance} of preliminary) {
+    if (!advance || !available(entry)) continue;
+    const {project, request, match} = advance;
+    const saved = await saveVerifiedAdvance(env, bankRaw, project, request, match, automaticActor);
+    count += saved;
+    if (saved) advances.set(request.id, {date:match.date, amount:request.amount});
+  }
+  for (const {project, request} of orders) {
+    if (recognized.has(request.id) || !request.paid || journalPreview({requests:[request]}).issues.length) continue;
+    const approval = evidenceDate(request.reports.find(report => report.approved)?.approvalDate);
+    if (!inPeriod(approval)) continue;
+    const lines = pjumRecognition(project, request, approval, advances.get(request.id));
+    if (!lines.length || lines.some(line => monthlyManual.some(entry => entry.date === line.date &&
+      entry.project === line.project && entry.credit === line.credit && entry.amount === line.amount))) continue;
+    const saved = await saveMonthlyPosting(env, bankRaw, pjumPostingPrefix + request.id, lines.map(posted));
+    count += saved;
+    if (saved) recognized.set(request.id, lines);
+  }
+  for (const {entry, advance} of preliminary) {
+    if (advance || entry.needsReview || !available(entry)) continue;
+    if (entry.kind === 'pjum-settlement' && !recognized.has(entry.requestId)) continue;
+    count += await saveMonthlyPosting(env, bankRaw, umPostingPrefix + bankIdentity(entry.bankId), posted(entry));
+  }
+  return count;
 }
 
 export async function postVerifiedAdvance(req, env, email) {
@@ -322,7 +401,8 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
   const posting = raw ? JSON.parse(raw) : null;
   const bankPostings = await postedBankEntries(env);
   const settlements = bankPostings.filter(row=>row.kind==="invoice-settlement");
-  const postedUM = bankPostings.filter(row=>row.kind!=="invoice-settlement");
+  const postedCash = bankPostings.filter(row=>row.kind!=="invoice-settlement");
+  const postedPjum = await postedPjumEntries(env);
   const posted = (posting?.rows ?? []).map(row => ({
     date: row.date, stage: row.description, source: posting.number, project: 'Piutang',
     debit: row.debitCode + ' · Bank', credit: row.creditCode + ' · Piutang staf', amount: row.credit,
@@ -337,21 +417,23 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
   const accountName = url.searchParams.get('akun') ?? '';
   const within = entry => (!from && !through) || (entry.date && (!from || entry.date >= from) && (!through || entry.date <= through));
   const labels = {posted:'Dibukukan', draft:'Draf', review:'Perlu verifikasi', all:'Semua status'};
-  const draftIds = new Set(postedUM.map(entry=>entry.requestId));
+  const draftIds = new Set(postedCash.filter(entry=>entry.stage===umStage).map(entry=>entry.requestId));
   const bankRaw = canPost && !isLedger ? await repaymentSetting(env,staffBankKey) : null;
   const statements = bankRaw ? JSON.parse(bankRaw).rows ?? [] : [];
-  const used = new Set([...posted,...postedUM].map(entry=>bankIdentity(entry.bankId)));
+  const used = new Set([...posted,...postedCash].map(entry=>bankIdentity(entry.bankId)));
+  const draftKey = entry => JSON.stringify([entry.requestId, entry.stage, entry.date, entry.amount, entry.bankReference ?? '']);
+  const postedDrafts = new Set([...postedPjum, ...postedCash.filter(entry => entry.kind === 'pjum-settlement')].map(draftKey));
   const proposed = isLedger || status === 'posted' ? [] : data.projects.flatMap(project => {
     const requests = new Map(project.requests.map(request => [request.id, request]));
     const classify = entry => ({...entry, project: project.id, request: requests.get(entry.requestId)});
     return [
-      ...journalPreview(project).entries.filter(entry=>entry.stage!==umStage||!draftIds.has(entry.requestId)).map(classify),
+      ...journalPreview(project).entries.filter(entry=>(entry.stage!==umStage||!draftIds.has(entry.requestId))&&!postedDrafts.has(draftKey(entry))).map(classify),
       ...submittedJournalEntries(project.requests).map(entry => classify({...entry, stage:'PJUM menunggu persetujuan', underReview:true})),
     ];
   });
   const statusOf = entry => entry.posted ? 'posted' : entry.date || entry.underReview ? 'draft' : 'review';
   const manual = await readManualJournals(env);
-  const entries = [...posted, ...postedUM, ...settlements.flatMap(settlementLines), ...manual, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const entries = [...posted, ...postedCash, ...settlements.flatMap(settlementLines), ...postedPjum, ...manual, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const year = (from || through || data.bankAsOf || dateWib.format(new Date())).slice(0,4);
   const inYear = entry => entry.date?.slice(0,4) === year;
   const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year) && (!through || through.startsWith(year+'-'));
@@ -436,7 +518,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
       <th scope="row"><details><summary>${escape(entry.stage)}</summary>
         <p>Debit · ${escape(accountLabel(entry.debit))}</p><p>Kredit · ${escape(accountLabel(entry.credit))}</p>
         <p>Dokumen · ${documents || '—'}</p>${entry.reference ? `<p>Referensi · ${escape(entry.reference)}</p>` : ''}${entry.bankReference ? `<p>Referensi bank · ${escape(entry.bankReference)}</p>` : ''}
-        ${entry.postedBy === 'Sistem · Jurnal bulanan' ? '<p>Dibukukan otomatis · Jurnal bulanan</p>' : ''}
+        ${entry.postedBy === automaticActor ? '<p>Dibukukan otomatis · Jurnal bulanan</p>' : ''}
         ${entry.bankId ? `<p>ID mutasi · ${escape(entry.bankId)}</p>` : ''}${action}</details></th>
       <td>${escape(entry.project)}</td><td>${labels[statusOf(entry)]}</td><td class="amount">${money(entry.amount)}</td></tr>`;
   }).join('');
