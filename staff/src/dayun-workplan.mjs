@@ -34,10 +34,13 @@ export function dayunWorkplanPage(schedule, source) {
     const budget = budgetByCode.get(item.code) ?? budgetByCode.get(parentCode)
       ?? (item.code === '4.1.1' ? budgetByCode.get('JASA.4') : null);
     if (budget) usedBudgets.set(budget.code, budget);
+    const hasTerminOneBudget = terminOne && budget?.periodBudget > 0;
     const inTermWindow = item.months.some(month => month >= 1 && month <= 3);
+    const continuesAfterTerm = item.months.some(month => month > 3);
     const state = !source ? 'Anggaran belum tersedia' : !budget ? 'Perlu pemetaan'
       : budget.management ? 'RAB proposal · Dana jasa'
-      : terminOne && budget.periodBudget > 0 && inTermWindow ? 'Pos dengan pagu Termin 1'
+      : hasTerminOneBudget && inTermWindow
+        ? continuesAfterTerm ? 'Termin 1 dan RAB proposal' : 'Pos dengan pagu Termin 1'
       : 'RAB proposal';
     const months = item.months.map(month => {
       const label = monthNames[month - 1];
@@ -77,7 +80,7 @@ thead th{background:#205540;color:#fff}tbody th{min-width:215px}.budget-table{mi
 <nav aria-label="Tautan proyek"><a href="${programUrl}">Jadwal publik Dayun</a>
 <a href="/finance/advances/budget">RAB dan dokumen termin</a>
 <a href="/finance/advances?project=APRIL">UM dan PJUM APRIL</a></nav>
-<p>Jadwal Oktober 2026–September 2027. Termin 1 mencakup Oktober–Desember 2026. Pagu RAB proposal menjadi acuan perencanaan untuk kegiatan yang belum masuk termin. Sisa pagu Termin 1 memperhitungkan komitmen UM. Klik kode pos dari jadwal untuk melihat pagunya. Pos gabungan ditampilkan satu kali pada tabel anggaran.</p>
+<p>Jadwal Oktober 2026–September 2027. Termin 1 mencakup Oktober–Desember 2026. Pagu RAB proposal menjadi acuan perencanaan untuk kegiatan yang belum masuk termin. Sisa pagu Termin 1 memperhitungkan komitmen UM. Klik kode pos dari jadwal untuk melihat pagunya. Pagu berlaku untuk seluruh pos RAB. Kegiatan yang berbagi satu kode pos merujuk ke pagu yang sama. Jadwal yang berlanjut setelah Desember 2026 memakai RAB proposal sebagai acuan di luar Termin 1.</p>
 ${!source ? '<p role="status">Anggaran proyek sementara belum dapat dimuat. Muat ulang untuk mencoba kembali.</p>' : ''}
 ${source && !terminOne ? '<p role="status">Pagu Termin 1 belum dapat ditampilkan karena periode pada tabel anggaran aktif berbeda atau belum diisi.</p>' : ''}
 ${schedule ? `<div class="workplan" tabindex="0" role="region" aria-label="Jadwal dan anggaran per kegiatan"><table>
