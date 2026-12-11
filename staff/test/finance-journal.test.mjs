@@ -48,8 +48,8 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
   const history = {
     coverage: [{year: '2026', from: '2026-11-01', to: '2026-11-30', opening: 100000, ending: 125000}],
     rows: [
-      {year: '2026', id: '2026:1:0', date: '2026-11-01', credit: 10000, debit: 0, description: 'Pembayaran termin', project: 'APRIL'},
-      {year: '2026', id: '2026:1:1', date: '2026-11-01', credit: 20000, debit: 0, description: 'Pembayaran termin', project: 'YG'},
+      {year: '2026', id: '2026:1:0', date: '2026-11-01', credit: 10000, debit: 0, description: 'Pembayaran termin', project: 'APRIL', evidence: [{label:'Invoice <termin>', url:'https://drive.google.com/file/d/invoice/view'}]},
+      {year: '2026', id: '2026:1:1', date: '2026-11-01', credit: 20000, debit: 0, description: 'Pembayaran termin', project: 'YG', evidence: [{label:'Invoice <termin>', url:'https://drive.google.com/file/d/invoice/view'}, {label:'Bukti palsu', url:'https://drive.google.com.example.test/file'}]},
       {year: '2026', id: '2026:2', date: '2026-11-25', credit: 0, debit: 5000, description: '<Biaya bank>'},
     ],
   };
@@ -84,6 +84,10 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
   assert.match(all, /Cocok dengan jurnal/);
   assert.match(all, /APRIL, YG/);
   assert.match(all, /#JV-1/);
+  assert.match(all, /Bukti tertaut \(1\)/);
+  assert.match(all, /Invoice &lt;termin&gt;<\/a>/);
+  assert.doesNotMatch(all, /Bukti palsu/);
+  assert.match(pending, /Bukti belum tertaut ke mutasi/);
 
   const earlier = await page('&sampai=2026-11-10');
   assert.match(earlier, /0 dari 1 mutasi perlu ditelusuri/);

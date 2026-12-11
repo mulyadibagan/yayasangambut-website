@@ -428,7 +428,14 @@ function bankReconciliation(history, opening, entries, params) {
   const transactions = new Map();
   for (const row of statementRows) {
     const id = bankIdentity(row.id) ?? row.id;
-    const transaction = transactions.get(id) ?? {...row, id, debit: 0, credit: 0, projects: new Set()};
+    const transaction = transactions.get(id) ?? {...row, id, debit: 0, credit: 0, projects: new Set(), documents: new Map()};
+    for (const evidence of row.evidence ?? []) {
+      const url = URL.parse(evidence.url);
+      if (url?.protocol === 'https:' && !url.username && !url.password &&
+          ['drive.google.com', 'docs.google.com'].includes(url.hostname)) {
+        transaction.documents.set(url.href, evidence.label?.trim() || 'Buka bukti');
+      }
+    }
     transaction.debit += row.debit;
     transaction.credit += row.credit;
     if (row.project) transaction.projects.add(row.project);
@@ -487,10 +494,13 @@ function bankReconciliation(history, opening, entries, params) {
       <a href="?view=rekonsiliasi#ringkasan">Rekonsiliasi UM/PJUM per proyek</a>
     </nav>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Daftar mutasi Mandiri">
-      <table><thead><tr><th scope="col">Tanggal</th><th scope="col">Mutasi dan proyek</th><th scope="col">Status</th><th scope="col" class="amount">Kas masuk</th><th scope="col" class="amount">Kas keluar</th></tr></thead>
+      <table><thead><tr><th scope="col">Tanggal</th><th scope="col">Mutasi, proyek, dan bukti</th><th scope="col">Status jurnal</th><th scope="col" class="amount">Kas masuk</th><th scope="col" class="amount">Kas keluar</th></tr></thead>
       <tbody>${visible.map(row => `<tr>
         <td class="journal-date">${escape(row.dateIssue ? 'Perlu verifikasi' : row.date || '—')}</td>
-        <th scope="row">${escape(row.description)}<small class="bank-reference">ID ${escape(row.id)} · Ref. ${escape(row.reference || '—')}${row.projects.size ? ' · ' + escape([...row.projects].join(', ')) : ''}</small></th>
+        <th scope="row">${escape(row.description)}<small class="bank-reference">ID ${escape(row.id)} · Ref. ${escape(row.reference || '—')}${row.projects.size ? ' · ' + escape([...row.projects].join(', ')) : ''}</small>
+          ${row.documents.size ? `<details><summary>Bukti tertaut (${row.documents.size})</summary><ul>${[...row.documents].map(([url,label]) =>
+            `<li><a href="${escape(url)}">${escape(label)}</a></li>`).join('')}</ul></details>` :
+            '<small class="bank-reference">Bukti belum tertaut ke mutasi</small>'}</th>
         <td><span class="bank-status">${row.status}</span>${row.matches.map(entry => `<small class="bank-reference"><a href="${entry.staffBatch ? '?project=Piutang#pelunasan-piutang' : '?view=jurnal&amp;status=posted#' + encodeURIComponent(entry.source)}">${escape(entry.source)}</a></small>`).join('')}</td>
         <td class="amount">${row.credit ? bankMoney(row.credit) : '—'}</td><td class="amount">${row.debit ? bankMoney(row.debit) : '—'}</td>
       </tr>`).join('') || '<tr><td colspan="5">Tidak ada mutasi pada filter ini.</td></tr>'}</tbody></table>
