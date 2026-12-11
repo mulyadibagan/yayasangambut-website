@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {aprilCashAccess, financeDashboardAccess} from '../src/finance-access.mjs';
+import {advanceAccess, advanceFinance, advancesRoute} from '../src/advances.mjs';
 import {aprilCashView, aprilProjectCashRoute} from '../src/april-project-cash.mjs';
 
 const zamharir={email:'zamharier@yayasangambut.org'};
@@ -17,6 +18,21 @@ test('only the selected team and Finance can read the APRIL cash page', async()=
   await assert.rejects(aprilProjectCashRoute(request,{},user),{status:403});
  }
  await assert.rejects(aprilProjectCashRoute(new Request(request,{method:'POST'}),{},rafi),{status:405});
+});
+
+test('APRIL team members enter their UM and PJUM workspace with the project cash link', async()=>{
+ const page=new Request('https://staff.yayasangambut.org/finance/advances');
+ for(const user of [zamharir,rafi]){
+  assert.equal(advanceAccess(user),true);
+  assert.equal(advanceFinance(user),false);
+  const response=await advancesRoute(page,{},user);
+  const html=await response.text();
+  assert.match(html,/<a href="\/finance\/projects\/april\/cash">Proyek APRIL Dayun<\/a>/);
+  assert.match(html,/id="dashboard" hidden/);
+  assert.match(html,/id="payroll" hidden/);
+ }
+ await assert.rejects(advancesRoute(page,{},other),{status:403});
+ await assert.rejects(advancesRoute(page,{},{...rafi,disabled:true}),{status:403});
 });
 
 test('the dedicated view projects APRIL bank amounts without documents, bank balance or other projects',()=>{
