@@ -48,14 +48,14 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
   const history = {
     coverage: [{year: '2026', from: '2026-11-01', to: '2026-11-30', opening: 100000, ending: 125000}],
     rows: [
-      {year: '2026', id: '2026:1:0', date: '2026-11-01', credit: 10000, debit: 0, description: 'Pembayaran termin', project: 'APRIL', evidence: [{label:'Invoice <termin>', url:'https://drive.google.com/file/d/invoice/view'}]},
+      {year: '2026', id: '2026:1:0', date: '2026-11-01', credit: 10000, debit: 0, description: 'Pembayaran termin', project: 'APRIL', evidence: [{label:'Invoice <termin>', url:'https://drive.google.com/file/d/invoice/view', origin:'email'}]},
       {year: '2026', id: '2026:1:1', date: '2026-11-01', credit: 20000, debit: 0, description: 'Pembayaran termin', project: 'YG', evidence: [{label:'Invoice <termin>', url:'https://drive.google.com/file/d/invoice/view'}, {label:'Bukti palsu', url:'https://drive.google.com.example.test/file'}]},
       {year: '2026', id: '2026:2', date: '2026-11-25', credit: 0, debit: 5000, description: '<Biaya bank>'},
     ],
   };
   const opening = {rows: [{code: '1102', d: 1000, c: 0}]};
   const postings = [
-    {bankId: '2026:1:0', date: '2026-11-01', debit: '1102 · Bank', credit: 'Piutang', amount: 30000, source: 'JV-1'},
+    {bankId: '2026:1:0', date: '2026-11-01', debit: '1102 · Bank', credit: 'Piutang', amount: 30000, source: 'JV-1', advance:'UM-001', url:'/finance/advances?id=um-1'},
     {bankId: '2026:3', date: '2026-12-01', debit: '1102 · Bank', credit: 'Piutang', amount: 50000, source: 'JV-2'},
   ];
   const env = {DB: {prepare(sql) {
@@ -84,8 +84,9 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
   assert.match(all, /Cocok dengan jurnal/);
   assert.match(all, /APRIL, YG/);
   assert.match(all, /#JV-1/);
-  assert.match(all, /Bukti tertaut \(1\)/);
-  assert.match(all, /Invoice &lt;termin&gt;<\/a>/);
+  assert.match(all, /Bukti tertaut \(2\)/);
+  assert.match(all, /Invoice &lt;termin&gt;<\/a> · Email/);
+  assert.match(all, /UM-001<\/a> · Finance WEBYG/);
   assert.doesNotMatch(all, /Bukti palsu/);
   assert.match(pending, /Bukti belum tertaut ke mutasi/);
 

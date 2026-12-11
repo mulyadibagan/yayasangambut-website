@@ -21,7 +21,7 @@ export function attachReceiptEvidence(bank,links=[]){
   const files=receiptEvidence(row,targeted);
   if(!files.length)return row;
   const evidence=row.evidence??[];
-  return {...row,evidence:[...evidence,...files.filter(file=>!evidence.some(old=>old.url===file.url)).map(file=>({label:file.name,url:file.url}))]};
+  return {...row,evidence:[...evidence,...files.filter(file=>!evidence.some(old=>old.url===file.url)).map(file=>({label:file.name,url:file.url,...(file.origin ? {origin:file.origin} : {})}))]};
  })};
 }
 export function receiptStatement(row,links=[]){
