@@ -1,4 +1,5 @@
 import {advanceAccess, advanceFinance} from './advances.mjs';
+import {sendExpenseClaimEmails} from './pjum-review-email.mjs';
 import {financeOwner} from './finance-access.mjs';
 import {fail, now} from './core.mjs';
 import {readAdvanceWorkbook} from './pjum-excel.mjs';
@@ -139,7 +140,7 @@ function availableActions(row, user) {
   return actions;
 }
 
-async function changeClaim(env, user, form, id) {
+async function changeClaim(env, user, form, id, ctx) {
   const email = user.email.toLowerCase();
   const row = await query(env, 'SELECT * FROM yg_expense_claims WHERE id=?', id).first();
   if (!row || (row.applicant_email !== email && !advanceFinance(user) && !financeOwner(user))) {
@@ -171,9 +172,31 @@ async function changeClaim(env, user, form, id) {
     }
   }
   const [columns, ...values] = update;
-  const result = await query(env, `UPDATE OR IGNORE yg_expense_claims SET ${columns} WHERE id=? AND status=?`,
-    ...values, id, row.status).run();
+  const write = query(env, `UPDATE OR IGNORE yg_expense_claims SET ${columns} WHERE id=? AND status=?`,
+    ...values, id, row.status);
+  const notify = action === 'review' || action === 'return';
+  let result;
+  if (notify) {
+    const payload = {
+      action: 'sendExpenseClaimUpdate',
+      notificationKey: `kpb:${id}:${action}`,
+      requestId: id,
+      recipient: action === 'review' ? env.ADMIN_EMAIL || 'mulyadi@yayasangambut.org' : row.applicant_email,
+      number: claimLabel(row),
+      amount: row.amount,
+      actor: email,
+      decision: action,
+      note: action === 'return' ? values.at(-1) : ''
+    };
+    [result] = await env.DB.batch([write, query(env, `INSERT INTO yg_expense_claim_emails
+      (id, request_id, payload, next_attempt_at) SELECT ?, ?, ?, ? WHERE changes()>0`,
+      payload.notificationKey, id, JSON.stringify(payload), at)]);
+  } else {
+    result = await write.run();
+  }
   if (!result.meta.changes) fail(409, 'Status klaim sudah berubah atau referensi transfer penggantian sudah digunakan.');
+  if (notify && ctx) ctx.waitUntil(sendExpenseClaimEmails(env, id));
+
 }
 
 function actionForms(row, user) {
@@ -252,7 +275,7 @@ function page(rows, selected, user) {
     </main></body></html>`;
 }
 
-export async function expenseClaimsRoute(req, env, user, readLimited) {
+export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
   if (!advanceAccess(user)) fail(403, 'Anda tidak memiliki akses ke penggantian biaya.');
   const pathname = new URL(req.url).pathname;
   const suffix = pathname.slice(path.length);
@@ -295,7 +318,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited) {
     const savedId = id === null ? await createClaim(env, user, form) : id;
     if (id !== null) {
       if (form.get('action') === 'attach') await addLegacyAttachments(env, user, form, id);
-      else await changeClaim(env, user, form, id);
+      else await changeClaim(env, user, form, id, ctx);
     }
     return new Response(null, {status: 303, headers: {Location: `${path}/${savedId}#rincian`}});
   }
