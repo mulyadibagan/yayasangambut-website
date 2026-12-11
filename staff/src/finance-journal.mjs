@@ -1,6 +1,7 @@
 import {bankIdentity, monthlyPayrollPayments, payrollBankEntries, bankFeeEntries, pjumRecognition, pjumBankEntries} from './finance-monthly-sources.mjs';
 import {manualJournalForm, readManualJournals} from './finance-manual-journal.mjs';
 import {settlementLines,settlementPanel} from './invoice-settlement.mjs';
+import {financeDashboardAccess} from './finance-access.mjs';
 import {financeProject, readIntegratedFinance} from './finance-integration.mjs';
 
 const bank = 'Bank';
@@ -396,7 +397,67 @@ const journalViews = [
 const journalNav = current => '<nav aria-label="Menu pembukuan">' + journalViews.map(([id, label, anchor]) =>
   `<a href="?view=${id}${anchor}"${(current === id || current === 'rekonsiliasi' && id === 'rekonsiliasi-bank') ? ' aria-current="page"' : ''}>${label}</a>`).join('') + '</nav>';
 
-function bankReconciliation(history, opening, entries, projects, url) {
+const bankNotePrefix = 'journal_bank_note:';
+const bankNoteFilters = ['sampai', 'mutasi', 'cari', 'bulan', 'bukti'];
+
+function bankNoteSignature(rows) {
+  return JSON.stringify(rows.map(row => [row.id, row.date, row.reference, row.debit, row.credit, row.project, row.description]).sort((a,b) => a[0].localeCompare(b[0])));
+}
+
+async function readBankNotes(env) {
+  const {results} = await env.DB.prepare(
+    "SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' ORDER BY setting_key"
+  ).all();
+  const notes = new Map();
+  for (const row of results) {
+    const note = JSON.parse(row.setting_value);
+    const history = notes.get(note.bankId) ?? [];
+    history.push(note);
+    notes.set(note.bankId, history);
+  }
+  return notes;
+}
+
+export async function postBankNote(req, env, user) {
+  const headers = {'Cache-Control':'private, no-store'};
+  const reply = (message, status) => new Response(message, {status, headers});
+  if (req.method !== 'POST') return reply('Metode tidak didukung.', 405);
+  if (!financeDashboardAccess(user) || req.headers.get('Origin') !== new URL(req.url).origin) return reply('Akses ditolak.', 403);
+  if (!req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return reply('Formulir tidak valid.', 400);
+  const body = new URLSearchParams(await req.text());
+  const bankId = body.get('bankId');
+  const token = body.get('token') ?? '';
+  const text = body.get('note')?.trim();
+  if (!bankId || bankIdentity(bankId) !== bankId || !/^[a-f0-9-]{36}$/.test(token) || !text || text.length > 1000) {
+    return reply('Isi catatan pemeriksaan hingga 1.000 karakter.', 400);
+  }
+  const bankRaw = await repaymentSetting(env, staffBankKey);
+  const rows = (bankRaw ? JSON.parse(bankRaw).rows ?? [] : []).filter(row => bankIdentity(row.id) === bankId);
+  if (!rows.length || bankNoteSignature(rows) !== body.get('signature')) {
+    return reply('Mutasi berubah atau sudah tidak tersedia. Muat ulang sebelum menyimpan catatan.', 409);
+  }
+
+  const key = bankNotePrefix + bankId + ':' + token;
+  const note = {bankId, text, signature:body.get('signature'), at:new Date().toISOString(), by:user.email};
+  await env.DB.prepare(
+    'INSERT INTO finance_settings (setting_key, setting_value) SELECT ?, ? ' +
+    'WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) ON CONFLICT(setting_key) DO NOTHING'
+  ).bind(key, JSON.stringify(note), staffBankKey, bankRaw).run();
+  const raw = await repaymentSetting(env, key);
+  const saved = raw ? JSON.parse(raw) : null;
+  if (!saved || saved.by !== note.by || saved.text !== note.text || saved.signature !== note.signature) {
+    return reply('Catatan belum tersimpan. Muat ulang dan periksa mutasi.', 409);
+  }
+  const query = new URLSearchParams({view:'rekonsiliasi-bank',catatan:bankId});
+  for (const name of bankNoteFilters) {
+    const value = body.get(name);
+    if (value) query.set(name, value.slice(0, 160));
+  }
+  return new Response(null, {status:303, headers:{...headers,
+    Location:'/finance/journal?' + query + '#mutasi-' + encodeURIComponent(bankId)}});
+}
+
+function bankReconciliation(history, opening, entries, projects, url, notes) {
   const format = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', minimumFractionDigits: 2});
   const bankMoney = amount => format.format(amount / 100);
   const coverage = history?.coverage?.at(-1);
@@ -517,6 +578,21 @@ function bankReconciliation(history, opening, entries, projects, url) {
   const filterHref = (matched, keepFilters = true) => '?' + escape(new URLSearchParams({
     ...common, ...(matched && {mutasi:'semua'}), ...(keepFilters ? filters : {}),
   }));
+  const noteDetails = row => {
+    if (!notes || bankIdentity(row.id) !== row.id) return '';
+    const signature = bankNoteSignature(row.allocations);
+    const history = [...(notes.get(row.id) ?? [])].sort((a,b) => b.at.localeCompare(a.at));
+    return `<details class="bank-notes"${url.searchParams.get('catatan') === row.id ? ' open' : ''}><summary>Catatan pemeriksaan${history.length ? ' (' + history.length + ')' : ''}</summary>
+      ${history.length ? '<ul>' + history.map(note => `<li><small>${escape(note.by)} · ${escape(dateWib.format(new Date(note.at)))}
+      ${note.signature !== signature ? ' · Versi mutasi sebelumnya' : ''}</small><p>${escape(note.text)}</p></li>`).join('') + '</ul>' : ''}
+      <form class="filter" method="post" action="/finance/journal/bank-note">
+        ${hidden('bankId', row.id)}${hidden('signature', signature)}${hidden('token', crypto.randomUUID())}
+        ${Object.entries({...common, ...(includeMatched && {mutasi:'semua'}), ...filters})
+          .filter(([name]) => bankNoteFilters.includes(name)).map(([name,value]) => hidden(name,value)).join('')}
+        <label>Catatan baru<textarea name="note" required maxlength="1000" rows="2"></textarea></label>
+        <button type="submit">Simpan catatan</button>
+      </form></details>`;
+  };
   const monthLabel = new Intl.DateTimeFormat('id-ID', {month:'long', year:'numeric', timeZone:'UTC'});
 
   return `<section><h2>Posisi kas Mandiri</h2>
@@ -561,12 +637,12 @@ function bankReconciliation(history, opening, entries, projects, url) {
     <p class="note">Menampilkan ${visible.length} mutasi.</p>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Daftar mutasi Mandiri">
       <table><thead><tr><th scope="col">Tanggal</th><th scope="col">Mutasi, proyek, dan bukti</th><th scope="col">Status jurnal</th><th scope="col" class="amount">Kas masuk</th><th scope="col" class="amount">Kas keluar</th></tr></thead>
-      <tbody>${visible.map(row => `<tr>
+      <tbody>${visible.map(row => `<tr id="mutasi-${escape(row.id)}">
         <td class="journal-date">${escape(row.dateIssue ? 'Perlu verifikasi' : row.date || '—')}</td>
         <th scope="row">${escape(row.description)}<small class="bank-reference">ID ${escape(row.id)} · Ref. ${escape(row.reference || '—')}${row.projects.size ? ' · ' + escape([...row.projects].join(', ')) : ''}</small>
           ${row.documents.size ? `<details><summary>Bukti tertaut (${row.documents.size})</summary><ul>${[...row.documents].map(([href,document]) =>
             `<li><a href="${escape(href)}">${escape(document.label)}</a> · ${escape(document.origin)}</li>`).join('')}</ul></details>` :
-            '<small class="bank-reference">Bukti belum tertaut ke mutasi</small>'}${allocationDetails(row)}</th>
+            '<small class="bank-reference">Bukti belum tertaut ke mutasi</small>'}${allocationDetails(row)}${noteDetails(row)}</th>
         <td><span class="bank-status">${row.status}</span>${row.matches.map(entry => `<small class="bank-reference"><a href="${entry.staffBatch ? '?project=Piutang#pelunasan-piutang' : '?view=jurnal&amp;status=posted#' + encodeURIComponent(entry.source)}">${escape(entry.source)}</a></small>`).join('')}</td>
         <td class="amount">${row.credit ? bankMoney(row.credit) : '—'}</td><td class="amount">${row.debit ? bankMoney(row.debit) : '—'}</td>
       </tr>`).join('') || '<tr><td colspan="5">Tidak ada mutasi pada filter ini.</td></tr>'}</tbody></table>
@@ -574,7 +650,7 @@ function bankReconciliation(history, opening, entries, projects, url) {
   </section>`;
 }
 
-async function renderJournalWorkspace(env, data, url, view, canPost) {
+async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const raw = await repaymentSetting(env, staffPostingKey);
   const posting = raw ? JSON.parse(raw) : null;
   const bankPostings = await postedBankEntries(env);
@@ -603,7 +679,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
       ? (await readIntegratedFinance(env, undefined, {reconcileAdvances:false})).projects : [];
     return bankReconciliation(history, openingRaw ? JSON.parse(openingRaw) : null,
       [...posted, ...postedCash, ...settlements.flatMap(settlementLines), ...await readManualJournals(env)],
-      projects, url);
+      projects, url, financeDashboardAccess(user) ? await readBankNotes(env) : null);
   }
   const isLedger = view === 'buku-besar';
   const status = ['posted', 'draft', 'review', 'all'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'posted';
@@ -726,7 +802,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
     <tfoot><tr><th scope="row" colspan="5">Total per sisi</th><td>${money(total)}</td></tr></tfoot></table></div></section>`;
 }
 
-export async function financeJournalRoute(req, env, {canPost = false} = {}) {
+export async function financeJournalRoute(req, env, {canPost = false, user = null} = {}) {
   const headers = {'Cache-Control': 'private, no-store'};
   if (req.method !== 'GET') {
     return new Response('Metode tidak didukung.', {status: 405, headers: {...headers, Allow: 'GET'}});
@@ -826,7 +902,7 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
     ['Uang muka belum diselesaikan', project.outstanding],
     ['Penggantian biaya terutang', project.overrun],
   ];
-  const workspaceContent = workspace ? await renderJournalWorkspace(env, data, url, workspace, canPost) : '';
+  const workspaceContent = workspace ? await renderJournalWorkspace(env, data, url, workspace, canPost, user) : '';
   const staffRepaymentSection = projectId === 'Piutang' && !requestId ? await renderStaffRepaymentDrafts(env, canPost) : '';
   const projectContent = bankView ? '' : staffRepaymentSection || `<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#bagan-akun">Bagan Akun</a><a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}
@@ -1154,6 +1230,8 @@ dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font
 .bank-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
 .bank-metrics dd{font-size:1.2rem}
 .bank-status{display:inline-block;padding:.2rem .5rem;background:#eaf2ee;border-radius:.4rem;font-weight:650}
+.bank-notes textarea{width:100%;min-width:12rem;font:inherit}
+.bank-notes p{white-space:pre-wrap;font-weight:400;overflow-wrap:anywhere}
 .bank-reference{display:block;margin-top:.3rem;color:var(--muted);font-weight:400}
 @media(max-width:40rem){.filter label{flex:1 1 100%}.filter input,.filter select{width:100%}}
 .journal-meta dd{overflow-wrap:anywhere}

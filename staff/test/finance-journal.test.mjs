@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
-import {financeJournalRoute, journalPreview} from '../src/finance-journal.mjs';
+import {financeJournalRoute, journalPreview, postBankNote} from '../src/finance-journal.mjs';
 
 function preview(amount, approved, refund, reimbursement, paid = true) {
   return journalPreview({requests: [{
@@ -122,4 +123,52 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
 
   opening.rows = [];
   assert.match(await page(''), /Belum dapat dihitung/);
+});
+
+test('Mandiri notes record both Finance roles, reject stale mutations, and deduplicate retries', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY, setting_value TEXT)');
+  const insert = db.prepare('INSERT OR REPLACE INTO finance_settings VALUES (?,?)');
+  const env = {DB:{prepare(sql) {
+    const bind = (...args) => ({
+      first: () => db.prepare(sql).get(...args),
+      all: () => ({results:db.prepare(sql).all(...args)}),
+      run: () => ({meta:db.prepare(sql).run(...args)}),
+    });
+    return {...bind(), bind};
+  }}};
+  const origin = 'https://staff.example';
+  const row = {id:'2026:12', year:'2026', date:'2026-11-20', reference:'123456', debit:5000, credit:0,
+    project:'YG', description:'Mutasi pemeriksaan'};
+  const history = {rows:[row], coverage:[{year:'2026', from:row.date, to:row.date, opening:5000, ending:0}]};
+  const saveRegister = () => insert.run('finance_bank_history_v1', JSON.stringify(history));
+  saveRegister();
+  const owner = {email:'mulyadi@yayasangambut.org', role:'admin'};
+  const finance = {email:'rienaprasiddha@yayasangambut.org', role:'staff'};
+  const signature = JSON.stringify([[row.id,row.date,row.reference,row.debit,row.credit,row.project,row.description]]);
+  const token = crypto.randomUUID();
+  const post = (user, values = {}, requestOrigin = origin) => postBankNote(
+    new Request(origin + '/finance/journal/bank-note', {method:'POST', headers:{Origin:requestOrigin},
+      body:new URLSearchParams({bankId:row.id, signature, token, note:'Periksa <bukti>', cari:'123456', ...values})}), env, user);
+  assert.equal((await post(null)).status, 403);
+  assert.equal((await post(finance, {}, 'https://other.example')).status, 403);
+  assert.equal((await post(finance, {note:' '})).status, 400);
+  const result = await post(owner);
+  assert.equal(result.status, 303);
+  assert.match(result.headers.get('Location'), /cari=123456#mutasi-2026%3A12$/);
+  assert.equal((await post(owner)).status, 303);
+  assert.equal((await post(finance, {token:crypto.randomUUID(), note:'Sedang ditelusuri'})).status, 303);
+  row.project = 'APRIL';
+  saveRegister();
+  assert.equal((await post(finance, {token:crypto.randomUUID()})).status, 409);
+
+  const page = await financeJournalRoute(new Request(origin + result.headers.get('Location')), env, {user:finance});
+  assert.equal(page.status, 200);
+  const rendered = await page.text();
+  assert.match(rendered, /Catatan pemeriksaan \(2\)/);
+  assert.match(rendered, /Periksa &lt;bukti&gt;/);
+  assert.match(rendered, /Sedang ditelusuri/);
+  assert.match(rendered, /Versi mutasi sebelumnya/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'").get().n, 0);
+  db.close();
 });
