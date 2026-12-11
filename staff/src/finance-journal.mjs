@@ -229,6 +229,55 @@ async function postedBankEntries(env) {
   return result.results.map(row=>JSON.parse(row.setting_value));
 }
 
+async function saveVerifiedAdvance(env, bankRaw, project, request, match, actor) {
+  const key = umPostingPrefix + match.identity;
+  const id = request.id;
+  const record={
+    date:match.date, source:'JV-'+match.identity.replace(':','-UM-'), stage:umStage,
+    project:project.id, requestId:id, advance:request.number, url:request.url,
+    debit:'117 · Uang muka kegiatan', credit:'1102 · Bank', amount:request.amount,
+    bankReference:match.reference, bankId:match.bankId, posted:true,
+    postedAt:new Date().toISOString(), postedBy:actor,
+  };
+  const result = await env.DB.prepare(
+    "INSERT INTO finance_settings (setting_key, setting_value) SELECT ?, ? "+
+    "WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) "+
+    "AND NOT EXISTS (SELECT 1 FROM finance_settings WHERE setting_key GLOB ? AND json_extract(setting_value,'$.requestId')=?) "+
+    "ON CONFLICT(setting_key) DO NOTHING"
+  ).bind(key,JSON.stringify(record),staffBankKey,bankRaw,umPostingPrefix+'*',id).run();
+  return result?.meta?.changes ?? 0;
+}
+
+export async function postPriorMonthJournals(env, scheduledTime) {
+  const [year, month] = dateWib.format(new Date(scheduledTime)).split('-').map(Number);
+  const period = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+  const bankRaw = await repaymentSetting(env, staffBankKey);
+  if (!bankRaw) return 0;
+  const statements = JSON.parse(bankRaw).rows ?? [];
+  if (!statements.some(row => row.date?.startsWith(period + '-'))) return 0;
+
+  const data = await readIntegratedFinance(env);
+  const legacyRaw = await repaymentSetting(env, staffPostingKey);
+  const legacy = new Set((legacyRaw ? JSON.parse(legacyRaw).rows : []).map(row => bankIdentity(row.id)));
+  const candidates = new Map();
+  const ambiguous = new Set();
+  for (const project of data.projects) {
+    for (const request of project.requests) {
+      if (!evidenceDate(request.paymentDate)?.startsWith(period + '-')) continue;
+      const match = matchedAdvance(request, statements);
+      if (!match || legacy.has(match.identity)) continue;
+      if (candidates.has(match.identity)) ambiguous.add(match.identity);
+      candidates.set(match.identity, {project, request, match});
+    }
+  }
+  let posted = 0;
+  for (const {project, request, match} of candidates.values()) {
+    if (ambiguous.has(match.identity)) continue;
+    posted += await saveVerifiedAdvance(env, bankRaw, project, request, match, 'Sistem · Jurnal bulanan');
+  }
+  return posted;
+}
+
 export async function postVerifiedAdvance(req, env, email) {
   const headers={'Cache-Control':'private, no-store'};
   const reply=(message,status)=>new Response(message,{status,headers});
@@ -248,20 +297,8 @@ export async function postVerifiedAdvance(req, env, email) {
   if(!match||match.bankId!==bankId)return reply('Tanggal, referensi dan nominal UM perlu dicocokkan ulang.',409);
   const legacy=await repaymentSetting(env,staffPostingKey);
   if(legacy&&JSON.parse(legacy).rows.some(row=>bankIdentity(row.id)===match.identity))return reply('Mutasi sudah dibukukan.',409);
-  const key=umPostingPrefix+match.identity;
-  const record={
-    date:match.date, source:'JV-'+match.identity.replace(':','-UM-'), stage:umStage,
-    project:project.id, requestId:id, advance:request.number, url:request.url,
-    debit:'117 · Uang muka kegiatan', credit:'1102 · Bank', amount:request.amount,
-    bankReference:match.reference, bankId:match.bankId, posted:true,
-    postedAt:new Date().toISOString(), postedBy:email,
-  };
-  await env.DB.prepare(
-    "INSERT INTO finance_settings (setting_key, setting_value) SELECT ?, ? "+
-    "WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) "+
-    "AND NOT EXISTS (SELECT 1 FROM finance_settings WHERE setting_key GLOB ? AND json_extract(setting_value,'$.requestId')=?) "+
-    "ON CONFLICT(setting_key) DO NOTHING"
-  ).bind(key,JSON.stringify(record),staffBankKey,bankRaw,umPostingPrefix+'*',id).run();
+  const key = umPostingPrefix + match.identity;
+  await saveVerifiedAdvance(env, bankRaw, project, request, match, email);
   const saved=await repaymentSetting(env,key);
   if(!saved||JSON.parse(saved).requestId!==id)return reply('Mutasi sudah digunakan atau register berubah. Periksa ulang.',409);
   return new Response(null,{status:303,headers:{...headers,Location:umOrigin}});
@@ -399,6 +436,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
       <th scope="row"><details><summary>${escape(entry.stage)}</summary>
         <p>Debit · ${escape(accountLabel(entry.debit))}</p><p>Kredit · ${escape(accountLabel(entry.credit))}</p>
         <p>Dokumen · ${documents || '—'}</p>${entry.reference ? `<p>Referensi · ${escape(entry.reference)}</p>` : ''}${entry.bankReference ? `<p>Referensi bank · ${escape(entry.bankReference)}</p>` : ''}
+        ${entry.postedBy === 'Sistem · Jurnal bulanan' ? '<p>Dibukukan otomatis · Jurnal bulanan</p>' : ''}
         ${entry.bankId ? `<p>ID mutasi · ${escape(entry.bankId)}</p>` : ''}${action}</details></th>
       <td>${escape(entry.project)}</td><td>${labels[statusOf(entry)]}</td><td class="amount">${money(entry.amount)}</td></tr>`;
   }).join('');

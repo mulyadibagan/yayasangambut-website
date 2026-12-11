@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {integrateFinance,financeProject,financeIntegrationRoute,mergeFinanceMetadata} from '../src/finance-integration.mjs';
-import {accountLedger,financeJournalRoute,journalPreview,postVerifiedAdvance} from '../src/finance-journal.mjs';
+import {accountLedger,financeJournalRoute,journalPreview,postVerifiedAdvance,postPriorMonthJournals} from '../src/finance-journal.mjs';
 import {workflowArchiveRows,applyLiveFinanceIntegration} from '../scripts/finance-live-integration.mjs';
 import {stripWorkflowArchive} from '../src/finance-budget-integration.mjs';
 import {projectCommitments} from '../src/advance-projects.mjs';
@@ -71,7 +71,7 @@ test('verified UM posts once from the bank register and enters the ledger, with 
  const env={DB:{prepare:sql=>{
   const bind=(...args)=>({
    first:async()=>db.prepare(sql).get(...args)??null,
-   run:async()=>db.prepare(sql).run(...args),
+   run:async()=>({meta:db.prepare(sql).run(...args)}),
   });
   return {...bind(),bind,all:async()=>({results:sql.includes('finance_settings')?db.prepare(sql).all():sql.includes('yg_advance_requests')?[workflow]:[]})};
  }}};
@@ -87,6 +87,22 @@ test('verified UM posts once from the bank register and enters the ledger, with 
  const html=async query=>(await financeJournalRoute(new Request('https://staff.example/finance/journal?'+query),env)).text();
  assert.match(await html('view=buku-besar&proyek=ARC3'),/JV-2026-UM-2/);
  assert.doesNotMatch(await html('view=jurnal&status=draft'),/Pencairan UM/);
+
+ const postings=db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'");
+ const decemberWib=Date.parse('2026-11-30T19:00:00Z');
+ assert.equal(await postPriorMonthJournals(env,decemberWib),0);
+ db.exec("DELETE FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'");
+ assert.equal(await postPriorMonthJournals(env,Date.parse('2026-11-30T16:59:00Z')),0);
+ seed([{...statement,debit:9900}]);
+ assert.equal(await postPriorMonthJournals(env,decemberWib),0);
+ seed([statement]);
+ assert.equal(await postPriorMonthJournals(env,decemberWib),1);
+ assert.equal(await postPriorMonthJournals(env,decemberWib),0);
+ const automatic=JSON.parse(postings.get().setting_value);
+ assert.equal(automatic.source,'JV-2026-UM-2');
+ assert.equal(automatic.postedBy,'Sistem · Jurnal bulanan');
+ assert.equal(automatic.date,'2026-11-01');
+ assert.match(await html('view=jurnal'),/Dibukukan otomatis/);
  db.close();
 });
 test('historical closed PJUM is recognized and reporting status is distinct from disbursement',async()=>{
