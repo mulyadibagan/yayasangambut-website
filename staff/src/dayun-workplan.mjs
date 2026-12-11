@@ -22,18 +22,16 @@ export async function loadDayunSchedule() {
   return schedule;
 }
 
-export function dayunWorkplanPage(schedule, source) {
+export function projectDayunTimeline(schedule, source) {
   const period = source?.budgetSummary;
   const terminOne = period?.periodStart?.startsWith('2026-10-')
     && period?.periodEnd?.startsWith('2026-12-');
   const budgetByCode = new Map((source?.activities ?? []).map(activity => [activity.code, activity]));
-  const usedBudgets = new Map();
   const objectives = new Map(schedule?.timelineObjectives.map(group => [group.codes[0], group.title]));
-  const rows = (schedule?.timeline ?? []).map(item => {
+  return (schedule?.timeline ?? []).map(item => {
     const parentCode = item.code.split('.').slice(0, 2).join('.');
     const budget = budgetByCode.get(item.code) ?? budgetByCode.get(parentCode)
       ?? (item.code === '4.1.1' ? budgetByCode.get('JASA.4') : null);
-    if (budget) usedBudgets.set(budget.code, budget);
     const hasTerminOneBudget = terminOne && budget?.periodBudget > 0;
     const inTermWindow = item.months.some(month => month >= 1 && month <= 3);
     const continuesAfterTerm = item.months.some(month => month > 3);
@@ -48,6 +46,20 @@ export function dayunWorkplanPage(schedule, source) {
       return label && (stage ? label + ' · ' + stage : label);
     }).filter(Boolean).join(', ');
     const group = objectives.get(item.code);
+    return {code:item.code, title:item.title, months, state, group, budgetCode:budget?.code ?? null};
+  });
+}
+
+export function dayunWorkplanPage(schedule, source) {
+  const period = source?.budgetSummary;
+  const terminOne = period?.periodStart?.startsWith('2026-10-')
+    && period?.periodEnd?.startsWith('2026-12-');
+  const budgetByCode = new Map((source?.activities ?? []).map(activity => [activity.code, activity]));
+  const usedBudgets = new Map();
+  const rows = projectDayunTimeline(schedule, source).map(item => {
+    const {months,state,group,budgetCode} = item;
+    const budget = budgetByCode.get(budgetCode);
+    if (budget) usedBudgets.set(budget.code, budget);
     const heading = group ? '<tr class="objective"><th colspan="4" scope="rowgroup">' + escape(group) + '</th></tr>' : '';
     const reference = budget ? '<a href="#rab-' + encodeURIComponent(budget.code) + '">' + escape(budget.code) + '</a>' : '—';
     return heading + '<tr><th scope="row"><small>' + escape(item.code) + '</small>'

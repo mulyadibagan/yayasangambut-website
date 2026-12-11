@@ -12,7 +12,7 @@ import {legacySource} from './advance-legacy.mjs';
 import {receiptReviewKey,receiptChecks,receiptImage,scanReceipt,receiptPageCount,today} from './pjum-evidence.mjs';
 import {loadBudget,saveBudget,budgetPage} from './project-budget.mjs';
 import {loadAprilClaim,saveAprilClaim} from './april-activity-claims.mjs';
-import {dayunWorkplanPage,loadDayunSchedule} from './dayun-workplan.mjs';
+import {dayunWorkplanPage,loadDayunSchedule,projectDayunTimeline} from './dayun-workplan.mjs';
 
 const applicantNames=new Map([
  ['mulyadi@yayasangambut.org','Mulyadi'],
@@ -336,7 +336,10 @@ export async function advancesRoute(req,env,u,ctx){
   const aprilBudget=source.id==='APRIL'&&manager(u)?summary.budgetSummary:null;
   const claimData=aprilBudget
     ?{activityClaim:await loadAprilClaim(env,aprilBudget),claimBudgetVersion:aprilBudget.version}:{};
-  return json({...summary,...claimData,activityReports:reports.map(r=>({...r,lines:JSON.parse(r.lines)}))});
+  const timeline = source.id==='APRIL'&&url.searchParams.get('timeline')==='1'
+    ? await loadDayunSchedule().then(schedule=>projectDayunTimeline(schedule,summary)).catch(()=>null)
+    : undefined;
+  return json({...summary,...claimData,timeline,activityReports:reports.map(r=>({...r,lines:JSON.parse(r.lines)}))});
  }
  if(path===prefix+'/api'){
   if(req.method==='GET'){const rows=(await q(env,'SELECT *, '+aprilOrdinal+' FROM yg_advance_requests '+(manager(u)?'':'WHERE creator=? ')+'ORDER BY seq DESC LIMIT 500',...(manager(u)?[]:[u.id])).all()).results;const attachments=(await q(env,`SELECT f.request_id,f.id,f.purpose,${env.FINANCE_DRIVE_FOLDER_ID?"d.web_url":"NULL AS web_url"} FROM yg_advance_files f

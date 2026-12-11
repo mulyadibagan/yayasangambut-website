@@ -7,7 +7,10 @@ import {aprilCash,aprilFunding,aprilServiceReceipt} from './april-cash-policy';
 const money=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
 type ActivityBudget={
  code:string;name:string;management:boolean;advanceEligible?:boolean;annualBudget:number;periodBudget:number;
- legacyUm:number;disbursed:number;reported:number;pending:number;remaining:number|null;
+ legacyUm:number;disbursed:number;reported:number;reportDraft:number;pending:number;remaining:number|null;
+};
+type TimelineActivity={
+ code:string;title:string;months:string;state:string;group?:string;budgetCode:string|null;
 };
 const percent=(amount:number,pagu:number)=>pagu>0?new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:1}).format(amount/pagu):'—';
 const date=(s:string)=>s?new Date(s+'T12:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}):'—';
@@ -327,9 +330,53 @@ function AprilActivityClaim({claim, budget, budgetVersion, activities, onSave}:{
  </section>;
 }
 
+function AprilTimelineBudget({timeline,budgets,claim}:{
+ timeline:TimelineActivity[]|null;budgets:ActivityBudget[];claim:Map<string,number>|null;
+}){
+ const byCode=new Map(budgets.map(row=>[row.code,row]));
+ const shown=new Set<string>();
+ const budgetRow=(row:ActivityBudget)=>{
+  const claimAmount=claim?.get(row.code)??0;
+  return <tr key={row.code} id={'april-budget-'+row.code}>
+   <th scope="row" colSpan={2}>Pos RAB {row.code} · {row.name}</th><td>{row.management?'Dana jasa':'Dana kegiatan'}</td>
+   <td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td>
+   <td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reportDraft??0)}</td>
+   <td className="amount">{money(row.reported)}</td><td className="amount">{claim?money(claimAmount):'—'}</td>
+   <td className="amount">{claim?percent(claimAmount,row.periodBudget):'—'}</td>
+   <td className="amount">{row.remaining===null?'—':money(row.remaining)}</td>
+  </tr>;
+ };
+ const scheduleRows=timeline?.map(item=>{
+  const row=item.budgetCode?byCode.get(item.budgetCode):undefined;
+  const first=!!row&&!shown.has(row.code);
+  if(row)shown.add(row.code);
+  return <Fragment key={item.code}>
+   {item.group&&<tr><th colSpan={11}>{item.group}</th></tr>}
+   <tr><th scope="row">{item.code} · {item.title}</th><td>{item.months}</td>
+    <td>{row?<a href={'#april-budget-'+row.code}>{row.code}</a>:'—'}</td><td colSpan={8}>{item.state}</td></tr>
+   {first&&row&&budgetRow(row)}
+  </Fragment>;
+ });
+ const remaining=budgets.filter(row=>!row.management&&!shown.has(row.code));
+ return <section className="april-budget-detail">
+  <h3>Jadwal dan serapan APRIL Dayun</h3>
+  <p><a href="https://webgisyg.id/dayun.html#perjalanan-program">Timeline WebGIS Dayun</a> · <a href="/finance/advances/dayun">Jadwal dan pemetaan anggaran</a></p>
+  <p>Pagu dan transaksi ditampilkan satu kali pada baris pos RAB. Serapan termin dihitung dari nilai klaim dibagi pagu termin. Sisa pagu memperhitungkan komitmen UM.</p>
+  {!timeline&&<p role="status">Timeline WebGIS sementara belum dapat dimuat. Rincian pos RAB tetap tersedia.</p>}
+  <div className="scroll"><table><thead><tr>
+   <th>Kegiatan / pos RAB</th><th>Jadwal WebGIS</th><th>Pos / dana</th>
+   <th>Pagu proposal</th><th>Pagu termin</th><th>UM cair</th><th>Draf PJUM</th><th>PJUM dilaporkan</th>
+   <th>Nilai klaim</th><th>Serapan termin</th><th>Sisa pagu setelah komitmen UM</th>
+  </tr></thead><tbody>
+   {scheduleRows}
+   {!!timeline&&remaining.length>0&&<tr><th colSpan={11}>Pos RAB lainnya</th></tr>}
+   {remaining.map(budgetRow)}
+  </tbody></table></div>
+ </section>;
+}
 export default function AprilCashflow(){
  const [budget,setBudget]=useState<any>(null),[error,setError]=useState('');
- useEffect(()=>{const c=new AbortController();fetch('/finance/advances/api/project?id=APRIL',{cache:'no-store',signal:c.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Anggaran belum dapat dimuat.');setBudget(b);}).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>c.abort();},[]);
+ useEffect(()=>{const c=new AbortController();fetch('/finance/advances/api/project?id=APRIL&timeline=1',{cache:'no-store',signal:c.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Anggaran belum dapat dimuat.');setBudget(b);}).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>c.abort();},[]);
  const history=useLiveBankHistory(baselineHistory);
  const cash=aprilCash(history.rows),s=budget?.budgetSummary,rows:ActivityBudget[]=budget?.activities||[];
  const relatedReturns=(history.rows as AprilBankRow[]).filter(row=>
@@ -390,18 +437,8 @@ export default function AprilCashflow(){
   onSave={activityClaim=>setBudget((previous:any)=>({...previous,activityClaim}))} />}
  <AprilAdvances />
  <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Ringkasan kas proyek</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
- {s&&<><section className="april-budget-detail"><h3>Serapan per pos anggaran</h3>
-  <p><a href="/finance/advances/dayun">Lihat jadwal dan pemetaan anggaran per kegiatan</a></p>
-  <p>Satu pos RAB dapat mencakup beberapa kegiatan atau sesi di timeline WebGIS Dayun.</p>
-  <p>Serapan termin dihitung dari nilai klaim kegiatan dibagi pagu termin, termasuk klaim yang belum dibayar.
-   Sisa pagu di kolom terakhir memperhitungkan komitmen UM.</p>
-  <div className="scroll"><table><thead><tr><th>Kegiatan</th><th className="amount">Pagu proposal</th><th className="amount">Pagu termin</th><th className="amount">UM cair</th><th className="amount">PJUM dilaporkan</th><th className="amount">Nilai klaim</th><th className="amount">Serapan termin</th><th className="amount">Sisa pagu setelah komitmen UM</th></tr></thead>
-   <tbody>{activities.map(row=>{
-    const claimAmount=claimByActivity.get(row.code)??0;
-    return <tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td className="amount">{money(row.annualBudget)}</td><td className="amount">{money(row.periodBudget)}</td><td className="amount">{money(row.legacyUm+row.disbursed)}</td><td className="amount">{money(row.reported)}</td><td className="amount">{claim?money(claimAmount):'—'}</td><td className="amount">{claim?percent(claimAmount,row.periodBudget):'—'}</td><td className="amount">{row.remaining===null?'—':money(row.remaining)}</td></tr>;
-   })}</tbody>
-  </table></div>
- </section>
+ {s&&<><AprilTimelineBudget timeline={budget.timeline} budgets={rows} claim={claim?claimByActivity:null}/>
+
  {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={contractServices} transactions={cash.rows} onViewMutations={viewMutations}/>}
  <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{contractServices.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
 
