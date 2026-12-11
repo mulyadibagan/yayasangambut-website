@@ -133,12 +133,14 @@ test('the submitter can add files to an existing pending Drive-based claim', asy
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(staff.email, staff.name, sample.title, sample.allocation,
     sample.expense_date, Number(sample.amount), sample.expense_reference, sample.evidence_url, new Date().toISOString());
   await reject(() => call(finance, '/1', attachments({action: 'attach'})), 409);
+  assert.match(await (await call(finance, '/1')).text(), /Bukti pembayaran pribadi/);
   await call(staff, '/1', attachments({action: 'attach'}));
   await reject(() => call(staff, '/1', attachments({action: 'attach'})), 409);
   assert.equal(files.size, 2);
   const html = await (await call(finance, '/1')).text();
-  assert.match(html, /Bukti pembayaran pribadi/);
+  assert.doesNotMatch(html, /Bukti pembayaran pribadi|Dokumen pendukung/);
   assert.match(html, /Excel klaim/);
+  assert.match(html, /PDF kuitansi/);
 });
 
 test('KPB numbering starts at one after the old withdrawn claim and is never reused', async () => {
