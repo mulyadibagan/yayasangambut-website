@@ -1,7 +1,7 @@
 import {bankIdentity, monthlyPayrollPayments, payrollBankEntries, bankFeeEntries, pjumRecognition, pjumBankEntries} from './finance-monthly-sources.mjs';
 import {manualJournalForm, readManualJournals} from './finance-manual-journal.mjs';
 import {settlementLines,settlementPanel} from './invoice-settlement.mjs';
-import {readIntegratedFinance} from './finance-integration.mjs';
+import {financeProject, readIntegratedFinance} from './finance-integration.mjs';
 
 const bank = 'Bank';
 const advance = 'Uang muka kegiatan';
@@ -396,7 +396,7 @@ const journalViews = [
 const journalNav = current => '<nav aria-label="Menu pembukuan">' + journalViews.map(([id, label, anchor]) =>
   `<a href="?view=${id}${anchor}"${(current === id || current === 'rekonsiliasi' && id === 'rekonsiliasi-bank') ? ' aria-current="page"' : ''}>${label}</a>`).join('') + '</nav>';
 
-function bankReconciliation(history, opening, entries, url) {
+function bankReconciliation(history, opening, entries, projects, url) {
   const format = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', minimumFractionDigits: 2});
   const bankMoney = amount => format.format(amount / 100);
   const coverage = history?.coverage?.at(-1);
@@ -441,8 +441,9 @@ function bankReconciliation(history, opening, entries, url) {
   const transactions = new Map();
   for (const row of statementRows) {
     const id = bankIdentity(row.id) ?? row.id;
-    const transaction = transactions.get(id) ?? {...row, id, debit: 0, credit: 0, projects: new Set(), documents: new Map()};
+    const transaction = transactions.get(id) ?? {...row, id, debit: 0, credit: 0, projects: new Set(), documents: new Map(), allocations: []};
     for (const evidence of row.evidence ?? []) addDocument(transaction.documents, evidence);
+    transaction.allocations.push(row);
     transaction.debit += row.debit;
     transaction.credit += row.credit;
     if (row.project) transaction.projects.add(row.project);
@@ -475,6 +476,26 @@ function bankReconciliation(history, opening, entries, url) {
   const unlinkedJournalCount = bankEntries.filter(entry => entry.date?.startsWith(year + '-') &&
     entry.date <= cutoff && !transactions.has(bankIdentity(entry.bankId) ?? entry.bankId)).length;
   const visible = includeMatched ? rows : remaining;
+  const requestsByProject = new Map(projects.map(project => [project.id, project.requests]));
+  const allocationDetails = row => {
+    if (row.allocations.length < 2) return '';
+    const candidates = row.allocations.map(allocation => {
+      if (!allocation.debit || allocation.credit) return [];
+      return (requestsByProject.get(financeProject(allocation.project)) ?? [])
+        .filter(request => matchedAdvance(request, [allocation]));
+    });
+    return `<details><summary>Rincian alokasi (${row.allocations.length})</summary><ul>${row.allocations.map((allocation, index) => {
+      const [request] = candidates[index];
+      const exclusive = request && candidates[index].length === 1 &&
+        candidates.filter(group => group.some(candidate => candidate.id === request.id)).length === 1;
+      const detail = exclusive
+        ? ` · UM cocok ${sourceLink(request.number, request.url, url.origin)}
+          ${request.reports.map(report => ` · ${sourceLink(report.number, report.url, url.origin)}`).join('')}`
+        : allocation.debit ? ' · UM belum terkonfirmasi' : '';
+      return `<li>${escape(allocation.project || 'Belum dialokasikan')} ·
+        ${allocation.debit ? 'Kas keluar ' + bankMoney(allocation.debit) : 'Kas masuk ' + bankMoney(allocation.credit)}${detail}</li>`;
+    }).join('')}</ul></details>`;
+  };
   const difference = closing === null || bookBalance === null || coverage.uncertainDates
     ? null : closing - bookBalance;
   const filterHref = matched => '?' + escape(new URLSearchParams({
@@ -513,7 +534,7 @@ function bankReconciliation(history, opening, entries, url) {
         <th scope="row">${escape(row.description)}<small class="bank-reference">ID ${escape(row.id)} · Ref. ${escape(row.reference || '—')}${row.projects.size ? ' · ' + escape([...row.projects].join(', ')) : ''}</small>
           ${row.documents.size ? `<details><summary>Bukti tertaut (${row.documents.size})</summary><ul>${[...row.documents].map(([href,document]) =>
             `<li><a href="${escape(href)}">${escape(document.label)}</a> · ${escape(document.origin)}</li>`).join('')}</ul></details>` :
-            '<small class="bank-reference">Bukti belum tertaut ke mutasi</small>'}</th>
+            '<small class="bank-reference">Bukti belum tertaut ke mutasi</small>'}${allocationDetails(row)}</th>
         <td><span class="bank-status">${row.status}</span>${row.matches.map(entry => `<small class="bank-reference"><a href="${entry.staffBatch ? '?project=Piutang#pelunasan-piutang' : '?view=jurnal&amp;status=posted#' + encodeURIComponent(entry.source)}">${escape(entry.source)}</a></small>`).join('')}</td>
         <td class="amount">${row.credit ? bankMoney(row.credit) : '—'}</td><td class="amount">${row.debit ? bankMoney(row.debit) : '—'}</td>
       </tr>`).join('') || '<tr><td colspan="5">Tidak ada mutasi pada filter ini.</td></tr>'}</tbody></table>
@@ -538,9 +559,19 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
     const history = bankRaw ? JSON.parse(bankRaw) : null;
     const year = history?.coverage?.at(-1)?.year;
     const openingRaw = year ? await repaymentSetting(env, 'journal_opening_active:' + year) : null;
+    const ids = new Set();
+    const hasAllocations = history?.rows?.some(row => {
+      const id = bankIdentity(row.id);
+      if (!id) return false;
+      const seen = ids.has(id);
+      ids.add(id);
+      return seen;
+    });
+    const projects = hasAllocations
+      ? (await readIntegratedFinance(env, undefined, {reconcileAdvances:false})).projects : [];
     return bankReconciliation(history, openingRaw ? JSON.parse(openingRaw) : null,
       [...posted, ...postedCash, ...settlements.flatMap(settlementLines), ...await readManualJournals(env)],
-      url);
+      projects, url);
   }
   const isLedger = view === 'buku-besar';
   const status = ['posted', 'draft', 'review', 'all'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'posted';

@@ -46,11 +46,12 @@ test('preview rejects modification and does not consult the database', async () 
 
 test('Mandiri reconciliation compares the same cutoff and counts split allocations once', async () => {
   const history = {
-    coverage: [{year: '2026', from: '2026-11-01', to: '2026-11-30', opening: 100000, ending: 125000}],
+    coverage: [{year: '2026', from: '2026-11-01', to: '2026-11-30', opening: 100000, ending: 125000, incoming:30000, outgoing:5000, difference:0}],
     rows: [
       {year: '2026', id: '2026:1:0', date: '2026-11-01', credit: 10000, debit: 0, description: 'Pembayaran termin', project: 'APRIL', evidence: [{label:'Invoice <termin>', url:'https://drive.google.com/file/d/invoice/view', origin:'email'}]},
       {year: '2026', id: '2026:1:1', date: '2026-11-01', credit: 20000, debit: 0, description: 'Pembayaran termin', project: 'YG', evidence: [{label:'Invoice <termin>', url:'https://drive.google.com/file/d/invoice/view'}, {label:'Bukti palsu', url:'https://drive.google.com.example.test/file'}]},
-      {year: '2026', id: '2026:2', date: '2026-11-25', credit: 0, debit: 5000, description: '<Biaya bank>'},
+      {year: '2026', id: '2026:2:0', date: '2026-11-25', credit: 0, debit: 3000, description: '<Biaya bank>', project:'SPM-CLS', reference:'00123456'},
+      {year: '2026', id: '2026:2:1', date: '2026-11-25', credit: 0, debit: 2000, description: '<Biaya bank>', project:'PENABULU', reference:'00123456'},
     ],
   };
   const opening = {rows: [{code: '1102', d: 1000, c: 0}]};
@@ -66,7 +67,17 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
     if (sql.includes("GLOB 'journal_bank_posting:*'")) return {
       all: async () => ({results: postings.map(value => ({setting_value: JSON.stringify(value)}))}),
     };
-    if (sql.includes('journal_manual:')) return {all: async () => ({results: []})};
+    if (sql.includes('journal_manual:') || sql.includes('yg_advance_requests')) return {all: async () => ({results: []})};
+    if (sql.includes('FROM finance_requests')) return {all: async () => ({results: [
+      {id:'um-spm', type:'UM', documentNumber:'UM-SPM', project:'SPMCLS', amount:30, status:'Dicairkan',
+        documentUrl:'/finance/advances?id=um-spm', paymentDate:'2026-11-25', paymentReference:'123456'},
+      {id:'pjum-spm', type:'PJUM', parentUmId:'um-spm', documentNumber:'PJUM-SPM', project:'SPMCLS', amount:30,
+        documentUrl:'https://drive.google.com/file/d/pjum/view'},
+      {id:'um-pen', type:'UM', documentNumber:'UM-PEN', project:'PENABULU', amount:20, status:'Dicairkan',
+        paymentDate:'2026-11-25', paymentReference:'654321'},
+    ]})};
+    if (sql.includes('FROM finance_settings')) return {first: async () => sql.includes('finance_bank_history_v1')
+      ? {setting_value: JSON.stringify(history)} : null};
     throw Error('Unexpected query: ' + sql);
   }}};
   const page = async query => {
@@ -79,6 +90,11 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
   assert.match(pending, /Saldo Buku Besar · 1102<\/dt><dd>Rp\s*1\.300,00/);
   assert.match(pending, /Buku Besar<\/dt><dd>-Rp\s*50,00/);
   assert.match(pending, /&lt;Biaya bank&gt;/);
+  assert.match(pending, /SPM-CLS ·\s+Kas keluar Rp\s*30,00 · UM cocok/);
+  assert.match(pending, /id=um-spm">UM-SPM<\/a>/);
+  assert.match(pending, /PJUM-SPM<\/a>/);
+  assert.match(pending, /PENABULU ·\s+Kas keluar Rp\s*20,00 · UM belum terkonfirmasi/);
+  assert.doesNotMatch(pending, /UM-PEN/);
   assert.doesNotMatch(pending, /Pembayaran termin/);
   const all = await page('&mutasi=semua');
   assert.match(all, /Cocok dengan jurnal/);
