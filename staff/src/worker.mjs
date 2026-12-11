@@ -19,7 +19,7 @@ import {invoiceRoute} from './invoices.mjs';
 import {calendarApi,calendarCallback,syncCalendars} from './google-calendar.mjs';
 import {driveCallback} from './agenda-drive.mjs';
 import {assetApi} from './assets.mjs';
-import {financeOwner,financeDashboardAccess} from './finance-access.mjs';
+import {financeOwner,financeDashboardAccess,aprilCashAccess} from './finance-access.mjs';
 import {aprilProjectCashRoute} from './april-project-cash.mjs';
 import {advanceAccess,advancesRoute} from './advances.mjs';
 import {expenseClaimsRoute} from './expense-claims.mjs';
@@ -282,7 +282,7 @@ async function route(req,env,ctx){
     if(url.pathname==='/finance/donations'||url.pathname.startsWith('/finance/donations/'))return donationsRoute(req,env,u,{readLimited,payload,ctx});
     if(url.pathname==='/finance/advances/claims'||url.pathname.startsWith('/finance/advances/claims/'))return expenseClaimsRoute(req,env,u,readLimited);
     if(url.pathname==='/finance/advances'||url.pathname.startsWith('/finance/advances/'))return advancesRoute(req,env,u,ctx);
-    if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&advanceAccess(u)&&!financeDashboardAccess(u)&&!payrollAccess(u,env))return redirect(env.APP_ORIGIN+'/finance/advances');
+    if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&aprilCashAccess(u)&&advanceAccess(u)&&!financeDashboardAccess(u)&&!payrollAccess(u,env))return redirect(env.APP_ORIGIN+'/finance/advances');
     if(url.pathname==='/finance/signature'||url.pathname==='/finance/signature/api')return signatureRoute(req,env,u,readLimited);
     if(url.pathname==='/finance/invoices'||url.pathname.startsWith('/finance/invoices/'))return invoiceRoute(req,env,u,{payload,readLimited});
     if(url.pathname==='/finance/payroll'||url.pathname.startsWith('/finance/payroll/'))return payrollRoute(req,env,u,ctx);
