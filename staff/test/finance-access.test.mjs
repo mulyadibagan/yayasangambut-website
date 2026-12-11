@@ -101,11 +101,26 @@ test('Finance login redirect remembers the requested page and query in a short-l
  for(const flag of ['HttpOnly','Secure','SameSite=Lax','Path=/','Max-Age=600'])assert.ok(cookie.includes(flag));
 });
 
-test('Zamharir enters only the UM workflow and cannot open financial reports or payroll',async()=>{
- const user={id:'ariel',email:'zamharier@yayasangambut.org',name:'Zamharir',role:'editor'},e=env(user);
- const landing=await worker.fetch(request('/finance'),e);assert.equal(landing.status,302);assert.equal(landing.headers.get('location'),origin+'/finance/advances');
- assert.equal((await worker.fetch(request('/finance/advances'),e)).status,200);
- const own=await worker.fetch(request('/finance/advances/api/me'),e);assert.equal(own.status,200);assert.equal((await own.json()).payroll,false);
- for(const path of ['/finance/reports','/finance/closing-2026','/finance/payroll','/finance/api/requests'])assert.equal((await worker.fetch(request(path),e)).status,403);
- assert.equal((await worker.fetch(request('/finance/advances'),env({...user,disabled:1}))).status,403);
+test('Zamharir and Rafi enter their UM and PJUM workflow with limited finance access',async()=>{
+ for(const user of [
+  {id:'ariel',email:'zamharier@yayasangambut.org',name:'Zamharir',role:'editor'},
+  {id:'rafi',email:'rafimerbamas@yayasangambut.org',name:'Rafi Merbamas',role:'staff'}
+ ]){
+  const e=env(user);
+  const landing=await worker.fetch(request('/finance'),e);
+  assert.equal(landing.status,302);
+  assert.equal(landing.headers.get('location'),origin+'/finance/advances');
+  const page=await worker.fetch(request('/finance/advances'),e);
+  assert.equal(page.status,200);
+  assert.match(await page.text(),/Proyek APRIL Dayun/);
+  const own=await worker.fetch(request('/finance/advances/api/me'),e);
+  assert.equal(own.status,200);
+  const access=await own.json();
+  assert.equal(access.payroll,false);
+  assert.equal(access.dashboard,false);
+  for(const path of ['/finance/reports','/finance/closing-2026','/finance/payroll','/finance/api/requests']){
+   assert.equal((await worker.fetch(request(path),e)).status,403);
+  }
+  assert.equal((await worker.fetch(request('/finance/advances'),env({...user,disabled:1}))).status,403);
+ }
 });

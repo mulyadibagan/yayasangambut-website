@@ -6,7 +6,7 @@ import {advanceProjects,projectSource,projectCommitments,linkAdvanceProject} fro
 import {fail,now} from './core.mjs';
 import {staffBank} from './payroll-staff-bank.mjs';
 import {payrollSource,staffKey} from './payroll-data.mjs';
-import {financeOwner} from './finance-access.mjs';
+import {aprilCashAccess,financeOwner} from './finance-access.mjs';
 import {advancesPage} from './advances-page.mjs';
 import {legacySource} from './advance-legacy.mjs';
 import {receiptReviewKey,receiptChecks,receiptImage,scanReceipt,receiptPageCount,today} from './pjum-evidence.mjs';
@@ -17,6 +17,7 @@ import {dayunWorkplanPage,loadDayunSchedule,projectDayunTimeline} from './dayun-
 const applicantNames=new Map([
  ['mulyadi@yayasangambut.org','Mulyadi'],
  ['zamharier@yayasangambut.org','Zamharir'],
+ ['rafimerbamas@yayasangambut.org','Rafi Merbamas'],
  ['rienaprasiddha@yayasangambut.org','Riena Rachmatillah']
 ]);
 const applicants=new Set(applicantNames.keys());
@@ -234,11 +235,11 @@ export async function reconcileAdvanceDisbursements(env,history){
 const uploadAllowed=(u,row,purpose)=>purpose==='um'?own(u,row)&&['draft','returned'].includes(row.status):purpose==='pjum'?own(u,row)&&['disbursed','pjum_returned','pjum_draft'].includes(row.status):purpose==='payment'?advanceFinance(u)&&row.status==='approved':purpose==='settlement'?(advanceFinance(u)&&row.status==='settlement'||own(u,row)&&['pjum_draft','pjum_returned'].includes(row.status)):false;
 async function proof(env,id,purpose){if(!await q(env,'SELECT id FROM yg_advance_files WHERE request_id=? AND purpose=?'+(purpose==='pjum'?" AND mime IN ('application/pdf','image/jpeg','image/png')":''),id,purpose).first())fail(400,'Unggah dokumen pendukung '+({pjum:'PJUM',payment:'pencairan',settlement:'penyelesaian'}[purpose]||'UM')+' terlebih dahulu.');}
 export async function advancesRoute(req,env,u,ctx){
- if(!advanceAccess(u))fail(403,'Pengajuan UM hanya tersedia untuk Mulyadi, Zamharir, dan Riena.');
+ if(!advanceAccess(u))fail(403,'Pengajuan UM hanya tersedia untuk staf yang ditunjuk.');
  if(req.method!=='GET'&&req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const path=new URL(req.url).pathname,prefix='/finance/advances';
  if(req.method==='GET'&&path===prefix+'/api')await reconcileAdvanceDisbursements(env);
- if([prefix,prefix+'/'].includes(path)&&req.method==='GET')return new Response(advancesPage(),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+ if([prefix,prefix+'/'].includes(path)&&req.method==='GET')return new Response(advancesPage({showAprilProject:aprilCashAccess(u)}),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  if(path===prefix+'/budget'&&req.method==='GET')return new Response(budgetPage(await loadBudget(env),manager(u)),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  if(path===prefix+'/dayun'&&req.method==='GET'){
   const [schedule,budget]=await Promise.allSettled([
