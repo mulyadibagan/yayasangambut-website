@@ -41,12 +41,24 @@ function setup({numbered = true} = {}) {
   db.exec(readFileSync(new URL('../migrations/0092_expense_claims.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../migrations/0094_expense_claim_attachments.sql', import.meta.url), 'utf8'));
   if (numbered) db.exec(numberMigration);
+  db.exec(readFileSync(new URL('../migrations/0096_expense_claim_emails.sql', import.meta.url), 'utf8'));
   const files = new Map();
   const env = {APP_ORIGIN: origin, MEDIA: {
     put: (key, body) => files.set(key, {body}),
     get: key => files.get(key),
     delete: key => files.delete(key)
   }, DB: {
+    batch(statements) {
+      db.exec('BEGIN');
+      try {
+        const results = statements.map(statement => statement.run());
+        db.exec('COMMIT');
+        return results;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
     prepare(sql) {
       return {bind(...args) {
         const statement = db.prepare(sql);
@@ -84,6 +96,12 @@ test('personal tax payment can be claimed without UM and can only be paid after 
     call(finance, suffix, {action: 'review'}), call(finance, suffix, {action: 'review'})
   ]);
   assert.equal(review.filter(result => result.status === 'fulfilled').length, 1);
+  const queued = db.prepare('SELECT payload FROM yg_expense_claim_emails').all();
+  assert.equal(queued.length, 1);
+  assert.deepEqual(JSON.parse(queued[0].payload), {
+    action: 'sendExpenseClaimUpdate', notificationKey: 'kpb:1:review', requestId: 1,
+    recipient: director.email, number: 'KPB 1', amount: 85000, actor: finance.email, decision: 'review', note: ''
+  });
   await call(director, suffix, {action: 'approve'});
   await reject(() => call(finance, suffix, {action: 'pay', payment_date: '2025-11-11', payment_reference: 'YG-01'}), 400);
   await call(finance, suffix, {
@@ -100,13 +118,17 @@ test('personal tax payment can be claimed without UM and can only be paid after 
 });
 
 test('invalid proof and foreign origin are rejected, and returned claims can be corrected and resubmitted', async () => {
-  const {call} = setup();
+  const {call, db} = setup();
   await reject(() => call(staff, '', sample, 'https://other.example'), 403);
   await reject(() => call(staff, '', {...sample, evidence_url: 'javascript:alert(1)'}), 400);
   await reject(() => call({...staff, disabled: true}), 403);
   const created = await call(staff, '', attachments(sample));
   const suffix = created.headers.get('Location').slice(route.length).split('#')[0];
   await call(finance, suffix, {action: 'return', reason: 'Cocokkan nominal dengan kuitansi.'});
+  const notification = JSON.parse(db.prepare('SELECT payload FROM yg_expense_claim_emails').get().payload);
+  assert.equal(notification.recipient, staff.email);
+  assert.equal(notification.decision, 'return');
+  assert.equal(notification.note, 'Cocokkan nominal dengan kuitansi.');
   assert.equal((await call(staff, '', attachments({...sample, amount: '68000'}))).status, 303);
 });
 

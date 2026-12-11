@@ -15,9 +15,17 @@ export function queueUmApprovalEmail(env,row,event,at){
  event,JSON.stringify(payload),at,row.id,event);
 }
 
-export async function sendPjumReviewEmails(env,requestId=null){
+export function sendPjumReviewEmails(env,requestId=null){
+ return sendQueuedEmails(env,'yg_pjum_review_emails',requestId);
+}
+
+export function sendExpenseClaimEmails(env,requestId=null){
+ return sendQueuedEmails(env,'yg_expense_claim_emails',requestId);
+}
+
+async function sendQueuedEmails(env,table,requestId){
  const at=new Date().toISOString();
- const rows=(await q(env,`SELECT * FROM yg_pjum_review_emails WHERE sent_at IS NULL AND attempts<5
+ const rows=(await q(env,`SELECT * FROM ${table} WHERE sent_at IS NULL AND attempts<5
  AND next_attempt_at<=? AND (lease_until IS NULL OR lease_until<?)`+
  (requestId?' AND request_id=?':'')+' ORDER BY next_attempt_at LIMIT 5',at,at,...(requestId?[requestId]:[])).all()).results;
  if(!rows.length)return;
@@ -28,7 +36,7 @@ export async function sendPjumReviewEmails(env,requestId=null){
  if(url.origin!=='https://script.google.com'||!/^\/(?:a\/macros\/yayasangambut\.org\/s|macros\/s)\/[^/]+\/exec$/.test(url.pathname)||!config.webhook_secret)return;
  for(const row of rows){
   const lease=new Date(Date.now()+90000).toISOString();
-  const claim=await q(env,`UPDATE yg_pjum_review_emails SET attempts=attempts+1,lease_until=?
+  const claim=await q(env,`UPDATE ${table} SET attempts=attempts+1,lease_until=?
    WHERE id=? AND sent_at IS NULL AND attempts=? AND (lease_until IS NULL OR lease_until<?)`,lease,row.id,row.attempts,at).run();
   if(!claim.meta.changes)continue;
   let delivered=false;
@@ -38,7 +46,7 @@ export async function sendPjumReviewEmails(env,requestId=null){
    const data=await response.json();
    delivered=response.ok&&data.ok===true&&data.sent===true&&data.notificationKey===payload.notificationKey;
   }catch{/* Retry with the same key without exposing the webhook or its response. */}
-  await q(env,'UPDATE yg_pjum_review_emails SET sent_at=?,lease_until=NULL,next_attempt_at=? WHERE id=? AND lease_until=?',
+  await q(env,`UPDATE ${table} SET sent_at=?,lease_until=NULL,next_attempt_at=? WHERE id=? AND lease_until=?`,
    delivered?new Date().toISOString():null,new Date(Date.now()+300000).toISOString(),row.id,lease).run();
  }
 }
