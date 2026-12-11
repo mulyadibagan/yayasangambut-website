@@ -205,14 +205,15 @@ function claimDetail(row, user) {
   ].filter(([, actor]) => actor);
   const time = new Intl.DateTimeFormat('id-ID', {timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short'});
   const attachments = JSON.parse(row.attachments || '{}');
+  const hasAttachments = Boolean(attachments.workbook && attachments.receipts);
   const canAttach = !row.attachments && row.status === 'submitted' && row.applicant_email === user.email.toLowerCase();
   return `<h2>Klaim ${claimLabel(row)} · ${escape(row.title)}</h2>
     <p>${escape(row.applicant_name)} · ${escape(row.allocation)} · ${statuses[row.status]}</p>
     <p>Pembayaran pribadi ${row.expense_date} · ${escape(row.expense_reference)} · <strong>${currency.format(row.amount)}</strong></p>
     <ul>${Object.entries(attachmentTypes).filter(([kind]) => attachments[kind]).map(([kind, {label}]) =>
       `<li><a href="${path}/${row.id}/files/${kind}">${label} · ${escape(attachments[kind].filename)}</a></li>`).join('')}
-    ${row.evidence_url ? `<li><a href="${escape(row.evidence_url)}" rel="noreferrer">Bukti pembayaran pribadi</a></li>` : ''}
-    ${row.supporting_url ? `<li><a href="${escape(row.supporting_url)}" rel="noreferrer">Dokumen pendukung</a></li>` : ''}
+    ${!hasAttachments && row.evidence_url ? `<li><a href="${escape(row.evidence_url)}" rel="noreferrer">Bukti pembayaran pribadi</a></li>` : ''}
+    ${!hasAttachments && row.supporting_url ? `<li><a href="${escape(row.supporting_url)}" rel="noreferrer">Dokumen pendukung</a></li>` : ''}
     ${row.payment_url ? `<li><a href="${escape(row.payment_url)}" rel="noreferrer">Bukti transfer Yayasan</a> ·
       ${row.payment_date} · ${escape(row.payment_reference)}</li>` : ''}</ul>
     ${row.return_reason ? `<p>Alasan pengembalian: ${escape(row.return_reason)}</p>` : ''}
