@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {integrateFinance,financeProject,financeIntegrationRoute,mergeFinanceMetadata} from '../src/finance-integration.mjs';
-import {accountLedger,financeJournalRoute,journalPreview,postVerifiedAdvance} from '../src/finance-journal.mjs';
+import {accountLedger,financeJournalRoute,journalPreview,postVerifiedAdvance,postPriorMonthJournals} from '../src/finance-journal.mjs';
 import {workflowArchiveRows,applyLiveFinanceIntegration} from '../scripts/finance-live-integration.mjs';
 import {stripWorkflowArchive} from '../src/finance-budget-integration.mjs';
 import {projectCommitments} from '../src/advance-projects.mjs';
@@ -64,16 +64,19 @@ test('verified UM posts once from the bank register and enters the ledger, with 
  db.exec('CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY, setting_value TEXT)');
  const put=db.prepare('INSERT OR REPLACE INTO finance_settings VALUES (?,?)');
  const workflow={...row,status:'disbursed',payment_reference:'00699041'};
+ const approvalEvents=[];
+ const payments=[];
  const statement={id:'2026:2:0',date:row.paid_date,year:'2026',project:'ARC3',credit:0,debit:10000,reference:'-',description:'JM 699041'};
  const coverage=outgoing=>[{year:'2026',opening:20000,ending:20000-outgoing,incoming:0,outgoing,difference:0}];
  const history={...bank,rows:[statement],coverage:coverage(statement.debit)};
- const seed=rows=>put.run('finance_bank_history_v1',JSON.stringify({...history,rows,coverage:coverage(rows[0].debit)}));
+ const seed=rows=>put.run('finance_bank_history_v1',JSON.stringify({...history,rows,coverage:coverage(rows.reduce((sum,item)=>sum+item.debit,0))}));
  const env={DB:{prepare:sql=>{
   const bind=(...args)=>({
    first:async()=>db.prepare(sql).get(...args)??null,
-   run:async()=>db.prepare(sql).run(...args),
+   run:async()=>({meta:db.prepare(sql).run(...args)}),
+   all:async()=>({results:sql.includes('JOIN yg_payroll_requests')?payments:db.prepare(sql).all(...args)}),
   });
-  return {...bind(),bind,all:async()=>({results:sql.includes('finance_settings')?db.prepare(sql).all():sql.includes('yg_advance_requests')?[workflow]:[]})};
+  return {...bind(),bind,all:async()=>({results:sql.includes('finance_settings')?db.prepare(sql).all():sql.includes('yg_advance_requests')?[workflow]:sql.includes('yg_advance_events')?approvalEvents:[]})};
  }}};
  const id=integrateFinance([],[workflow],history).projects.find(p=>p.id==='ARC3').requests[0].id;
  const req=()=>new Request('https://staff.example/finance/journal/verified-advance',{method:'POST',headers:{Origin:'https://staff.example'},body:new URLSearchParams({um:id,mutasi:statement.id})});
@@ -87,6 +90,41 @@ test('verified UM posts once from the bank register and enters the ledger, with 
  const html=async query=>(await financeJournalRoute(new Request('https://staff.example/finance/journal?'+query),env)).text();
  assert.match(await html('view=buku-besar&proyek=ARC3'),/JV-2026-UM-2/);
  assert.doesNotMatch(await html('view=jurnal&status=draft'),/Pencairan UM/);
+
+ const postings=db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'");
+ const decemberWib=Date.parse('2026-11-30T19:00:00Z');
+ assert.equal(await postPriorMonthJournals(env,decemberWib),0);
+ db.exec("DELETE FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'");
+ assert.equal(await postPriorMonthJournals(env,Date.parse('2026-11-30T16:59:00Z')),0);
+ seed([{...statement,debit:9900}]);
+ assert.equal(await postPriorMonthJournals(env,decemberWib),0);
+ seed([statement]);
+ assert.equal(await postPriorMonthJournals(env,decemberWib),1);
+ assert.equal(await postPriorMonthJournals(env,decemberWib),0);
+ const automatic=JSON.parse(postings.get().setting_value);
+ assert.equal(automatic.source,'JV-2026-UM-2');
+ assert.equal(automatic.postedBy,'Sistem · Jurnal bulanan');
+ assert.equal(automatic.date,'2026-11-01');
+ assert.match(await html('view=jurnal'),/Dibukukan otomatis/);
+
+ db.exec('CREATE TABLE yg_payroll_payments(id TEXT PRIMARY KEY)');
+ workflow.status='closed';
+ approvalEvents.push({request_id:workflow.id,created_at:'2026-11-28T01:00:00Z'});
+ const salary={...statement,id:'2026:4',date:'2026-11-30',reference:'PAYROLL-900',description:'PAYROLL',debit:90000,project:'YG'};
+ const fee={...statement,id:'2026:5',date:'2026-11-30',reference:'-',description:'BIAYA ADM',debit:1500,project:'YG'};
+ const unrelated={...fee,id:'2026:6',description:'TRANSFER PROGRAM'};
+ seed([statement,salary,fee,unrelated]);
+ payments.push({id:'pay',request_id:'request',paid_date:salary.date,reference:salary.reference,amount:900,
+   bank_entry_id:'bank:2026:4',proof_ids:'["proof"]',period:'2026-11',total:900,
+   items:'[{"deduction":0,"net":900,"program":"YG"}]'});
+ assert.equal(await postPriorMonthJournals(env,decemberWib),3);
+ assert.equal(await postPriorMonthJournals(env,decemberWib),0);
+ const ledger=await html('view=buku-besar');
+ assert.match(ledger,/Beban kegiatan program/);
+ assert.match(ledger,/Pembayaran gaji terverifikasi/);
+ assert.match(ledger,/Biaya administrasi Mandiri/);
+ assert.doesNotMatch(ledger,/JV-BANK-ADM-2026:6/);
+ assert.doesNotMatch(await html('view=jurnal&status=draft'),/Realisasi PJUM/);
  db.close();
 });
 test('historical closed PJUM is recognized and reporting status is distinct from disbursement',async()=>{
