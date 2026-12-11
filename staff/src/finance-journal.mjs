@@ -275,10 +275,112 @@ const openingAccountLabels = new Map([
 ]);
 const journalViews = [
   ['jurnal', 'Jurnal Umum', ''], ['buku-besar', 'Buku Besar', ''],
-  ['rekonsiliasi', 'Rekonsiliasi', '#ringkasan'], ['saldo', 'Saldo Awal & Bagan Akun', '#saldo-awal'],
+  ['rekonsiliasi-bank', 'Rekonsiliasi Mandiri', ''], ['saldo', 'Saldo Awal & Bagan Akun', '#saldo-awal'],
 ];
 const journalNav = current => '<nav aria-label="Menu pembukuan">' + journalViews.map(([id, label, anchor]) =>
-  `<a href="?view=${id}${anchor}"${current === id ? ' aria-current="page"' : ''}>${label}</a>`).join('') + '</nav>';
+  `<a href="?view=${id}${anchor}"${(current === id || current === 'rekonsiliasi' && id === 'rekonsiliasi-bank') ? ' aria-current="page"' : ''}>${label}</a>`).join('') + '</nav>';
+
+function bankReconciliation(history, opening, entries, params) {
+  const format = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', minimumFractionDigits: 2});
+  const bankMoney = amount => format.format(amount / 100);
+  const coverage = history?.coverage?.at(-1);
+  if (!coverage) {
+    return '<section><h2>Rekonsiliasi Mandiri</h2><p class="note">Register Mandiri belum tersedia.</p></section>';
+  }
+
+  const {year, from, to} = coverage;
+  const requestedDate = params.get('sampai') ?? '';
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
+    && Number.isFinite(Date.parse(requestedDate)) && new Date(requestedDate).toISOString().slice(0,10) === requestedDate
+    && requestedDate >= from && requestedDate <= to;
+  const cutoff = validDate ? requestedDate : to;
+  const includeMatched = params.get('mutasi') === 'semua';
+  const yearRows = history.rows.filter(row => String(row.year) === String(year));
+  const statementRows = yearRows.filter(row => cutoff === to || row.date && !row.dateIssue && row.date <= cutoff);
+  const closing = cutoff === to ? coverage.ending : coverage.uncertainDates ? null
+    : statementRows.reduce((total, row) => total + row.credit - row.debit, coverage.opening);
+  const bankAccount = '1102 · Bank';
+  const bankEntries = entries.filter(entry => [entry.debit, entry.credit].includes(bankAccount));
+  const signedAmount = entry => entry.debit === bankAccount ? entry.amount : -entry.amount;
+  const openingRows = opening?.rows?.filter(row => row.code === '1102') ?? [];
+  const bookBalance = cutoff && openingRows.length
+    ? openingRows.reduce((total, row) => total + Math.round((row.d - row.c) * 100), 0)
+      + bankEntries.filter(entry => entry.date?.startsWith(year + '-') && entry.date <= cutoff)
+        .reduce((total, entry) => total + signedAmount(entry), 0)
+    : null;
+
+  const transactions = new Map();
+  for (const row of statementRows) {
+    const id = bankIdentity(row.id) ?? row.id;
+    const transaction = transactions.get(id) ?? {...row, id, debit: 0, credit: 0, projects: new Set()};
+    transaction.debit += row.debit;
+    transaction.credit += row.credit;
+    if (row.project) transaction.projects.add(row.project);
+    transactions.set(id, transaction);
+  }
+  const linked = new Map();
+  for (const entry of bankEntries) {
+    const id = bankIdentity(entry.bankId) ?? entry.bankId;
+    if (!id) continue;
+    const matches = linked.get(id) ?? [];
+    matches.push(entry);
+    linked.set(id, matches);
+  }
+  const rows = [...transactions.values()].reverse().map(row => {
+    const matches = linked.get(row.id) ?? [];
+    const entry = matches[0];
+    const matched = !row.dateIssue && row.date && matches.length === 1
+      && entry.date === row.date && signedAmount(entry) === row.credit - row.debit;
+    const status = matched ? 'Cocok dengan jurnal'
+      : row.dateIssue || !row.date || matches.length ? 'Perlu verifikasi' : 'Belum tertaut ke jurnal';
+    return {...row, matched, status, matches};
+  });
+  const remaining = rows.filter(row => !row.matched);
+  const unlinkedJournalCount = bankEntries.filter(entry => entry.date?.startsWith(year + '-') &&
+    entry.date <= cutoff && !transactions.has(bankIdentity(entry.bankId) ?? entry.bankId)).length;
+  const visible = includeMatched ? rows : remaining;
+  const difference = closing === null || bookBalance === null || coverage.uncertainDates
+    ? null : closing - bookBalance;
+  const filterHref = matched => '?' + escape(new URLSearchParams({
+    view:'rekonsiliasi-bank', ...(cutoff && {sampai:cutoff}), ...(matched && {mutasi:'semua'}),
+  }));
+
+  return `<section><h2>Posisi kas Mandiri</h2>
+    <p class="note">Cakupan tanggal transaksi register ${escape(from || '—')} sampai ${escape(to || '—')}.</p>
+    <form class="filter" method="get">
+      <input type="hidden" name="view" value="rekonsiliasi-bank">
+      ${includeMatched ? '<input type="hidden" name="mutasi" value="semua">' : ''}
+      <label>Saldo per tanggal<input type="date" name="sampai" min="${escape(from)}" max="${escape(to)}" value="${escape(cutoff)}"></label>
+      <button type="submit">Tampilkan</button>
+    </form>
+    ${requestedDate && !validDate ? '<p class="note">Tanggal di luar cakupan register atau tidak valid. Menampilkan tanggal terakhir.</p>' : ''}
+    <dl class="bank-metrics">
+      <div><dt>Saldo register Mandiri</dt><dd>${closing === null ? 'Belum tersedia' : bankMoney(closing)}</dd></div>
+      <div><dt>Saldo Buku Besar · 1102</dt><dd>${bookBalance === null ? 'Belum tersedia' : bankMoney(bookBalance)}</dd></div>
+      <div><dt>Selisih · register dikurangi Buku Besar</dt><dd>${difference === null ? 'Belum dapat dihitung' : bankMoney(difference)}</dd></div>
+    </dl>
+    ${bookBalance === null && !coverage.uncertainDates ? '<p class="note">Periksa saldo awal akun 1102 dan tanggal cakupan register untuk menghitung selisih.</p>' : ''}
+    ${coverage.uncertainDates ? '<p class="note">Register memuat tanggal yang perlu diverifikasi. Gunakan rekening koran untuk memastikan tanggal saldo penutup.</p>' : ''}
+    <p class="note">${unlinkedJournalCount} jurnal bank dalam cakupan perbandingan belum memiliki tautan ke mutasi pada daftar ini. Jurnal manual dapat termasuk dalam jumlah tersebut.</p>
+  </section>
+  <section><h2>Mutasi Mandiri</h2>
+    <p class="note">${remaining.length} dari ${rows.length} mutasi perlu ditelusuri. Pencocokan memeriksa ID mutasi, tanggal, dan nominal kas.</p>
+    <nav aria-label="Filter mutasi Mandiri">
+      <a href="${filterHref(false)}"${includeMatched ? '' : ' aria-current="page"'}>Perlu ditelusuri</a>
+      <a href="${filterHref(true)}"${includeMatched ? ' aria-current="page"' : ''}>Semua mutasi</a>
+      <a href="?view=rekonsiliasi#ringkasan">Rekonsiliasi UM/PJUM per proyek</a>
+    </nav>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Daftar mutasi Mandiri">
+      <table><thead><tr><th scope="col">Tanggal</th><th scope="col">Mutasi dan proyek</th><th scope="col">Status</th><th scope="col" class="amount">Kas masuk</th><th scope="col" class="amount">Kas keluar</th></tr></thead>
+      <tbody>${visible.map(row => `<tr>
+        <td class="journal-date">${escape(row.dateIssue ? 'Perlu verifikasi' : row.date || '—')}</td>
+        <th scope="row">${escape(row.description)}<small class="bank-reference">ID ${escape(row.id)} · Ref. ${escape(row.reference || '—')}${row.projects.size ? ' · ' + escape([...row.projects].join(', ')) : ''}</small></th>
+        <td><span class="bank-status">${row.status}</span>${row.matches.map(entry => `<small class="bank-reference"><a href="${entry.staffBatch ? '?project=Piutang#pelunasan-piutang' : '?view=jurnal&amp;status=posted#' + encodeURIComponent(entry.source)}">${escape(entry.source)}</a></small>`).join('')}</td>
+        <td class="amount">${row.credit ? bankMoney(row.credit) : '—'}</td><td class="amount">${row.debit ? bankMoney(row.debit) : '—'}</td>
+      </tr>`).join('') || '<tr><td colspan="5">Tidak ada mutasi pada filter ini.</td></tr>'}</tbody></table>
+    </div>
+  </section>`;
+}
 
 async function renderJournalWorkspace(env, data, url, view, canPost) {
   const raw = await repaymentSetting(env, staffPostingKey);
@@ -291,6 +393,15 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
     debit: row.debitCode + ' · Bank', credit: row.creditCode + ' · Piutang staf', amount: row.credit,
     bankReference: row.reference, bankId: row.id, posted: true, staffBatch: true,
   }));
+  if (view === 'rekonsiliasi-bank') {
+    const bankRaw = await repaymentSetting(env, staffBankKey);
+    const history = bankRaw ? JSON.parse(bankRaw) : null;
+    const year = history?.coverage?.at(-1)?.year;
+    const openingRaw = year ? await repaymentSetting(env, 'journal_opening_active:' + year) : null;
+    return bankReconciliation(history, openingRaw ? JSON.parse(openingRaw) : null,
+      [...posted, ...postedUM, ...settlements.flatMap(settlementLines), ...await readManualJournals(env)],
+      url.searchParams);
+  }
   const isLedger = view === 'buku-besar';
   const status = ['posted', 'draft', 'review', 'all'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'posted';
   const projects = data.projects.map(project => project.id);
@@ -375,7 +486,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost) {
       <tbody><tr><th colspan="5" scope="row">${opened ? 'Saldo awal periode' : 'Mutasi sebelum periode'}</th><td>${opening}</td></tr>${rows}</tbody>
       <tfoot><tr><th colspan="5" scope="row">${opened ? 'Saldo akhir berdasarkan jurnal dibukukan' : 'Mutasi kumulatif akhir periode'}</th><td>${netMovement(debit,credit)}</td></tr></tfoot></table></div></details>`;
     }).join('');
-    return `<section><h2>${heading}</h2><p class="note">${opened ? 'Saldo awal '+escape(year)+' digabungkan dengan jurnal yang sudah dibukukan. Selisih cakupan bank diperiksa di Rekonsiliasi.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
+    return `<section><h2>${heading}</h2><p class="note">${opened ? 'Saldo awal '+escape(year)+' digabungkan dengan jurnal yang sudah dibukukan. Lihat <a href="?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a> untuk membandingkan saldo bank.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
       ${filter}${contents || '<p class="note">Belum ada jurnal dibukukan untuk pilihan ini.</p>'}</section>`;
   }
   const batchRows = shown.filter(entry => entry.staffBatch);
@@ -415,16 +526,18 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
     return new Response('Metode tidak didukung.', {status: 405, headers: {...headers, Allow: 'GET'}});
   }
 
-  const data = await readIntegratedFinance(env, undefined, {includeApprovalEvents: true});
   const url = new URL(req.url);
   const requestedView = url.searchParams.get('view');
-  const workspace = ['jurnal', 'buku-besar'].includes(requestedView) ? requestedView
+  const bankView = requestedView === 'rekonsiliasi-bank';
+  const data = bankView ? {projects:[{id:'Mandiri', requests:[]}], warnings:[]}
+    : await readIntegratedFinance(env, undefined, {includeApprovalEvents: true});
+  const workspace = ['jurnal', 'buku-besar', 'rekonsiliasi-bank'].includes(requestedView) ? requestedView
     : !requestedView && !url.searchParams.has('project') && !url.searchParams.has('um') ? 'jurnal' : null;
-  const projectId = url.searchParams.get('project') || data.projects.find(item => item.id === 'PENABULU')?.id || data.projects[0]?.id;
+  const projectId = (!bankView && url.searchParams.get('project')) || data.projects.find(item => item.id === 'PENABULU')?.id || data.projects[0]?.id;
   const project = data.projects.find(item => item.id === projectId);
   if (!project) return new Response('Proyek tidak ditemukan.', {status: 404, headers});
 
-  const requestId = url.searchParams.get('um');
+  const requestId = bankView ? null : url.searchParams.get('um');
   const selectedRequests = project.requests.filter(request => !requestId || request.id === requestId);
   if (requestId && !selectedRequests.length) return new Response('UM tidak ditemukan pada proyek ini.', {status: 404, headers});
   const requests = new Map(selectedRequests.map(request => [request.id, request]));
@@ -509,7 +622,7 @@ export async function financeJournalRoute(req, env, {canPost = false} = {}) {
   ];
   const workspaceContent = workspace ? await renderJournalWorkspace(env, data, url, workspace, canPost) : '';
   const staffRepaymentSection = projectId === 'Piutang' && !requestId ? await renderStaffRepaymentDrafts(env, canPost) : '';
-  const projectContent = staffRepaymentSection || `<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#bagan-akun">Bagan Akun</a><a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
+  const projectContent = bankView ? '' : staffRepaymentSection || `<nav aria-label="Bagian halaman"><a href="#ringkasan">Ringkasan</a><a href="#jurnal">Jurnal</a><a href="#buku-besar">Buku Besar</a>${data.cashAvailable && !requestId ? '<a href="#cakupan-bank">Cakupan Bank</a>' : ''}<a href="#bagan-akun">Bagan Akun</a><a href="#saldo-awal">Saldo Awal</a><a href="#pemeriksaan">Kesiapan Pembukuan</a></nav>
 ${requestId ? `<p class="note">Rincian UM ${escape(selectedRequests[0].number)} · <a href="?${escape(new URLSearchParams({project: projectId}))}">Tampilkan seluruh UM proyek</a></p>` : ''}
 <section id="ringkasan"><h2>Ringkasan proyek</h2>
 ${data.cashAvailable ? '' : '<p class="note">Register bank belum tersedia.</p>'}
@@ -810,6 +923,8 @@ h2{font-size:1.25rem}h3{font-size:1rem;margin-top:1.25rem}
 select,button{font:inherit;padding:.55rem .7rem;border-radius:.5rem;border:1px solid #849e91;min-height:44px;max-width:100%}
 select{color:inherit;background:#fff}button{background:#135a43;color:#fff;border-color:#135a43;cursor:pointer}
 nav{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
+nav a{text-decoration:none}
+nav a:hover{text-decoration:underline}
 nav a[aria-current=page]{background:#176249;color:#fff}
 section>.filter{margin-top:1rem}
 .filter input[type=date]{font:inherit;border:1px solid #849e91;border-radius:.5rem;padding:.55rem;min-height:44px}
@@ -830,6 +945,11 @@ dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font
 .warning{background:#fff7e3;border-color:#ecd9ae}
 .total{margin-top:.8rem;font-weight:650}
 .journal-date{white-space:nowrap}
+.bank-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.bank-metrics dd{font-size:1.2rem}
+.bank-status{display:inline-block;padding:.2rem .5rem;background:#eaf2ee;border-radius:.4rem;font-weight:650}
+.bank-reference{display:block;margin-top:.3rem;color:var(--muted);font-weight:400}
+@media(max-width:40rem){.filter label{flex:1 1 100%}.filter input,.filter select{width:100%}}
 .journal-meta dd{overflow-wrap:anywhere}
 .journal-action{margin-top:1rem}
 .archived-view:not(:has(:target)){display:none}
@@ -837,7 +957,7 @@ dt{font-size:.86rem;color:var(--muted)}dd{margin:.25rem 0 0;font-weight:700;font
 </style></head><body><main>
 <a href="/finance">← YG Finance</a>
 <header class="hero">
-<div><h1>Jurnal &amp; Buku Besar</h1>
+<div><h1>${bankView ? 'Rekonsiliasi Mandiri' : 'Jurnal &amp; Buku Besar'}</h1>
 </div>
 ${workspace ? '' : `<form method="get" class="filter"><input type="hidden" name="view" value="rekonsiliasi"><label for="project">Proyek<select name="project" id="project">${options}</select></label><button>Tampilkan</button></form>`}
 </header>
