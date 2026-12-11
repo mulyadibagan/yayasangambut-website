@@ -2,7 +2,7 @@ import {aprilCash, aprilFunding} from '../finance-ui/april-cash-policy.js';
 import {historyKey} from './finance-bank-import.mjs';
 import {loadBudget} from './project-budget.mjs';
 import {loadAprilClaim} from './april-activity-claims.mjs';
-import {aprilCashAccess, financeDashboardAccess} from './finance-access.mjs';
+import {aprilCashAccess} from './finance-access.mjs';
 import {fail} from './core.mjs';
 
 const currency = new Intl.NumberFormat('id-ID', {style:'currency', currency:'IDR', maximumFractionDigits:0});
@@ -41,7 +41,7 @@ export async function aprilProjectCashRoute(req, env, user) {
     <title>Kas Proyek APRIL Dayun · YG Finance</title><link rel="stylesheet" href="/advances.css">
     <link rel="stylesheet" href="/april-project-cash.css"></head><body class="april-project-cash">
     <header><a class="brand" href="/">Yayasan Gambut</a><nav><a href="/">Portal staf</a>
-    ${financeDashboardAccess(user)?'<a href="/finance">YG Finance</a>':''}</nav></header>
+    <a href="/finance">Keuangan YG</a></nav></header>
     <main><h1>Kas Proyek APRIL Dayun</h1>
      <section class="cash-section" aria-labelledby="cash-title"><h2 id="cash-title">Saldo per sumber dana</h2>
       <div class="cash-cards">${Object.entries(groups).filter(([key])=>key!=='pending'||rows.some(row=>row.funding===key))
