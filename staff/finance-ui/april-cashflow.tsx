@@ -377,12 +377,13 @@ function AprilTimelineBudget({timeline,budgets,claim}:{
    ['Sisa pagu',row.remaining===null?'—':money(row.remaining)]
   ];
   return <details className="dayun-budget-position" key={row.code} id={'april-budget-'+row.code}>
-   <summary>Rincian RAB {row.code}
-    {(row.reportDraft??0)>0&&<span className="dayun-budget-draft">Draf PJUM {money(row.reportDraft)}</span>}
+   <summary>RAB {row.code} · Rincian
+    <span className="dayun-budget-values">{metrics.map(([label,value])=>
+     <span key={label}><span className="dayun-budget-label">{label}</span> <strong>{value}</strong></span>
+    )}</span>
    </summary>
    <div className="dayun-budget-body">
     <p><strong>{row.name}</strong> · {row.management?'Dana jasa':'Dana kegiatan'}</p>
-    <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     <p>Serapan termin dihitung dari nilai klaim. Sisa pagu memperhitungkan komitmen UM.</p>
    </div>
   </details>;
@@ -416,16 +417,14 @@ function AprilTimelineBudget({timeline,budgets,claim}:{
    .dayun-schedule-budget{min-width:0;font-size:.875rem}
    .dayun-schedule-budget h4{margin:1rem 0 .2rem;padding:.25rem .65rem;color:#234437;border-bottom:1px solid #d9e6dd}
    .dayun-schedule-activity{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) minmax(0,.75fr);gap:.25rem .75rem;padding:.45rem .65rem;border-bottom:1px solid #e1e9e4}
-   .dayun-schedule-budget :is(strong,span,dt,dd){min-width:0;overflow-wrap:anywhere}
-   .dayun-schedule-source,.dayun-budget-position dt{color:#476457;font-size:.8rem}
+   .dayun-schedule-budget :is(strong,span){min-width:0;overflow-wrap:anywhere}
+   .dayun-schedule-source,.dayun-budget-label{color:#476457;font-size:.8rem}
    .dayun-budget-position{min-width:0;padding:.25rem .65rem .35rem;border-bottom:1px solid #e1e9e4;scroll-margin-top:1rem}
    .dayun-budget-position summary{color:#285943;font-size:.8rem}
-   .dayun-budget-draft{margin-inline-start:.55rem;font-weight:400}
+   .dayun-budget-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7.25rem),1fr));gap:.3rem .75rem;margin:.3rem 0}
+   .dayun-budget-values strong{display:block;color:#234437;font-variant-numeric:tabular-nums}
    .dayun-budget-body{padding:.2rem .65rem .45rem;margin-top:.3rem;background:#f4f8f5;border-radius:.35rem}
    .dayun-budget-body p{margin:.35rem 0}
-   .dayun-budget-position dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6.75rem),1fr));gap:.4rem .75rem;margin:.4rem 0 0}
-   .dayun-budget-position dl>div{min-width:0}
-   .dayun-budget-position dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
    @media(max-width:650px){.dayun-schedule-activity{grid-template-columns:repeat(2,minmax(0,1fr))}.dayun-schedule-activity>strong{grid-column:1 / -1}}
    @media(max-width:380px){.dayun-schedule-activity{grid-template-columns:minmax(0,1fr)}}
   `}</style>
