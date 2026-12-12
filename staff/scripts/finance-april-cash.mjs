@@ -5,12 +5,15 @@ export function aprilCashEntry(source){
  // APRIL has a dedicated tab supplied by AprilProjectShell.
  source=source.replace('audit.projects.map(p=>','audit.projects.filter(p=>p.key!=="APRIL").map(p=>');
  const anchor='<section className="project-dossier">',start=source.indexOf(anchor);if(start<0)throw Error('Project dossier anchor missing');
+ const restoration=source.slice(0,start).includes('const showActivityDocuments=')&&source.includes('||isRestoration;');
+ const live=restoration?'{isRestoration&&<RestorationBankBalance/>}':'';
  const openEnd=start+anchor.length;let depth=1,end=-1;const tags=/<\/?section\b[^>]*>/g;tags.lastIndex=openEnd;
  for(let m;(m=tags.exec(source));){if(m[0].startsWith('</'))depth--;else if(!m[0].endsWith('/>'))depth++;if(!depth){end=m.index;break;}}
  if(end<0)throw Error('Project dossier closing tag missing');
- source=source.slice(0,start)+'<AprilProjectShell>'+source.slice(openEnd,end)+'</AprilProjectShell>'+source.slice(end+'</section>'.length);
+ source=source.slice(0,start)+'<AprilProjectShell>'+live+source.slice(openEnd,end)+'</AprilProjectShell>'+source.slice(end+'</section>'.length);
  const directive=source.match(/^\s*(['"])use client\1;?/),at=directive?directive[0].length:0;
- return source.slice(0,at)+"\nimport {AprilProjectShell} from './april-cashflow';\n"+source.slice(at)+'\n/* april-cash-entry */\n';
+ if(restoration)source=source.replace(/Saldo kas aktual/gi,'Saldo kas pada laporan proyek').replace(/Sisa hak proyek(?! pada laporan)/gi,'Sisa hak proyek pada laporan').replace(/Sisa piutang(?! pada laporan)/gi,'Sisa piutang pada laporan');
+ return source.slice(0,at)+(restoration?"\nimport {RestorationBankBalance} from './live-bank';\n":"")+"\nimport {AprilProjectShell} from './april-cashflow';\n"+source.slice(at)+'\n/* april-cash-entry */\n';
 }
 export async function prepareAprilCash(root,source){
  for(const file of ['april-cashflow.tsx','april-cash-policy.js'])await copyFile(new URL('../finance-ui/'+file,import.meta.url),resolve(root,'app',file));

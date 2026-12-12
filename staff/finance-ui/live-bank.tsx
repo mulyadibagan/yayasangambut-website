@@ -94,3 +94,13 @@ export default function BankImport(){
   </details>}
  </main>;
 }
+
+export function RestorationBankBalance(){
+ const closing=useLiveBank();
+ const project=closing?.projects.find(row=>row.key==='RESTO');
+ if(!project||!Number.isFinite(project.balance))return null;
+ return <aside style={{padding:'12px 16px',background:'#eff8f3',borderRadius:10}}>
+  Saldo Mandiri Imbo Putui · {closing?.asOf} <strong>{rupiah(project.balance)}</strong>
+  <div>Saldo ini mencakup mutasi bank terbaru. Nilai piutang mengikuti laporan proyek sampai pelunasan dibukukan.</div>
+ </aside>;
+}
