@@ -8,9 +8,10 @@ export function completedServiceMonths(start, end){
   return Math.max(0, months);
 }
 
-export function estimateStaffThr({start, holiday, end, departure, wage, paid}){
+export function estimateStaffThr({start, holiday, end, departure, wage, paid, full}){
   const months = completedServiceMonths(start, end && end < holiday ? end : holiday);
   if(paid) return {months, amount:0};
+  if(full) return {months, amount:wage, review:false};
   let review = months === null || !holiday;
   if(end && holiday && end < holiday){
     const daysBefore = (Date.parse(holiday) - Date.parse(end)) / 86400000;

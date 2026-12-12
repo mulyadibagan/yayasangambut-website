@@ -19,6 +19,7 @@ test('THR reserve handles contract end, termination, and reconciled payments', (
   assert.equal(estimate('2026-01-01', {end, departure: 'phk'}).amount, 6_000_000);
   assert.equal(estimate('2026-01-01', {end, departure: 'phk'}).review, false);
   assert.equal(estimate('2026-01-01', {end}).review, true);
+  assert.deepEqual(estimate('2026-01-01', {end, departure:'pkwt', full:true}), {months:13, amount:6_000_000, review:false});
   assert.equal(estimate('2026-01-01', {paid: true}).amount, 0);
 });
 

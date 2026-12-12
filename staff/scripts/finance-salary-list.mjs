@@ -53,15 +53,42 @@ function PayrollCoverage({funds,staff,month}:{funds:number,staff:CoverageStaff[]
   const [first,setFirst]=useState(month);
   const [otherReserve,setOtherReserve]=useState("");
   const [inputs,setInputs]=useState<Record<string,Record<string,string>>>({});
+  const [canSave,setCanSave]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [message,setMessage]=useState("");
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch("/finance/payroll/api/coverage",{cache:"no-store",signal:controller.signal})
+      .then(response=>{if(!response.ok)throw Error();return response.json();})
+      .then(data=>{setInputs(data.assumptions);setCanSave(data.director);})
+      .catch(error=>{if(error.name!=="AbortError")setMessage("Asumsi yang tersimpan belum dapat dimuat.");});
+    return ()=>controller.abort();
+  },[]);
+  const save=async()=>{
+    setSaving(true);
+    setMessage("");
+    try{
+      const response=await fetch("/finance/payroll/api/coverage",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(inputs),
+      });
+      if(!response.ok)throw Error();
+      setMessage("Asumsi staf tersimpan.");
+    }catch{
+      setMessage("Asumsi staf belum dapat disimpan. Periksa isian dan coba lagi.");
+    }finally{setSaving(false);}
+  };
   const dateLabel=(date:Date)=>date.toLocaleDateString("id-ID",{month:"long",year:"numeric",timeZone:"UTC"});
   const start=new Date(first+"-01T00:00:00Z");
   const holidayDefault=month<="2027-12"?"2027-03-10":"";
   const rows=staff.filter(row=>row.active).map(row=>{
     const name=staffLabel(row.staff);
     const terms={start:row.payrollEffectiveMonth?row.payrollEffectiveMonth+"-01":"",
-      end:"",holiday:holidayDefault,departure:"",wage:String(row.monthlySalary??""),paid:"",
+      end:"",holiday:holidayDefault,departure:"",wage:String(row.monthlySalary??""),paid:"",fullThrHoliday:"",
       ...inputs[row.staff]};
-    const thr=estimateStaffThr({...terms,wage:Number(terms.wage),paid:terms.paid===terms.holiday && !!terms.holiday});
+    const thr=estimateStaffThr({...terms,wage:Number(terms.wage),
+      paid:terms.paid===terms.holiday && !!terms.holiday,
+      full:terms.fullThrHoliday===terms.holiday && !!terms.holiday,
+    });
     return {...row,name,terms,thr};
   });
   const update=(staffName:string,field:string,value:string)=>setInputs(previous=>({
@@ -115,9 +142,12 @@ function PayrollCoverage({funds,staff,month}:{funds:number,staff:CoverageStaff[]
           {terms.end&&<label>Kondisi berakhirnya kerja <select value={terms.departure} onChange={e=>update(staffName,"departure",e.target.value)}>
             <option value="">Perlu ditinjau</option><option value="pkwt">PKWT berakhir</option><option value="phk">PKWTT · PHK oleh pemberi kerja</option>
           </select></label>}
+          {terms.holiday&&<label>THR penuh ditetapkan YG <input type="checkbox" checked={terms.fullThrHoliday===terms.holiday} onChange={e=>update(staffName,"fullThrHoliday",e.target.checked?terms.holiday:"")}/></label>}
           {terms.holiday&&<label>THR ini sudah tercermin dalam kas <input type="checkbox" checked={terms.paid===terms.holiday} onChange={e=>update(staffName,"paid",e.target.checked?terms.holiday:"")}/></label>}
         </div>
       </fieldset>)}
+      {canSave&&<p><button type="button" onClick={save} disabled={saving}>{saving?"Menyimpan…":"Simpan asumsi staf"}</button></p>}
+      {message&&<p role="status">{message}</p>}
       <a href="https://jdih.kemnaker.go.id/peraturan/detail/1207/peraturan-menteri-ketenagakerjaan-nomor-6-tahun-2016" target="_blank" rel="noreferrer">Permenaker No. 6 Tahun 2016</a>
     </details><style>{".coverage-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1rem;margin:.75rem 0}.coverage-inputs label{display:grid;align-content:start;gap:.35rem}.coverage-inputs input:not([type=checkbox]),.coverage-inputs select{box-sizing:border-box;width:100%;min-width:0;padding:.5rem;font:inherit}"}</style>
   </section>;
