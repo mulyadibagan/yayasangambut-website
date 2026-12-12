@@ -28,7 +28,7 @@ export function EntryGrid({onChange,disabled}:{onChange:(s:string)=>void;disable
  <p role="status">{error}</p></fieldset>;
 }
 type Total={month:string;key:string;debit:number;credit:number};
-type Sheet={labels:Record<string,string>;totals:Total[];rows:{date:string;stamp:string;index:number;description:string;reference:string;debit:number;credit:number;balance:number;parts:{key:string;amount:number}[]}[]};
+type Sheet={labels:Record<string,string>;totals:Total[];rows:{donationId?:string;date:string;stamp:string;index:number;description:string;reference:string;debit:number;credit:number;balance:number;parts:{key:string;amount:number}[]}[]};
 const money=(n:number)=>(n/100).toLocaleString('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
 export function MonthlySheet(){
  const [data,setData]=useState<Sheet|null>(null);
@@ -49,7 +49,7 @@ export function MonthlySheet(){
   const parts=r.parts.filter(p=>!key||p.key===key);
   if(!parts.length)return [];
   const sum=parts.reduce((n,p)=>n+p.amount,0);
-  return [{...r,post:parts.map(p=>label(p.key)).join(', '),debit:key?Math.max(0,-sum):r.debit,credit:key?Math.max(0,sum):r.credit}];
+  return [{...r,post:parts.map(p=>label(p.key)).join(', ')+(r.donationId?' · Cocok dengan mutasi':''),debit:key?Math.max(0,-sum):r.debit,credit:key?Math.max(0,sum):r.credit}];
  });
  const debit=lines.reduce((n,r)=>n+r.debit,0),credit=lines.reduce((n,r)=>n+r.credit,0);
  const head=['Tanggal','Uraian','Referensi','Pos dana','Debit','Kredit'];
@@ -66,6 +66,6 @@ export function MonthlySheet(){
  <button type="button" disabled={!lines.length} onClick={exportRows}>Unduh CSV untuk Excel</button></div>
  <p>{lines.length} mutasi · Masuk Rp{money(credit)} · Keluar Rp{money(debit)} · Bersih Rp{money(credit-debit)}</p>
  {!key&&all.length>0&&<p>Saldo awal Rp{money(all[0].balance+all[0].debit-all[0].credit)} · Saldo akhir Rp{money(all[all.length-1].balance)}</p>}
- <p>Menurut alokasi mutasi bank. Pemindahan internal tidak menambah arus kas.</p>
- <div className="history-scroll"><table><thead><tr>{head.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{lines.map(r=><tr key={r.index}><td>{r.stamp}</td><td>{r.description}</td><td>{r.reference}</td><td>{r.post}</td><td>{money(r.debit)}</td><td>{money(r.credit)}</td></tr>)}</tbody></table></div></section>;
+ <p>Donasi yang sudah cocok mengikuti alokasi tersimpan. Pemindahan internal tidak menambah arus kas.</p>
+ <div className="history-scroll"><table><thead><tr>{head.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{lines.map(r=><tr key={r.index}><td>{r.stamp}</td><td>{r.description}</td><td>{r.reference}</td><td>{r.post}{r.donationId&&<div><a href={'/finance/donations/'+encodeURIComponent(r.donationId)+'/receipt'}>Unduh kuitansi</a></div>}</td><td>{money(r.debit)}</td><td>{money(r.credit)}</td></tr>)}</tbody></table></div></section>;
 }
