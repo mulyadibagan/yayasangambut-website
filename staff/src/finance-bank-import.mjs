@@ -1,3 +1,4 @@
+import {sheetReport} from './finance-sheet.mjs';
 import {planTransfer} from './finance-project-transfer.mjs';
 import {financeOwner} from './finance-access.mjs';
 import {penabuluReceipts} from './penabulu-receipts.mjs';
@@ -118,6 +119,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method==='GET'){
   const closing=history.closing;
   const view=new URL(req.url).searchParams.get('view');
+  if(view==='sheet')return response({...sheetReport(closing),labels:{...Object.fromEntries(closing.projects.map(p=>[p.key,p.name||p.label||p.key])),...labels,STAFF:'Saving gaji',UNSPLIT:'Periksa rincian alokasi'}});
   if(view==='closeouts'){
    if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
    return response({revision:await sha(rawHistory),projects:closing.projects.map(p=>({key:p.key,name:labels[p.key]||p.name||p.key,balance:p.balance})),moves:closing.transfers.filter(t=>t.to==='YG'&&(t.id?.startsWith?.('close:')||t.cutoff)).map(({from,date,value,reason})=>({from,date,value,reason}))});
