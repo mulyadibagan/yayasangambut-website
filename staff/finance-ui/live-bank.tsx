@@ -1,7 +1,8 @@
 'use client';
+import {EntryGrid,MonthlySheet} from './finance-sheet';
 import {useEffect,useState} from 'react';
 const endpoint='/finance/bank/api';
-const rupiah=(value:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR'}).format(value);
+const rupiah=(value:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:2,maximumFractionDigits:2}).format(value);
 type Project={closeoutToYG?:number;key:string;name:string;balance:number;opening:number;incoming:number;outgoing:number};
 type PenReceipt={date:string;amount:number;description:string;kind:string;label:string};
 type Closing={canTransfer?:boolean;penabuluReceipts?:PenReceipt[];asOf:string;bankClosing:number;projectCash:number;transactionCount:number;salaryReserve:number;generalSaving:number;pendingStaffCash:number;staffAdvance:number;projects:Project[]};
@@ -36,6 +37,8 @@ export function useLiveBankHistory<T extends History>(baseline:T):T{
 
 export default function BankImport(){
  const closing=useLiveBank();
+ const [grid,setGrid]=useState(true);
+ const [version,setVersion]=useState(0);
  const [text,setText]=useState('');
  const [preview,setPreview]=useState<Preview|null>(null);
  const [choices,setChoices]=useState<Record<string,string>>({});
@@ -49,7 +52,7 @@ export default function BankImport(){
    if(response.ok)setRegister((await response.json()).rows);
   }).catch(()=>{});
   return ()=>controller.abort();
- },[balance]);
+ },[version]);
  const newRows=preview?.rows.filter(row=>row.status==='new')||[];
  async function submit(action:'preview'|'save'){
   setBusy(true);setMessage('');
@@ -61,7 +64,7 @@ export default function BankImport(){
     setPreview(data);
     setChoices(Object.fromEntries(data.rows.filter((row:Line)=>row.bucket).map((row:Line)=>[row.key,row.bucket])));
    }else{
-    setBalance(data.balance);setPreview(null);setText('');
+    setVersion(v=>v+1);setBalance(data.balance);setPreview(null);setText('');
     setMessage(data.saved+' mutasi tersimpan. Saldo Mandiri '+rupiah(data.balance)+'.');
    }
   }catch(error){setMessage(error instanceof Error?error.message:'Mutasi belum dapat diproses.');}
@@ -69,12 +72,14 @@ export default function BankImport(){
  }
  return <main className="yg-history">
   <a className="history-back" href="/finance">← Ringkasan keuangan</a>
-  <h1>Tempel mutasi Mandiri</h1>
-  {closing?.canTransfer&&<ProjectTransfer key={balance??"initial"}/>}
+  <h1>Lembar kas Mandiri</h1>
+  {closing?.canTransfer&&<ProjectTransfer key={version}/>}
   {closing&&<p>Saldo register <strong>{rupiah(balance??closing.bankClosing)}</strong></p>}
   <form onSubmit={event=>{event.preventDefault();void submit('preview');}}>
+   <button type="button" disabled={busy} onClick={()=>{if((grid||text)&&!window.confirm('Ganti cara input dan kosongkan draf?'))return;setGrid(!grid);setPreview(null);setText('');setMessage('');}}>{grid?'Tempel mutasi sebagai teks':'Gunakan tabel'}</button>
+   {grid?<EntryGrid key={version} disabled={busy} onChange={v=>{setText(v);setPreview(null);setMessage('');}}/>:<>
    <label htmlFor="mandiri-paste">Mutasi Mandiri</label>
-   <textarea id="mandiri-paste" rows={8} value={text} onChange={event=>{setText(event.target.value);setPreview(null);setMessage('');}} placeholder="Tempel tabel berisi tanggal, uraian, referensi, debit, kredit, dan saldo." style={{display:'block',width:'100%'}} required disabled={busy}/>
+   <textarea id="mandiri-paste" rows={8} value={text} onChange={event=>{setText(event.target.value);setPreview(null);setMessage('');}} placeholder="Tempel tabel berisi tanggal, uraian, referensi, debit, kredit, dan saldo." style={{display:'block',width:'100%'}} required disabled={busy}/></>}
    <button type="submit" disabled={!text.trim()||busy}>Periksa mutasi</button>
   </form>
   <p role="status">{message}</p>
@@ -87,6 +92,7 @@ export default function BankImport(){
    </table></div>
    <button type="button" onClick={()=>void submit('save')} disabled={busy||!newRows.length||newRows.some(row=>!choices[row.key])}>Simpan mutasi baru</button>
   </section>}
+  <MonthlySheet key={version}/>
   {register.length>0&&<details>
    <summary>30 mutasi terakhir</summary>
    <div className="history-scroll"><table>
