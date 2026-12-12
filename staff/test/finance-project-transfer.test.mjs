@@ -16,3 +16,9 @@ test('refuse stale values, missing reason and unauthorized users',()=>{
  assert.throws(()=>planTransfer(history,{...user,role:'staff'},data));
  for(const bad of [{amount:71},{reason:' '},{key:'YG'}])assert.throws(()=>planTransfer(history,user,{...data,...bad}));
 });
+test('positive allocation out is distinct from bank expenses',()=>{
+ const h=structuredClone(history);
+ Object.assign(h.closing.projects[0],{internalOut:5,outgoing:10});
+ const p=planTransfer(h,user,data).closing.projects[0];
+ assert.equal(p.internalOut,75);assert.equal(p.outgoing,10);
+});

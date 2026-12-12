@@ -1,4 +1,4 @@
-import {applyTransfer} from '../src/finance-project-transfer.mjs';
+import {applyTransfer,addInternalOut} from '../src/finance-project-transfer.mjs';
 import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -34,8 +34,7 @@ export function closeProjects(input,digest=reviewed){
  if(moves.some(m=>m.done||m.amount<=0))fail();
  const before=cents(c.projectCash)+cents(c.ygCash);
  for(const {p,key,id,amount} of moves){
-  const field=Object.keys(p).find(k=>/^(internal|netInternal|internalNet|internalTransfer|internalTransfers|transfer|transfers|netTransfer|transferNet|adjustment|adjustments|reclass|reclassification|realokasi)$/i.test(k)&&typeof p[k]==='number');
-  if(field)p[field]=(cents(p[field])-amount)/100;
+  addInternalOut(c,p,amount);
   p.balance=(cents(p.balance)-amount)/100;
   p.closeoutToYG=amount/100;
   c.projectCash=(cents(c.projectCash)-amount)/100;
