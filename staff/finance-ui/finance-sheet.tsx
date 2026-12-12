@@ -28,7 +28,7 @@ export function EntryGrid({onChange,disabled}:{onChange:(s:string)=>void;disable
  <p role="status">{error}</p></fieldset>;
 }
 type Total={month:string;key:string;debit:number;credit:number};
-type Sheet={labels:Record<string,string>;totals:Total[];rows:{donationId?:string;date:string;stamp:string;index:number;description:string;reference:string;debit:number;credit:number;balance:number;parts:{key:string;amount:number}[]}[]};
+type Sheet={revision?:string;labels:Record<string,string>;totals:Total[];rows:{journal:{id?:string;source?:string;reason?:string;project?:string;accounts?:string[];evidence?:{number:string;url:string}[]};donationId?:string;date:string;stamp:string;index:number;description:string;reference:string;debit:number;credit:number;balance:number;parts:{key:string;amount:number}[]}[]};
 const money=(n:number)=>(n/100).toLocaleString('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
 export function MonthlySheet(){
  const [data,setData]=useState<Sheet|null>(null);
@@ -67,5 +67,40 @@ export function MonthlySheet(){
  <p>{lines.length} mutasi · Masuk Rp{money(credit)} · Keluar Rp{money(debit)} · Bersih Rp{money(credit-debit)}</p>
  {!key&&all.length>0&&<p>Saldo awal Rp{money(all[0].balance+all[0].debit-all[0].credit)} · Saldo akhir Rp{money(all[all.length-1].balance)}</p>}
  <p>Donasi yang sudah cocok mengikuti alokasi tersimpan. Pemindahan internal tidak menambah arus kas.</p>
- <div className="history-scroll"><table><thead><tr>{head.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{lines.map(r=><tr key={r.index}><td>{r.stamp}</td><td>{r.description}</td><td>{r.reference}</td><td>{r.post}{r.donationId&&<div><a href={'/finance/donations/'+encodeURIComponent(r.donationId)+'/receipt'}>Unduh kuitansi</a></div>}</td><td>{money(r.debit)}</td><td>{money(r.credit)}</td></tr>)}</tbody></table></div></section>;
+ <div className="history-scroll"><table><thead><tr>{head.map(h=><th key={h}>{h}</th>)}<th>Jurnal</th></tr></thead><tbody>{lines.map(r=><tr key={r.index}><td>{r.stamp}</td><td>{r.description}</td><td>{r.reference}</td><td>{r.post}{r.donationId&&<div><a href={'/finance/donations/'+encodeURIComponent(r.donationId)+'/receipt'}>Unduh kuitansi</a></div>}</td><td>{money(r.debit)}</td><td>{money(r.credit)}</td><td><JournalCell row={r} revision={data.revision}/></td></tr>)}</tbody></table></div></section>;
+}
+
+function JournalCell({row,revision}:{row:Sheet['rows'][number];revision?:string}){
+ const j=row.journal;
+ const [source,setSource]=useState(j?.source);
+ const [account,setAccount]=useState('');
+ const [stage,setStage]=useState((row.description||'').slice(0,220));
+ const [proof,setProof]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ if(source||j?.source)return <a href={'/finance/journal?view=jurnal&status=posted#'+encodeURIComponent(source||j.source||'')}>{source||j.source}</a>;
+ if(!j?.id||!revision)return <a href={'/finance/journal?view=rekonsiliasi-bank&bulan='+row.date.slice(0,7)+'#mutasi-'+row.date.slice(0,4)+':'+row.index}>{j?.reason||'Periksa jurnal'}</a>;
+ const debit=row.credit?'1102 · Bank':account,credit=row.credit?account:'1102 · Bank';
+ const amount='Rp'+money(row.credit||row.debit);
+ async function post(){
+  if(busy||!window.confirm('Bukukan '+j.id+' sebesar '+amount+'?\nDebit '+debit+'\nKredit '+credit+'\n'+stage))return;
+  setBusy(true);setError('');
+  try{
+   const r=await fetch('/finance/bank/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'journal',revision,id:j.id,stage,account,proof:proof.trim(),confirm:true})});
+   const result=await r.json();
+   if(!r.ok||!result.source)throw Error(result.error||'Periksa status jurnal sebelum mencoba lagi.');
+   setSource(result.source);
+  }catch(e){setError(e instanceof Error?e.message:'Periksa status jurnal.');}finally{setBusy(false);}
+ }
+ return <details><summary style={{cursor:'pointer'}}>Siapkan jurnal</summary>
+ <fieldset disabled={busy} style={{display:'grid',gap:9,minWidth:290,whiteSpace:'normal',textAlign:'left',border:0}}>
+ <strong>{j.id} · {j.project} · {amount}</strong>
+ <label>Uraian jurnal<textarea style={{width:'100%'}} value={stage} maxLength={220} onChange={e=>setStage(e.target.value)}/></label>
+ <label>Akun {row.credit?'kredit':'debit'}<select style={{display:'block',width:'100%'}} value={account} onChange={e=>setAccount(e.target.value)}>
+ <option value="">Pilih akun</option>{j.accounts?.map(a=><option key={a}>{a}</option>)}</select></label>
+ {j.evidence?.map((e,i)=><a key={i} href={e.url} target="_blank" rel="noopener noreferrer">{e.number}</a>)}
+ <label>Tautan bukti {j.evidence?.length?'tambahan':'(wajib)'}<input style={{width:'100%'}} type="url" placeholder="https://" value={proof} onChange={e=>setProof(e.target.value)}/></label>
+ {account&&<div>Debit · {debit}<br/>Kredit · {credit}<br/>Nilai per sisi · {amount}</div>}
+ <button type="button" disabled={!account||!stage.trim()||(!j.evidence?.length&&!proof.trim())||busy} onClick={()=>void post()}>{busy?'Menyimpan…':'Bukukan jurnal'}</button>
+ {error&&<p role="alert">{error}</p>}
+ </fieldset></details>;
 }

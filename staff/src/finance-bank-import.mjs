@@ -1,4 +1,4 @@
-import {sheetReport} from './finance-sheet.mjs';
+import {journalSheet,postSheet} from './finance-sheet-journal.mjs';
 import {planTransfer} from './finance-project-transfer.mjs';
 import {financeOwner} from './finance-access.mjs';
 import {penabuluReceipts} from './penabulu-receipts.mjs';
@@ -119,7 +119,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method==='GET'){
   const closing=history.closing;
   const view=new URL(req.url).searchParams.get('view');
-  if(view==='sheet')return response({...sheetReport(closing,await savedDonations(env)),labels:{...Object.fromEntries(closing.projects.map(p=>[p.key,p.name||p.label||p.key])),...labels,DONATION_APRIL:'Donasi Gaji APRIL',STAFF:'Saving gaji',UNSPLIT:'Periksa rincian alokasi'}});
+  if(view==='sheet')return response({...await journalSheet(env,user,history,rawHistory),labels:{...Object.fromEntries(closing.projects.map(p=>[p.key,p.name||p.label||p.key])),...labels,DONATION_APRIL:'Donasi Gaji APRIL',STAFF:'Saving gaji',UNSPLIT:'Periksa rincian alokasi'}});
   if(view==='closeouts'){
    if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
    return response({revision:await sha(rawHistory),projects:closing.projects.map(p=>({key:p.key,name:labels[p.key]||p.name||p.key,balance:p.balance})),moves:closing.transfers.filter(t=>t.to==='YG'&&(t.id?.startsWith?.('close:')||t.cutoff)).map(({from,date,value,reason})=>({from,date,value,reason}))});
@@ -146,6 +146,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const data=await payload(req);
+ if(data?.action==='journal')return response(await postSheet(env,user,history,rawHistory,data));
  if(data?.action==='closeout'){
   if(data.revision!==await sha(rawHistory))fail(409,'Data berubah. Muat ulang halaman.');
   const next=planTransfer(history,user,data);
