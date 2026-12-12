@@ -1,3 +1,4 @@
+import {applyTransfer} from '../src/finance-project-transfer.mjs';
 import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -44,8 +45,10 @@ export function closeProjects(input,digest=reviewed){
  if(cents(c.projectCash)+cents(c.ygCash)!==before)fail();
  return c;
 }
-export async function applyProjectClose(root){
+export async function applyProjectClose(root,query){
  const path=resolve(root,'app/closing-august-2026.json');
  const result=closeProjects(JSON.parse(await readFile(path,'utf8')));
+ const prior=await query("SELECT json_extract(setting_value,'$.closing.liveTransfers') AS moves FROM finance_settings WHERE setting_key=?",['finance_bank_history_v1']);
+ for(const t of JSON.parse(prior[0].results[0]?.moves||'[]'))applyTransfer(result,t);
  await writeFile(path,JSON.stringify(result,null,2)+'\n');
 }

@@ -4,7 +4,7 @@ const endpoint='/finance/bank/api';
 const rupiah=(value:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR'}).format(value);
 type Project={closeoutToYG?:number;key:string;name:string;balance:number;opening:number;incoming:number;outgoing:number};
 type PenReceipt={date:string;amount:number;description:string;kind:string;label:string};
-type Closing={penabuluReceipts?:PenReceipt[];asOf:string;bankClosing:number;projectCash:number;transactionCount:number;salaryReserve:number;generalSaving:number;pendingStaffCash:number;staffAdvance:number;projects:Project[]};
+type Closing={canTransfer?:boolean;penabuluReceipts?:PenReceipt[];asOf:string;bankClosing:number;projectCash:number;transactionCount:number;salaryReserve:number;generalSaving:number;pendingStaffCash:number;staffAdvance:number;projects:Project[]};
 type Line={key:string;postedAt:string;description:string;reference:string;debit:number;credit:number;balance:number;status:string;bucket?:string;um?:string;donation?:string};
 type BankEntry={index:number;date:string;description?:string;reference:string;debit:number;credit:number;balance:number};
 type Preview={rows:Line[];projects:{key:string;label:string}[];revision:string};
@@ -70,6 +70,7 @@ export default function BankImport(){
  return <main className="yg-history">
   <a className="history-back" href="/finance">← Ringkasan keuangan</a>
   <h1>Tempel mutasi Mandiri</h1>
+  {closing?.canTransfer&&<ProjectTransfer key={balance??"initial"}/>}
   {closing&&<p>Saldo register <strong>{rupiah(balance??closing.bankClosing)}</strong></p>}
   <form onSubmit={event=>{event.preventDefault();void submit('preview');}}>
    <label htmlFor="mandiri-paste">Mutasi Mandiri</label>
@@ -126,4 +127,54 @@ export function PenabuluReceipts(){
    </div>;
   })}
  </section>;
+}
+
+type TransferData={revision:string;projects:Pick<Project,'key'|'name'|'balance'>[];moves:{from:string;date:string;value:number;reason:string}[]};
+function ProjectTransfer(){
+ const [data,setData]=useState<TransferData|null>(null);
+ const [key,setKey]=useState('');
+ const [reason,setReason]=useState('');
+ const [msg,setMsg]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [checked,setChecked]=useState(false);
+ const project=data?.projects.find(p=>p.key===key&&p.balance>0);
+ async function refresh(){
+  const r=await fetch(endpoint+'?view=closeouts',{cache:'no-store'});
+  if(!r.ok)throw Error('Saldo belum dapat dimuat.');
+  setData(await r.json());
+ }
+ useEffect(()=>{refresh().catch(()=>setMsg('Gagal memuat saldo. Muat ulang halaman.'));},[]);
+ async function save(){
+  if(!data||!project||!checked||busy)return;
+  setBusy(true);
+  try{
+   const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'closeout',key,reason,revision:data.revision,amount:project.balance})});
+   const result=await r.json();
+   if(!r.ok||!result.saved)throw Error(result.error||'Periksa riwayat sebelum mencoba kembali.');
+   setMsg('Saldo '+project.name+' sebesar '+rupiah(project.balance)+' dipindahkan ke saving umum YG.');
+   setKey('');setReason('');setData(null);
+   await refresh().catch(()=>setMsg('Tersimpan. Muat ulang untuk melihat riwayat.'));
+  }catch(e){setMsg(e instanceof Error?e.message:'Periksa riwayat pemindahan.');}
+  finally{setBusy(false);setChecked(false);}
+ }
+ return <details style={{padding:16,border:'1px solid #c8ded5',borderRadius:12,margin:'16px 0'}}>
+  <summary style={{cursor:'pointer',fontWeight:700}}>Tutup buku proyek · Pindahkan saldo ke saving umum</summary>
+  <p>Gunakan untuk proyek yang sudah ditutup dan sisa dananya boleh dialihkan. Saldo Mandiri tetap.</p>
+  <fieldset disabled={busy||!data} style={{display:'grid',gap:12,border:0,padding:0}}>
+   <label>Proyek dengan saldo positif<br/><select style={{maxWidth:'100%'}} value={key} onChange={e=>{setKey(e.target.value);setChecked(false);setMsg('');}}>
+    <option value="">Pilih proyek</option>
+    {data?.projects.filter(p=>p.balance>0).map(p=><option key={p.key} value={p.key}>{p.name} · {rupiah(p.balance)}</option>)}
+   </select></label>
+   {project&&<>
+    <strong>{project.name} → Saving umum YG · {rupiah(project.balance)}</strong>
+    <span>Saldo proyek setelah pemindahan Rp0</span>
+    <label>Dasar pemindahan<br/><input maxLength={180} value={reason} onChange={e=>{setReason(e.target.value);setChecked(false);}} placeholder="Keputusan penutupan proyek" style={{width:'100%'}}/></label>
+    <label><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/> Saya menyetujui pemindahan seluruh sisa dana proyek ini.</label>
+    <button type="button" disabled={!checked||!reason.trim()} onClick={()=>void save()}>Pindahkan ke saving umum</button>
+   </>}
+  </fieldset>
+  <p role="status">{msg}</p>
+  <h3>Riwayat pemindahan</h3>
+  {data?.moves.slice().reverse().map((m,i)=><p key={i}>{m.date} · {data.projects.find(p=>p.key===m.from)?.name||m.from} · <strong>{rupiah(m.value)}</strong><br/>{m.reason}</p>)}
+ </details>;
 }
