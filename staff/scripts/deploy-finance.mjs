@@ -188,8 +188,8 @@ const penabuluPanel=/<PenabuluLinkedPanel\b[^>]*\/>/;
 if(!penabuluPanel.test(penabuluDossier))throw Error('Penabulu project panel source changed.');
 const penabuluImport=/(import PenabuluLinkedPanel[^\r\n]+\r?\n)/;
 if(!penabuluImport.test(penabuluDossier))throw Error('Penabulu project panel import changed.');
-await writeFile(penabuluDossierPath,penabuluDossier.replace(penabuluImport,"$1import PenabuluWorkplan from './penabulu-workplan';\n")
- .replace(penabuluPanel,panel=>'<>'+panel+'<PenabuluWorkplan /></>'));
+await writeFile(penabuluDossierPath,penabuluDossier.replaceAll('Januari–September 2026','Tahun 2026').replace(penabuluImport,"$1import {PenabuluReceipts} from './live-bank';\nimport PenabuluWorkplan from './penabulu-workplan';\n")
+ .replace(penabuluPanel,panel=>'<><PenabuluReceipts/>'+panel+'<PenabuluWorkplan /></>'));
 await copyFile(new URL('../finance-ui/penabulu-workplan.tsx',import.meta.url),resolve(root,'app/penabulu-workplan.tsx'));
 
 run('npm',['run','build']);

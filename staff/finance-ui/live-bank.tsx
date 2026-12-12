@@ -3,7 +3,8 @@ import {useEffect,useState} from 'react';
 const endpoint='/finance/bank/api';
 const rupiah=(value:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR'}).format(value);
 type Project={closeoutToYG?:number;key:string;name:string;balance:number;opening:number;incoming:number;outgoing:number};
-type Closing={asOf:string;bankClosing:number;projectCash:number;transactionCount:number;salaryReserve:number;generalSaving:number;pendingStaffCash:number;staffAdvance:number;projects:Project[]};
+type PenReceipt={date:string;amount:number;description:string;kind:string;label:string};
+type Closing={penabuluReceipts?:PenReceipt[];asOf:string;bankClosing:number;projectCash:number;transactionCount:number;salaryReserve:number;generalSaving:number;pendingStaffCash:number;staffAdvance:number;projects:Project[]};
 type Line={key:string;postedAt:string;description:string;reference:string;debit:number;credit:number;balance:number;status:string;bucket?:string;um?:string;donation?:string};
 type BankEntry={index:number;date:string;description?:string;reference:string;debit:number;credit:number;balance:number};
 type Preview={rows:Line[];projects:{key:string;label:string}[];revision:string};
@@ -103,4 +104,26 @@ export function RestorationBankBalance(){
   Saldo proyek Imbo Putui · {closing?.asOf} <strong>{rupiah(project.balance)}</strong>
   {project.closeoutToYG ? <div>Donasi saldo akhir ke saving umum YG pada 12 Desember 2026 · {rupiah(project.closeoutToYG)}</div> : null}
  </aside>;
+}
+
+export function PenabuluReceipts(){
+ const closing=useLiveBank();
+ const rows=closing?.penabuluReceipts;
+ if(!rows?.length)return null;
+ const total=(list:PenReceipt[])=>rupiah(list.reduce((sum,r)=>sum+r.amount,0));
+ return <section style={{margin:'16px 0',padding:16,border:'1px solid #d1e3db',borderRadius:14,background:'#fff'}}>
+  <h3 style={{margin:0}}>Rincian dana masuk Penabulu</h3>
+  <p>{rows.length} mutasi kredit · <strong>{total(rows)}</strong></p>
+  {['Hibah','Pengembalian UM','Kredit lain'].map(kind=>{
+   const group=rows.filter(r=>r.kind===kind);
+   if(!group.length)return null;
+   return <div key={kind} style={{marginTop:16}}>
+    <strong>{kind==='Hibah'?'Pencairan hibah':kind} · {group.length} kali · {total(group)}</strong>
+    {group.map((r,i)=><div key={i} style={{display:'flex',gap:8,flexWrap:'wrap',justifyContent:'space-between',padding:'10px 0',borderBottom:'1px solid #e3ece7'}}>
+     <div style={{flex:'1 1 230px'}}>{r.label} · {r.date}<br/><small style={{overflowWrap:'anywhere'}}>{r.description}</small></div>
+     <b>{rupiah(r.amount)}</b>
+    </div>)}
+   </div>;
+  })}
+ </section>;
 }

@@ -1,3 +1,4 @@
+import {penabuluReceipts} from './penabulu-receipts.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
 import {payrollReport} from './payroll-data.mjs';
 import {fail, sha} from './core.mjs';
@@ -132,7 +133,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const report=await payrollReport(env,user).catch(()=>null);
   const live=report?.sourceAsOf===closing.asOf&&report.salaryReserve!==null&&report.generalSaving!==null&&report.bankBalance===closing.bankClosing;
   const pending=(cents(closing.pendingStaffCash||0)-cents(live?report.donationPendingUsed||0:0))/100;
-  return response({to:history.to,closing:{asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
+  return response({to:history.to,closing:{penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
  }
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
