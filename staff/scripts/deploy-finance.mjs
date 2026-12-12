@@ -121,7 +121,7 @@ if(reconciliationUpdates[0].results.length){
  reconciliationUpdates[0].results[0].setting_value=JSON.stringify(config);
  await applyPrivateReconciliationUpdates(root,config);
 }
-await applyProjectClose(root);
+await applyProjectClose(root,query);
 await applyAvailableCashDisplay(root);
 await applyAdvanceBreakdown(root,reconciliationUpdates[0].results.length?JSON.parse(reconciliationUpdates[0].results[0].setting_value):{staffAllocations:[]});
 await applyUmReturnIntegration(root,reconciliationUpdates[0].results.length?JSON.parse(reconciliationUpdates[0].results[0].setting_value):{});

@@ -1,3 +1,5 @@
+import {planTransfer} from './finance-project-transfer.mjs';
+import {financeOwner} from './finance-access.mjs';
 import {penabuluReceipts} from './penabulu-receipts.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
 import {payrollReport} from './payroll-data.mjs';
@@ -116,6 +118,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method==='GET'){
   const closing=history.closing;
   const view=new URL(req.url).searchParams.get('view');
+  if(view==='closeouts'){
+   if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
+   return response({revision:await sha(rawHistory),projects:closing.projects.map(p=>({key:p.key,name:labels[p.key]||p.name||p.key,balance:p.balance})),moves:closing.transfers.filter(t=>t.to==='YG'&&(t.id?.startsWith?.('close:')||t.cutoff)).map(({from,date,value,reason})=>({from,date,value,reason}))});
+  }
   if(view==='history'){
    const {rows,coverage,from,to}=history;
    const receipts=(await q(env,donationDocumentsQuery).all()).results;
@@ -133,11 +139,18 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const report=await payrollReport(env,user).catch(()=>null);
   const live=report?.sourceAsOf===closing.asOf&&report.salaryReserve!==null&&report.generalSaving!==null&&report.bankBalance===closing.bankClosing;
   const pending=(cents(closing.pendingStaffCash||0)-cents(live?report.donationPendingUsed||0:0))/100;
-  return response({to:history.to,closing:{penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
+  return response({to:history.to,closing:{canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
  }
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const data=await payload(req);
+ if(data?.action==='closeout'){
+  if(data.revision!==await sha(rawHistory))fail(409,'Data berubah. Muat ulang halaman.');
+  const next=planTransfer(history,user,data);
+  const result=await q(env,"UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?",JSON.stringify(next),historyKey,rawHistory).run();
+  if(result.meta.changes!==1)fail(409,'Data berubah. Muat ulang halaman.');
+  return response({saved:true});
+ }
  if(!['preview','save'].includes(data?.action))fail(400,'Pilih pratinjau atau simpan.');
  const [workflows,donations]=await Promise.all([q(env,'SELECT * FROM yg_advance_requests ORDER BY seq').all(),savedDonations(env)]);
  const advances=integrateFinance([],workflows.results,null).records;
