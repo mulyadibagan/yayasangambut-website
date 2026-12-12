@@ -1,3 +1,4 @@
+import {applyProjectClose} from './finance-project-close.mjs';
 import {donationDocumentsQuery,receiptEvidence} from '../src/donation-bank-documents.mjs';
 import {applyDonationSalary} from './finance-donation-salary.mjs';
 import {workflowArchiveRows,applyLiveFinanceIntegration} from './finance-live-integration.mjs';
@@ -120,6 +121,7 @@ if(reconciliationUpdates[0].results.length){
  reconciliationUpdates[0].results[0].setting_value=JSON.stringify(config);
  await applyPrivateReconciliationUpdates(root,config);
 }
+await applyProjectClose(root);
 await applyAvailableCashDisplay(root);
 await applyAdvanceBreakdown(root,reconciliationUpdates[0].results.length?JSON.parse(reconciliationUpdates[0].results[0].setting_value):{staffAllocations:[]});
 await applyUmReturnIntegration(root,reconciliationUpdates[0].results.length?JSON.parse(reconciliationUpdates[0].results[0].setting_value):{});

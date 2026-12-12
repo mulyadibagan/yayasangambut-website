@@ -2,7 +2,7 @@
 import {useEffect,useState} from 'react';
 const endpoint='/finance/bank/api';
 const rupiah=(value:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR'}).format(value);
-type Project={key:string;name:string;balance:number;opening:number;incoming:number;outgoing:number};
+type Project={closeoutToYG?:number;key:string;name:string;balance:number;opening:number;incoming:number;outgoing:number};
 type Closing={asOf:string;bankClosing:number;projectCash:number;transactionCount:number;salaryReserve:number;generalSaving:number;pendingStaffCash:number;staffAdvance:number;projects:Project[]};
 type Line={key:string;postedAt:string;description:string;reference:string;debit:number;credit:number;balance:number;status:string;bucket?:string;um?:string;donation?:string};
 type BankEntry={index:number;date:string;description?:string;reference:string;debit:number;credit:number;balance:number};
@@ -100,7 +100,7 @@ export function RestorationBankBalance(){
  const project=closing?.projects.find(row=>row.key==='RESTO');
  if(!project||!Number.isFinite(project.balance))return null;
  return <aside style={{padding:'12px 16px',background:'#eff8f3',borderRadius:10}}>
-  Saldo Mandiri Imbo Putui · {closing?.asOf} <strong>{rupiah(project.balance)}</strong>
-  <div>Saldo ini mencakup mutasi bank terbaru. Nilai piutang mengikuti laporan proyek sampai pelunasan dibukukan.</div>
+  Saldo proyek Imbo Putui · {closing?.asOf} <strong>{rupiah(project.balance)}</strong>
+  {project.closeoutToYG ? <div>Donasi saldo akhir ke saving umum YG pada 12 Desember 2026 · {rupiah(project.closeoutToYG)}</div> : null}
  </aside>;
 }
