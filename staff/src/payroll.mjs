@@ -62,6 +62,27 @@ export async function payrollRoute(req,env,u,ctx){
  if(path==='/finance/payroll/guide'&&req.method==='GET')return new Response(payrollGuide(),{headers:{'Content-Type':'text/html; charset=utf-8'}});
  const prefix='/finance/payroll/api';
  if(path==='/finance/payroll/staff'&&req.method==='GET')return new Response(staffTermsPage(),{headers:{'Content-Type':'text/html; charset=utf-8'}});
+ if(path===prefix+'/coverage'&&req.method==='GET'){
+  const record=await q(env,"SELECT setting_value FROM finance_settings WHERE setting_key='payroll_coverage_v1'").first();
+  return Response.json({director:financeOwner(u),assumptions:JSON.parse(record?.setting_value||'{}')},{headers:{'Cache-Control':'no-store'}});
+ }
+ if(path===prefix+'/coverage'&&req.method==='POST'){
+  if(!financeOwner(u))fail(403,'Hanya Direktur dapat menyimpan asumsi penggajian.');
+  const data=await input(req),entries=Object.entries(data);
+  if(entries.length>100)fail(400,'Jumlah staf melebihi batas.');
+  const fields=['start','end','holiday','wage','departure','paid','fullThrHoliday'];
+  for(const [staff,terms] of entries){
+   if(!staff||staff.length>160||!terms||typeof terms!=='object'||Array.isArray(terms))fail(400,'Asumsi staf tidak valid.');
+   for(const [key,value] of Object.entries(terms)){
+    if(!fields.includes(key)||typeof value!=='string'||value.length>16)fail(400,'Isian THR tidak valid.');
+    if(['start','end','holiday','paid','fullThrHoliday'].includes(key)&&value)validDate(value);
+    if(key==='wage'&&(!/^[1-9]\d{0,9}$/.test(value)))fail(400,'Upah THR tidak valid.');
+    if(key==='departure'&&!['','pkwt','phk'].includes(value))fail(400,'Kondisi akhir kerja tidak valid.');
+   }
+  }
+  await q(env,"INSERT INTO finance_settings(setting_key,setting_value) VALUES('payroll_coverage_v1',?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value",JSON.stringify(data)).run();
+  return Response.json({saved:true});
+ }
  if(path===prefix+'/staff-terms'&&req.method==='GET')return Response.json({director:financeOwner(u),rows:await staffTerms(env)});
  if(path===prefix+'/staff-terms'&&req.method==='POST'){if(!financeOwner(u))fail(403,'Hanya Direktur dapat menetapkan data gaji.');return Response.json(await saveStaffTerm(env,u,await input(req)),{status:201});}
  if(path===prefix+'/staff-tax'&&req.method==='GET')return Response.json({director:financeOwner(u),rows:await payrollTaxProfiles(env)},{headers:{'Cache-Control':'no-store'}});
