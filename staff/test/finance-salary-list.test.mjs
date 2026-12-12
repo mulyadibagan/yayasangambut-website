@@ -35,10 +35,11 @@ test('effective live staff contribute once to monthly payroll and 13-month reser
 
 test('generated finance panel includes THR in the payroll coverage calculation', async ()=>{
  const {parse}=await import('@babel/parser');
+ const {liveDonationSalary}=await import('../scripts/finance-donation-salary.mjs');
  const input=fixture.replace('return {totals,', 'return {\n      generalSaving: 100, totals,')
   .replace('    <PendingStaffAllocation />','    <PendingStaffAllocation /><section aria-label="Simulasi kebutuhan gaji 13 bulan"></section>');
  const output=integrateAdditionalSalaryRows(input);
- parse(output,{sourceType:'module',plugins:['typescript','jsx']});
+ parse(liveDonationSalary(output),{sourceType:'module',plugins:['typescript','jsx']});
  assert.match(output,/import \{ estimateStaffThr, thrPaymentDate \}/);
  assert.match(output,/funds-thrReserve-Number\(otherReserve\)/);
  assert.match(output,/payrollEffectiveMonth:effectiveSalaryStaff/);

@@ -80,7 +80,7 @@ function PayrollCoverage({funds,staff,month}:{funds:number,staff:CoverageStaff[]
   const dateLabel=(date:Date)=>date.toLocaleDateString("id-ID",{month:"long",year:"numeric",timeZone:"UTC"});
   const start=new Date(first+"-01T00:00:00Z");
   const holidayDefault=month<="2027-12"?"2027-03-10":"";
-  const rows=staff.filter(row=>row.active).map(row=>{
+  const coverageStaff=staff.filter(row=>row.active).map(row=>{
     const name=staffLabel(row.staff);
     const terms={start:row.payrollEffectiveMonth?row.payrollEffectiveMonth+"-01":"",
       end:"",holiday:holidayDefault,departure:"",wage:String(row.monthlySalary??""),paid:"",fullThrHoliday:"",
@@ -94,11 +94,11 @@ function PayrollCoverage({funds,staff,month}:{funds:number,staff:CoverageStaff[]
   const update=(staffName:string,field:string,value:string)=>setInputs(previous=>({
     ...previous,[staffName]:{...previous[staffName],[field]:value},
   }));
-  const valid=Number.isFinite(funds)&&Number.isFinite(start.getTime())&&rows.length>0&&
-    rows.every(row=>row.monthlySalary!==null&&Number.isFinite(row.monthlySalary)&&row.monthlySalary>0&&Number.isSafeInteger(Number(row.terms.wage))&&Number(row.terms.wage)>0);
-  const thrReserve=rows.reduce((sum,row)=>sum+row.thr.amount,0);
-  const review=rows.some(row=>row.thr.review);
-  const thrDates=[...new Set(rows.filter(row=>row.thr.amount>0 && row.terms.holiday)
+  const valid=Number.isFinite(funds)&&Number.isFinite(start.getTime())&&coverageStaff.length>0&&
+    coverageStaff.every(row=>row.monthlySalary!==null&&Number.isFinite(row.monthlySalary)&&row.monthlySalary>0&&Number.isSafeInteger(Number(row.terms.wage))&&Number(row.terms.wage)>0);
+  const thrReserve=coverageStaff.reduce((sum,row)=>sum+row.thr.amount,0);
+  const review=coverageStaff.some(row=>row.thr.review);
+  const thrDates=[...new Set(coverageStaff.filter(row=>row.thr.amount>0 && row.terms.holiday)
     .map(row=>thrPaymentDate(row.terms.holiday)))].sort();
   const formatDate=(date:string)=>new Date(date+"T00:00:00Z").toLocaleDateString("id-ID",{
     day:"numeric",month:"long",year:"numeric",timeZone:"UTC",
@@ -107,7 +107,7 @@ function PayrollCoverage({funds,staff,month}:{funds:number,staff:CoverageStaff[]
   while(valid&&count<600){
     const date=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+count,1));
     const period=date.toISOString().slice(0,7);
-    const cost=rows.reduce((sum,row)=>sum+(!row.terms.end||period<=row.terms.end.slice(0,7)?(row.monthlySalary??0):0),0);
+    const cost=coverageStaff.reduce((sum,row)=>sum+(!row.terms.end||period<=row.terms.end.slice(0,7)?(row.monthlySalary??0):0),0);
     if(cost===0)break;
     if(cost>remaining){shortfall=cost-remaining;break;}
     remaining-=cost;
@@ -132,7 +132,7 @@ function PayrollCoverage({funds,staff,month}:{funds:number,staff:CoverageStaff[]
         <label>Bulan gaji pertama yang belum dibayar <input type="month" value={first} onChange={e=>setFirst(e.target.value)}/></label>
         <label>Kewajiban lain (Rp) <input type="number" min="0" value={otherReserve} placeholder="0" onChange={e=>setOtherReserve(String(Math.max(0,Number(e.target.value))))}/></label>
       </div>
-      {rows.map(({staff:staffName,name,terms,thr})=><fieldset key={staffName}>
+      {coverageStaff.map(({staff:staffName,name,terms,thr})=><fieldset key={staffName}>
         <legend>{name} · {thr.months===null?"Masa kerja belum tersedia":thr.months+" bulan kerja"} · {idr(thr.amount)}{thr.amount>0&&terms.holiday?" · "+formatDate(thrPaymentDate(terms.holiday)):""}{thr.review?" · Perlu diperiksa":""}</legend>
         <div className="coverage-inputs">
           <label>Mulai kerja berkelanjutan <input type="date" value={terms.start} onChange={e=>update(staffName,"start",e.target.value)}/></label>
