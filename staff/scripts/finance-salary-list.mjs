@@ -30,13 +30,96 @@ export function integrateAdditionalSalaryRows(source){
  if(source.includes('coverageReserve: linked?.salaryReserve')){
    const simulation=source.match(/<section\b[^>]*aria-label=["']Simulasi kebutuhan gaji 13 bulan["'][^>]*>[\s\S]*?<\/section>/);
    if(!simulation)throw Error('Salary planning section missing');
-   once(simulation[0],'<>'+simulation[0]+'\n    {year===Number(policyMonth.slice(0,4)) && effectiveSalaryStaff.length>0 && !effectiveSalaryError && <PayrollCoverage funds={view.generalSaving+(view.coverageReserve??NaN)} staff={view.totals} month={policyMonth} />}</>');
-   source+='\n'+"function PayrollCoverage({funds,staff,month}:{funds:number,staff:any[],month:string}){\n  const [first,setFirst]=useState(month);\n  const [reserve,setReserve]=useState(\"\");\n  const [ends,setEnds]=useState<Record<string,string>>({});\n  const active=staff.filter(row=>row.active);\n  const formatMonth=(date:Date)=>date.toLocaleDateString(\"id-ID\",{month:\"long\",year:\"numeric\",timeZone:\"UTC\"});\n  const start=new Date(first+\"-01T00:00:00Z\");\n  const valid=Number.isFinite(funds)&&Number.isFinite(start.getTime())&&active.length>0&&active.every(row=>Number.isFinite(row.monthlySalary)&&row.monthlySalary>0);\n  let remaining=funds-Number(reserve),count=0,last=\"\",shortfall=0;\n  while(valid&&count<600){\n    const date=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+count,1));\n    const period=date.toISOString().slice(0,7);\n    const cost=active.reduce((sum,row)=>sum+(!ends[row.staff]||period<=ends[row.staff]?row.monthlySalary:0),0);\n    if(cost===0)break;\n    if(cost>remaining){shortfall=cost-remaining;break;}\n    remaining-=cost;\n    last=formatMonth(date);\n    count++;\n  }\n  return <section className=\"salary-planning-card\" aria-label=\"Proyeksi penggajian\"><header><div><h3>Dana tersedia untuk gaji</h3></div>\n    <strong>{valid?(count?\"Cukup sampai \"+last:\"Belum cukup untuk \"+formatMonth(start)):\"Menunggu data gaji dan saldo\"}</strong></header>\n    {valid&&<div className=\"salary-planning-grid\"><div><span>Periode terdanai</span><strong>{count} bulan penuh</strong></div><div><span>Kas tersedia</span><strong>{idr(funds)}</strong></div><div><span>Sisa dana</span><strong>{idr(Math.max(0,remaining))}</strong></div>{shortfall>0&&<div><span>Kekurangan bulan berikutnya</span><strong>{idr(shortfall)}</strong></div>}</div>}\n    <small>Memakai saving gaji dan saving umum tersedia pada rekonsiliasi terakhir. Penerimaan yang masih ditunggu dan dana kegiatan proyek dikecualikan. Cadangan THR dan kewajiban lain {idr(Number(reserve))}.</small>\n    <details><summary>Asumsi penggajian</summary><div className=\"coverage-inputs\"><label>Bulan gaji pertama yang belum dibayar <input type=\"month\" value={first} onChange={e=>setFirst(e.target.value)}/></label>\n    <label>Cadangan THR dan kewajiban lainnya (Rp) <input type=\"number\" min=\"0\" value={reserve} placeholder=\"0\" onChange={e=>setReserve(String(Math.max(0,Number(e.target.value))))}/></label>\n    {active.map(row=><label key={row.staff}>Bulan gaji terakhir {staffLabel(row.staff)} <input type=\"month\" value={ends[row.staff]||\"\"} onChange={e=>setEnds({...ends,[row.staff]:e.target.value})}/></label>)}</div></details><style>{`.coverage-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1rem;margin-top:1rem}.coverage-inputs label{display:grid;align-content:start;gap:.35rem}.coverage-inputs input{box-sizing:border-box;width:100%;min-width:0;padding:.5rem;font:inherit}`}</style></section>;\n}";
+   once(simulation[0],'<>'+simulation[0]+'\n    {year===Number(policyMonth.slice(0,4)) && effectiveSalaryStaff.length>0 && !effectiveSalaryError && <PayrollCoverage funds={view.generalSaving+(view.coverageReserve??NaN)} staff={view.totals.map(row=>({...row,payrollEffectiveMonth:effectiveSalaryStaff.find(term=>canonicalSalaryName(term.name)===row.staff)?.effectiveMonth}))} month={policyMonth} />}</>');
+   const hooks='import { useEffect, useMemo, useState } from "react";';
+   once(hooks,hooks+'\nimport { estimateStaffThr, thrPaymentDate } from "./payroll-thr.mjs";');
+   source+=payrollCoverageSource;
  }
  return source;
 }
 
 export async function applyAdditionalSalaryList(root){
  const file=resolve(root,'app/salary-balance-enhancer.tsx');
- await writeFile(file,integrateAdditionalSalaryRows(await readFile(file,'utf8')));
+ const source=integrateAdditionalSalaryRows(await readFile(file,'utf8'));
+ if(source.includes('from "./payroll-thr.mjs"')){
+  await writeFile(resolve(root,'app/payroll-thr.mjs'),await readFile(new URL('../finance-ui/payroll-thr.mjs',import.meta.url)));
+ }
+ await writeFile(file,source);
 }
+
+const payrollCoverageSource = `
+type CoverageStaff = {staff:string; active:boolean; monthlySalary:number|null; payrollEffectiveMonth?:string};
+function PayrollCoverage({funds,staff,month}:{funds:number,staff:CoverageStaff[],month:string}){
+  const [first,setFirst]=useState(month);
+  const [otherReserve,setOtherReserve]=useState("");
+  const [inputs,setInputs]=useState<Record<string,Record<string,string>>>({});
+  const dateLabel=(date:Date)=>date.toLocaleDateString("id-ID",{month:"long",year:"numeric",timeZone:"UTC"});
+  const start=new Date(first+"-01T00:00:00Z");
+  const holidayDefault=month<="2027-12"?"2027-03-10":"";
+  const rows=staff.filter(row=>row.active).map(row=>{
+    const name=staffLabel(row.staff);
+    const terms={start:row.payrollEffectiveMonth?row.payrollEffectiveMonth+"-01":"",
+      end:"",holiday:holidayDefault,departure:"",wage:String(row.monthlySalary??""),paid:"",
+      ...inputs[row.staff]};
+    const thr=estimateStaffThr({...terms,wage:Number(terms.wage),paid:terms.paid===terms.holiday && !!terms.holiday});
+    return {...row,name,terms,thr};
+  });
+  const update=(staffName:string,field:string,value:string)=>setInputs(previous=>({
+    ...previous,[staffName]:{...previous[staffName],[field]:value},
+  }));
+  const valid=Number.isFinite(funds)&&Number.isFinite(start.getTime())&&rows.length>0&&
+    rows.every(row=>row.monthlySalary!==null&&Number.isFinite(row.monthlySalary)&&row.monthlySalary>0&&Number.isSafeInteger(Number(row.terms.wage))&&Number(row.terms.wage)>0);
+  const thrReserve=rows.reduce((sum,row)=>sum+row.thr.amount,0);
+  const review=rows.some(row=>row.thr.review);
+  const thrDates=[...new Set(rows.filter(row=>row.thr.amount>0 && row.terms.holiday)
+    .map(row=>thrPaymentDate(row.terms.holiday)))].sort();
+  const formatDate=(date:string)=>new Date(date+"T00:00:00Z").toLocaleDateString("id-ID",{
+    day:"numeric",month:"long",year:"numeric",timeZone:"UTC",
+  });
+  let remaining=funds-thrReserve-Number(otherReserve),count=0,last="",shortfall=0;
+  while(valid&&count<600){
+    const date=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+count,1));
+    const period=date.toISOString().slice(0,7);
+    const cost=rows.reduce((sum,row)=>sum+(!row.terms.end||period<=row.terms.end.slice(0,7)?(row.monthlySalary??0):0),0);
+    if(cost===0)break;
+    if(cost>remaining){shortfall=cost-remaining;break;}
+    remaining-=cost;
+    last=dateLabel(date);
+    count++;
+  }
+  return <section className="salary-planning-card" aria-label="Proyeksi penggajian">
+    <header><div><h3>Dana tersedia untuk gaji</h3></div>
+    <strong>{valid?(count?"Cukup sampai "+last:"Belum cukup untuk "+dateLabel(start)):"Menunggu data gaji dan saldo"}</strong></header>
+    {valid&&<div className="salary-planning-grid">
+      <div><span>Periode terdanai</span><strong>{count} bulan penuh</strong></div>
+      <div><span>Kas tersedia</span><strong>{idr(funds)}</strong></div>
+      <div><span>Cadangan THR berikutnya</span><strong>{idr(thrReserve)}</strong>{thrDates.length>0&&<small>{thrDates.map(formatDate).join(", ")}</small>}</div>
+      <div><span>Sisa dana</span><strong>{idr(Math.max(0,remaining))}</strong></div>
+      {shortfall>0&&<div><span>Kekurangan bulan berikutnya</span><strong>{idr(shortfall)}</strong></div>}
+    </div>}
+    <small>Proyeksi memakai saving gaji dan saving umum pada rekonsiliasi terakhir, setelah cadangan THR dan kewajiban lain. Penerimaan yang masih ditunggu dan dana kegiatan proyek dikecualikan.</small>
+    {review&&<p>Cadangan sementara memakai satu bulan upah untuk staf dengan data THR yang perlu diperiksa.</p>}
+    <details><summary>Asumsi penggajian dan rincian THR</summary>
+      <p>Gaji dijadwalkan setiap tanggal 28. THR dijadwalkan pada tanggal 28 bulan sebelum hari raya atau lebih awal agar memenuhi tenggat H-7. Bila tersedia, bulan efektif gaji dipakai sebagai perkiraan awal masa kerja. Sesuaikan bila bulan efektif berasal dari perubahan gaji. Periksa tanggal mulai kerja berkelanjutan, hari raya masing-masing staf, dan ketentuan kontrak. Dasar THR memakai upah tanpa tunjangan atau upah pokok ditambah tunjangan tetap. Nilai di bawah merupakan THR sebelum pajak.</p>
+      <div className="coverage-inputs">
+        <label>Bulan gaji pertama yang belum dibayar <input type="month" value={first} onChange={e=>setFirst(e.target.value)}/></label>
+        <label>Kewajiban lain (Rp) <input type="number" min="0" value={otherReserve} placeholder="0" onChange={e=>setOtherReserve(String(Math.max(0,Number(e.target.value))))}/></label>
+      </div>
+      {rows.map(({staff:staffName,name,terms,thr})=><fieldset key={staffName}>
+        <legend>{name} · {thr.months===null?"Masa kerja belum tersedia":thr.months+" bulan kerja"} · {idr(thr.amount)}{thr.amount>0&&terms.holiday?" · "+formatDate(thrPaymentDate(terms.holiday)):""}{thr.review?" · Perlu diperiksa":""}</legend>
+        <div className="coverage-inputs">
+          <label>Mulai kerja berkelanjutan <input type="date" value={terms.start} onChange={e=>update(staffName,"start",e.target.value)}/></label>
+          <label>Hari raya berikutnya <input type="date" value={terms.holiday} onChange={e=>update(staffName,"holiday",e.target.value)}/></label>
+          <label>Dasar upah THR (Rp) <input type="number" min="1" value={terms.wage} onChange={e=>update(staffName,"wage",e.target.value)}/></label>
+          <label>Tanggal kerja terakhir <input type="date" value={terms.end} onChange={e=>update(staffName,"end",e.target.value)}/></label>
+          {terms.end&&<label>Kondisi berakhirnya kerja <select value={terms.departure} onChange={e=>update(staffName,"departure",e.target.value)}>
+            <option value="">Perlu ditinjau</option><option value="pkwt">PKWT berakhir</option><option value="phk">PKWTT · PHK oleh pemberi kerja</option>
+          </select></label>}
+          {terms.holiday&&<label>THR ini sudah tercermin dalam kas <input type="checkbox" checked={terms.paid===terms.holiday} onChange={e=>update(staffName,"paid",e.target.checked?terms.holiday:"")}/></label>}
+        </div>
+      </fieldset>)}
+      <a href="https://jdih.kemnaker.go.id/peraturan/detail/1207/peraturan-menteri-ketenagakerjaan-nomor-6-tahun-2016" target="_blank" rel="noreferrer">Permenaker No. 6 Tahun 2016</a>
+    </details><style>{".coverage-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1rem;margin:.75rem 0}.coverage-inputs label{display:grid;align-content:start;gap:.35rem}.coverage-inputs input:not([type=checkbox]),.coverage-inputs select{box-sizing:border-box;width:100%;min-width:0;padding:.5rem;font:inherit}"}</style>
+  </section>;
+}
+`;
