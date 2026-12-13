@@ -1,8 +1,9 @@
+import {bankNoteSignature,parseAllocation,allocationSignature} from './pjum-match.mjs';
 import {projectEvidence,parseRestoration} from './restoration.mjs';
 import {bankIdentity, monthlyPayrollPayments, payrollBankEntries, bankFeeEntries, pjumRecognition, pjumBankEntries} from './finance-monthly-sources.mjs';
 import {manualJournalForm, readManualJournals} from './finance-manual-journal.mjs';
 import {settlementLines,settlementPanel} from './invoice-settlement.mjs';
-import {financeDashboardAccess} from './finance-access.mjs';
+import {financeDashboardAccess,financeOwner} from './finance-access.mjs';
 import {financeProject, readIntegratedFinance} from './finance-integration.mjs';
 
 const bank = 'Bank';
@@ -401,9 +402,6 @@ const journalNav = current => '<nav aria-label="Menu pembukuan">' + journalViews
 const bankNotePrefix = 'journal_bank_note:';
 const bankNoteFilters = ['sampai', 'mutasi', 'cari', 'bulan', 'bukti'];
 
-function bankNoteSignature(rows) {
-  return JSON.stringify(rows.map(row => [row.id, row.date, row.reference, row.debit, row.credit, row.project, row.description]).sort((a,b) => a[0].localeCompare(b[0])));
-}
 
 async function readBankNotes(env) {
   const {results} = await env.DB.prepare(
@@ -440,13 +438,20 @@ export async function postBankNote(req, env, user) {
 
   const key = bankNotePrefix + bankId + ':' + token;
   const note = {bankId, text, signature:body.get('signature'), at:new Date().toISOString(), by:user.email};
+  if(body.get('allocate')==='yes'){
+    if(!financeOwner(user))return reply('Hanya direktur dapat memverifikasi pembagian.',403);
+    const parts=parseAllocation(text,rows,financeProject);
+    if(!parts)return reply('Periksa format, tanggal, bukti dan jumlah pembagian setiap proyek.',400);
+    note.parts=parts;
+    note.evidence=allocationSignature(rows,parts,JSON.parse(bankRaw).rows);
+  }
   await env.DB.prepare(
     'INSERT INTO finance_settings (setting_key, setting_value) SELECT ?, ? ' +
     'WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) ON CONFLICT(setting_key) DO NOTHING'
   ).bind(key, JSON.stringify(note), staffBankKey, bankRaw).run();
   const raw = await repaymentSetting(env, key);
   const saved = raw ? JSON.parse(raw) : null;
-  if (!saved || saved.by !== note.by || saved.text !== note.text || saved.signature !== note.signature) {
+  if (!saved || saved.by !== note.by || saved.text !== note.text || saved.signature !== note.signature || saved.evidence !== note.evidence) {
     return reply('Catatan belum tersimpan. Muat ulang dan periksa mutasi.', 409);
   }
   const query = new URLSearchParams({view:'rekonsiliasi-bank',catatan:bankId});
@@ -458,7 +463,7 @@ export async function postBankNote(req, env, user) {
     Location:'/finance/journal?' + query + '#mutasi-' + encodeURIComponent(bankId)}});
 }
 
-function bankReconciliation(history, opening, entries, projects, url, notes, summaryOnly=false) {
+function bankReconciliation(history, opening, entries, projects, url, notes, summaryOnly=false, owner=false) {
   const format = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', minimumFractionDigits: 2});
   const bankMoney = amount => format.format(amount / 100);
   const coverage = history?.coverage?.at(-1);
@@ -594,13 +599,18 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     const history = [...(notes.get(row.id) ?? [])].sort((a,b) => b.at.localeCompare(a.at));
     return `<details class="bank-notes"${url.searchParams.get('catatan') === row.id ? ' open' : ''}><summary>Catatan pemeriksaan${history.length ? ' (' + history.length + ')' : ''}</summary>
       ${history.length ? '<ul>' + history.map(note => `<li><small>${escape(note.by)} · ${escape(dateWib.format(new Date(note.at)))}
-      ${note.signature !== signature ? ' · Versi mutasi sebelumnya' : ''}</small><p>${escape(note.text)}</p></li>`).join('') + '</ul>' : ''}
+      ${note.parts ? ' · Alokasi PJUM' : ''}${note.signature !== signature ? ' · Versi mutasi sebelumnya' : ''}</small><p>${escape(note.text)}</p></li>`).join('') + '</ul>' : ''}
       <form class="filter" method="post" action="/finance/journal/bank-note">
         ${hidden('bankId', row.id)}${hidden('signature', signature)}${hidden('token', crypto.randomUUID())}
         ${Object.entries({...common, ...(includeMatched && {mutasi:'semua'}), ...filters})
           .filter(([name]) => bankNoteFilters.includes(name)).map(([name,value]) => hidden(name,value)).join('')}
         <label>Catatan baru<textarea name="note" required maxlength="1000" rows="2"></textarea></label>
         <button type="submit">Simpan catatan</button>
+        ${owner && row.allocations.every(b=>b.debit>0) ? `<details><summary>Verifikasi alokasi PJUM arsip · ${escape(row.id)}</summary>
+        <p>Isi catatan di atas satu baris per UM. Gunakan rupiah tanpa pemisah. Untuk pencairan bertahap, ulangi data laporan yang sama di setiap mutasi.</p>
+        <p>Proyek | Nomor UM | Bagian pencairan | Total realisasi PJUM | Tanggal laporan YYYY-MM-DD | Tautan Drive laporan | ID pengembalian (tahun:nomor atau -)</p>
+        <p>Alokasi menggantikan versi sebelumnya. Ketik CABUT untuk membatalkan alokasi mutasi ini. Jika seluruh bukti cocok, PJUM arsip otomatis disetujui tanpa penjurnalan.</p>
+        <button type="submit" name="allocate" value="yes">Saya sudah memeriksa bukti dan mengonfirmasi alokasi atau pencabutan</button></details>` : ''}
       </form></details>`;
   };
   const monthLabel = new Intl.DateTimeFormat('id-ID', {month:'long', year:'numeric', timeZone:'UTC'});
@@ -702,7 +712,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       ? (await readIntegratedFinance(env, undefined, {reconcileAdvances:false})).projects : [];
     return bankReconciliation(history, openingRaw ? JSON.parse(openingRaw) : null,
       [...posted, ...postedCash, ...settlements.flatMap(settlementLines), ...await readManualJournals(env)],
-      projects, url, financeDashboardAccess(user) ? await readBankNotes(env) : null);
+      projects, url, financeDashboardAccess(user) ? await readBankNotes(env) : null,false,financeOwner(user));
   }
   const isLedger = view === 'buku-besar';
   const status = ['posted', 'draft', 'review', 'all'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'posted';
@@ -1273,3 +1283,4 @@ ${workspace ? '' : `<form method="get" class="filter"><input type="hidden" name=
 ${journalNav(workspace || (requestedView === 'saldo' ? 'saldo' : 'rekonsiliasi'))}
 ${workspace ? workspaceContent + (!requestedView ? `<div class="archived-view">${projectContent}</div>` : '') : requestedView === 'saldo' ? `<div class="saldo-view">${projectContent}</div>` : projectContent}</main></body></html>`, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
 }
+
