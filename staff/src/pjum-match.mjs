@@ -102,11 +102,41 @@ function rupiah(value){
  if(typeof value==='string'&&/^\d+(?:\.0+)?$/.test(value))value=Number(value);
  return Number.isSafeInteger(value)&&value>=0&&Number.isSafeInteger(value*100)?value:null;
 }
+const folder=url=>/^https:\/\/drive\.google\.com\/drive\/folders\/([\w-]{15,})(?:[/?#]|$)/.exec(url)?.[1];
+// Reviewed archive identities only. A match never authorizes a payment or replaces bank checks.
+const reviewedCopies=new Set(['dd89c121651fbb9f42258f24fae4aa7c2af3a738cca227297538068fc8095d76']);
+export async function archiveCopyKey(mail,report,project){
+ const identity=[String(mail.sourceEmailId).toLowerCase(),driveId(report.documentUrl),folder(report.archiveFolderUrl),number(report.documentNumber),project(report.project)];
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(identity)));
+ return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+}
+export async function reviewedArchiveLinks(records,project,keys=reviewedCopies){
+ const links=new Map();
+ const reports=records.filter(r=>r.type==='PJUM'&&r.parentUmId&&r.documentNumber&&driveId(r.documentUrl)&&folder(r.archiveFolderUrl));
+ for(const mail of records){
+  if(mail.type!=='PJUM'||mail.parentUmId||!mail.sourceEmailId||!mail.id||
+     mail.id.toUpperCase()!=='MAIL-'+String(mail.sourceEmailId).toUpperCase()||!/^\s*re\s*:/i.test(mail.title))continue;
+  const same=reports.filter(r=>driveId(r.documentUrl)===driveId(mail.documentUrl)&&folder(r.archiveFolderUrl)===folder(mail.archiveFolderUrl));
+  if(same.length===1&&keys.has(await archiveCopyKey(mail,same[0],project)))links.set(mail.id,same[0].id);
+ }
+ return links;
+}
 // A reply attaching the same workbook is evidence only if it has no claim of its own.
 function emailCopy(other,report,part,principal,project,history){
- const folder=url=>/^https:\/\/drive\.google\.com\/drive\/folders\/([\w-]{15,})(?:[/?#]|$)/.exec(url)?.[1];
+
  const blank=v=>!String(v??'').trim()||String(v).trim()==='-';
  const compatible=(v,expected)=>v==null||v===''||rupiah(v)===0||rupiah(v)===expected;
+ // An explicitly reviewed unassigned inbox row can have inferred labels and submission
+ // metadata. It must still have no independent UM, settlement, approval or bank claim.
+ const reviewed=!!report&&history.reviewedLinks?.get(other.id)===report.id;
+ if(reviewed&&other.id&&other.sourceEmailId&&!other.parentUmId&&!other.workflowId&&
+    !other.approvalDate&&!other.autoApproval&&!other.sourceVerifiedReturn&&
+    blank(other.bankReference)&&blank(other.bankDate)&&!other.settlementReference&&other.bankStatus!=='Cocok'&&compatible(other.bankAmount,0)&&
+    !['Disetujui','Selesai','Ditutup','Perlu Revisi','Ditolak','Dibatalkan'].includes(other.status)&&
+    !(history.verifiedReturns||[]).some(l=>l.pjumId===other.id)&&
+    [other.documentNumber,other.umNumber,other.pjumNumber].every(v=>blank(v)||number(v)===number(report.documentNumber))&&
+    compatible(other.actualAmount,part.actual)&&compatible(other.advanceAmount,principal)&&
+    (compatible(other.amount,part.actual)||rupiah(other.amount)===principal))return true;
  return !!report?.documentNumber&&driveId(report.documentUrl)===driveId(part.url)&&
   !!folder(report.archiveFolderUrl)&&folder(report.archiveFolderUrl)===folder(other.archiveFolderUrl)&&
   !!other.sourceEmailId&&/^\s*re\s*:/i.test(other.title)&&!other.workflowId&&!other.parentUmId&&
