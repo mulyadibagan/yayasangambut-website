@@ -45,3 +45,18 @@ test('automatic workflow approval is recorded once, as system, only after matchi
  assert.equal(events.length,1);assert.equal(events[0].actor_email,'bank-reconciliation@system.invalid');
  assert.equal(JSON.parse(events[0].snapshot).payment,bank.id);
 });
+
+test('one payment cannot authorize two different reports or a split allocation',()=>{
+ const copy={...um,id:'u2'};
+ const other={...report,id:'p2',parentUmId:'u2',documentUrl:report.documentUrl+'2'};
+ assert.equal(result({},[bank],[copy,other]).pjumApproved,0);
+ assert.equal(result({},[{...bank,debit:11000}]).pjumApproved,0);
+});
+test('a linked bank return must have the exact index and amount',()=>{
+ const refund={...bank,id:'2026:3:0',debit:0,credit:2000,description:'Sisa UM',reference:'99101'};
+ const link={index:3,umId:'u',pjumId:'p',project,reference:'99101',amount:20};
+ const run=links=>integrateFinance([um,{...report,actualAmount:80}],[],{rows:[bank,refund],verifiedReturns:links}).totals;
+ assert.equal(run([link]).pjumApproved,8000);
+ assert.equal(run([{...link,index:4}]).pjumApproved,0);
+ assert.equal(run([link,{...link,umId:'other'}]).pjumApproved,0);
+});
