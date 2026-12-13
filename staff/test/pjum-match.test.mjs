@@ -74,6 +74,16 @@ test('split cheque and staged payout require complete, current director allocati
  });
  const run=(allocations=notes,bankRows=rows,records=sources)=>integrateFinance(records,[],{rows:bankRows,allocations}).totals.pjumApproved;
  assert.equal(run(),19000);
+ const legacy=sources.map(r=>r.type==='UM'?{...r,advanceAmount:null,amount:100}:r);
+ assert.equal(run(notes,rows,legacy),19000);
+ const ledger=legacy.map(r=>r.id==='q'?{...r,advanceAmount:null,balance:10}:r);
+ assert.equal(run(notes,rows,ledger),19000);
+ for(const patch of [{amount:null},{amount:99},{amount:'1e2'},{advanceAmount:99},{advanceAmount:100,amount:101}]){
+  assert.equal(run(notes,rows,legacy.map(r=>r.id==='v'?{...r,...patch}:r)),0);
+ }
+ for(const patch of [{balance:null},{balance:11},{advanceAmount:101},{actualAmount:null}]){
+  assert.equal(run(notes,rows,ledger.map(r=>r.id==='q'?{...r,...patch}:r)),0);
+ }
  const missing=sources.map(r=>r.id==='q'?{...r,documentUrl:null}:r);
  const linked=integrateFinance(missing,[],{rows,allocations:notes});
  assert.equal(linked.totals.pjumApproved,19000);
