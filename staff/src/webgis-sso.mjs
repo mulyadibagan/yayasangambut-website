@@ -1,4 +1,4 @@
-import {fail,token,sha} from './core.mjs';
+import {fail,token,sha,assertIdentity} from './core.mjs';
 const origin='https://webgisyg.id',callback=origin+'/staff-login.html';
 const q=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
 const respond=(data,status=200)=>new Response(status===204?null:JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST,GET,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization','Vary':'Origin'}});
@@ -13,6 +13,12 @@ export function destination(scope){return scope==='hj-register'?'desa/harapan-ja
 export async function villageEmail(email){
  return await sha(String(email||'').trim().toLowerCase())==='57b1bfd8692d4167e4f3218c71dd7e0acc4dd828f4ff8658b8d7464d745aa58e'
 }
+const sidAdmin=email=>String(email||'').toLowerCase()==='mulyadi@yayasangambut.org'
+export async function sidIdentity(claims,env){
+ if(sidAdmin(claims.email))return assertIdentity(claims,env)
+ if(claims.email_verified!==true||!claims.sub||!await villageEmail(claims.email))fail(403,'Akun Google belum terdaftar untuk SID Harapan Jaya.')
+ return {id:claims.sub,email:claims.email.trim().toLowerCase(),name:String(claims.name||claims.email).slice(0,160),role:'staff'}
+}
 async function grant(env,u){
  const row=await q(env,'SELECT * FROM webgis_access WHERE email=?',u.email).first()
  if(!row?.disabled&&await villageEmail(u.email))return {scope:'hj-register',role:'viewer'}
@@ -21,9 +27,10 @@ async function grant(env,u){
 export async function issueCode(env,u,target){
  u=await q(env,'SELECT * FROM users WHERE id=? AND disabled=0',u.id).first();if(!u)fail(403,'Akses dinonaktifkan.');
  const access=await grant(env,u),code=token();
- if((access.scope==='hj-register')!==(target.purpose==='hj-register'))fail(403,'Gunakan akun Google yang terdaftar untuk SID Harapan Jaya.');
+ const sidLogin=target.purpose==='hj-register'
+ if(sidLogin?!(access.scope==='hj-register'||(access.scope==='webgis-staff'&&sidAdmin(u.email))):access.scope==='hj-register')fail(403,'Gunakan akun Google yang terdaftar untuk SID Harapan Jaya.');
  await q(env,'INSERT INTO webgis_codes(id,user_id,challenge,state,scope,role,expires) VALUES(?,?,?,?,?,?,?)',await sha(code),u.id,target.challenge,target.state,access.scope,access.role,Date.now()+60000).run();
- return new Response(null,{status:302,headers:{Location:(access.scope==='hj-register'?origin+'/desa/harapan-jaya/login.html':callback)+'#'+new URLSearchParams({googleCode:code,state:target.state}),'Set-Cookie':'__Host-yg-webgis-target=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0','Cache-Control':'no-store'}});
+ return new Response(null,{status:302,headers:{Location:(sidLogin?origin+'/desa/harapan-jaya/login.html':callback)+'#'+new URLSearchParams({googleCode:code,state:target.state}),'Set-Cookie':'__Host-yg-webgis-target=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0','Cache-Control':'no-store'}});
 }
 export async function broker(req,env,url){
  if(req.method==='OPTIONS')return respond({},204);
