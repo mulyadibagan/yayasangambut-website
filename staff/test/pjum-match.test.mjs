@@ -61,8 +61,8 @@ test('a linked bank return must have the exact index and amount',()=>{
  assert.equal(run([link,{...link,umId:'other'}]).pjumApproved,0);
 });
 
-import {parseAllocation,allocationSignature} from '../src/pjum-match.mjs';
-test('split cheque and staged payout require complete, current director allocations',()=>{
+import {archiveCopyKey,reviewedArchiveLinks,parseAllocation,allocationSignature} from '../src/pjum-match.mjs';
+test('split cheque and staged payout require complete, current director allocations',async()=>{
  const rows=[{...bank,debit:15000},{...bank,id:'2026:2:0',debit:5000,reference:'456'},
   {...bank,id:'2026:3:0',credit:1000,debit:0,reference:'789'}];
  const sources=[{...um,documentNumber:'U1'},report,{...um,id:'v',documentNumber:'U2'},
@@ -85,6 +85,29 @@ test('split cheque and staged payout require complete, current director allocati
  for(const patch of [{parentUmId:'another'},{workflowId:'w'},{documentNumber:'R3'},{amount:91},{bankReference:'789'},
   {status:'Disetujui'},{status:'Perlu Revisi'},{archiveFolderUrl:null},{project:'PPCF'},{sourceEmailId:null}]){
   assert.equal(run(notes,rows,[...numbered,{...copy,...patch}]),0);
+ }
+ const mail={...copy,id:'MAIL-123ABC',sourceEmailId:'123abc',submissionVerified:true,project:'Unclassified'};
+ const projectKey=x=>x, keys=new Set([await archiveCopyKey(mail,numbered[3],projectKey)]);
+ const reconcile=async (patch={},verified=keys)=>{
+  const data=[...numbered,{...mail,...patch}];
+  const reviewedLinks=await reviewedArchiveLinks(data,projectKey,verified);
+  return integrateFinance(data,[],{rows,allocations:notes,reviewedLinks});
+ };
+ for(let i=0;i<2;i++){
+  const joined=await reconcile();
+  assert.equal(joined.records.find(r=>r.id===mail.id).archiveCopyOf,'q');
+  assert.equal(joined.records.find(r=>r.id==='q').sourceEmailId,mail.sourceEmailId);
+  assert.equal(joined.warnings.some(w=>w.id===mail.id),false);
+  assert.equal(joined.totals.pjumApproved,19000);
+  assert.equal(joined.totals.refundVerified,1000);
+  assert.equal(joined.totals.cashOut,20000);
+  assert.equal(joined.projects.flatMap(p=>p.requests.flatMap(u=>u.reports)).length,2);
+  assert.equal(mail.archiveCopyOf,undefined);
+ }
+ assert.equal((await reconcile({},new Set())).totals.pjumApproved,0);
+ for(const patch of [{parentUmId:'other'},{archiveFolderUrl:null},{actualAmount:89},{status:'Disetujui'},
+   {documentNumber:'different'},{bankStatus:'Cocok'},{bankAmount:10},{sourceEmailId:'other'},{workflowId:'another'}]){
+  assert.equal((await reconcile(patch)).totals.pjumApproved,0);
  }
  const legacy=sources.map(r=>r.type==='UM'?{...r,advanceAmount:null,amount:100}:r);
  assert.equal(run(notes,rows,legacy),19000);
