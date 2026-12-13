@@ -67,17 +67,17 @@ export function MonthlySheet(){
  <p>{lines.length} mutasi · Masuk Rp{money(credit)} · Keluar Rp{money(debit)} · Bersih Rp{money(credit-debit)}</p>
  {!key&&all.length>0&&<p>Saldo awal Rp{money(all[0].balance+all[0].debit-all[0].credit)} · Saldo akhir Rp{money(all[all.length-1].balance)}</p>}
  <p>Donasi yang sudah cocok mengikuti alokasi tersimpan. Pemindahan internal tidak menambah arus kas.</p>
- <div className="history-scroll"><table><thead><tr>{head.map(h=><th key={h}>{h}</th>)}<th>Jurnal</th></tr></thead><tbody>{lines.map(r=><tr key={r.index}><td>{r.stamp}</td><td>{r.description}</td><td>{r.reference}</td><td>{r.post}{r.donationId&&<div><a href={'/finance/donations/'+encodeURIComponent(r.donationId)+'/receipt'}>Unduh kuitansi</a></div>}</td><td>{money(r.debit)}</td><td>{money(r.credit)}</td><td><JournalCell row={r} revision={data.revision}/></td></tr>)}</tbody></table></div></section>;
+ <div className="history-scroll"><table><thead><tr>{head.map(h=><th key={h}>{h}</th>)}<th>Jurnal</th></tr></thead><tbody>{lines.map(r=><tr key={r.index}><td>{r.stamp}</td><td>{r.description}</td><td>{r.reference}</td><td>{r.post}{r.donationId&&<div><a href={'/finance/donations/'+encodeURIComponent(r.donationId)+'/receipt'}>Unduh kuitansi</a></div>}</td><td>{money(r.debit)}</td><td>{money(r.credit)}</td><td><JournalCell row={r} revision={data.revision} onPosted={source=>setData(current=>current && ({...current,rows:current.rows.map(item=>item.index===r.index && item.date===r.date && item.journal?.id===r.journal.id ? {...item,journal:{...item.journal,source}} : item)}))}/></td></tr>)}</tbody></table></div></section>;
 }
 
-function JournalCell({row,revision}:{row:Sheet['rows'][number];revision?:string}){
+function JournalCell({row,revision,onPosted}:{onPosted:(source:string)=>void;row:Sheet['rows'][number];revision?:string}){
  const j=row.journal;
- const [source,setSource]=useState(j?.source);
+ const source=j?.source;
  const [account,setAccount]=useState('');
  const [stage,setStage]=useState((row.description||'').slice(0,220));
  const [proof,setProof]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
- if(source||j?.source)return <a href={'/finance/journal?view=jurnal&status=posted#'+encodeURIComponent(source||j.source||'')}>{source||j.source}</a>;
+ if(source)return <a href={'/finance/journal?view=jurnal&status=posted#'+encodeURIComponent(source)}>{source}</a>;
  if(!j?.id||!revision)return <a href={'/finance/journal?view=rekonsiliasi-bank&bulan='+row.date.slice(0,7)+'#mutasi-'+row.date.slice(0,4)+':'+row.index}>{j?.reason||'Periksa jurnal'}</a>;
  const debit=row.credit?'1102 · Bank':account,credit=row.credit?account:'1102 · Bank';
  const amount='Rp'+money(row.credit||row.debit);
@@ -88,7 +88,7 @@ function JournalCell({row,revision}:{row:Sheet['rows'][number];revision?:string}
    const r=await fetch('/finance/bank/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'journal',revision,id:j.id,stage,account,proof:proof.trim(),confirm:true})});
    const result=await r.json();
    if(!r.ok||!result.source)throw Error(result.error||'Periksa status jurnal sebelum mencoba lagi.');
-   setSource(result.source);
+   onPosted(result.source);
   }catch(e){setError(e instanceof Error?e.message:'Periksa status jurnal.');}finally{setBusy(false);}
  }
  return <details><summary style={{cursor:'pointer'}}>Siapkan jurnal</summary>
