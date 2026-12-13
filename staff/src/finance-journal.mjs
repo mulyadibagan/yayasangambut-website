@@ -1,3 +1,4 @@
+import {projectEvidence,parseRestoration} from './restoration.mjs';
 import {bankIdentity, monthlyPayrollPayments, payrollBankEntries, bankFeeEntries, pjumRecognition, pjumBankEntries} from './finance-monthly-sources.mjs';
 import {manualJournalForm, readManualJournals} from './finance-manual-journal.mjs';
 import {settlementLines,settlementPanel} from './invoice-settlement.mjs';
@@ -685,7 +686,8 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const postedPjum = view === 'rekonsiliasi-bank' ? [] : await postedPjumEntries(env);
   if (view === 'rekonsiliasi-bank') {
     const bankRaw = await repaymentSetting(env, staffBankKey);
-    const history = bankRaw ? JSON.parse(bankRaw) : null;
+    const archive=await repaymentSetting(env,'finance_restoration_v1');
+    const history = bankRaw ? projectEvidence(JSON.parse(bankRaw),archive?parseRestoration(archive):null) : null;
     const year = history?.coverage?.at(-1)?.year;
     const openingRaw = year ? await repaymentSetting(env, 'journal_opening_active:' + year) : null;
     const ids = new Set();
