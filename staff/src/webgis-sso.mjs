@@ -9,16 +9,31 @@ export function identityScope(user,grant){
  if(!String(user.email).endsWith('@yayasangambut.org'))fail(403,'Email belum memiliki akses.');
  return {scope:'webgis-staff',role:user.role==='admin'?'admin':user.role==='editor'?'gis':'staff'};
 }
-export function destination(scope){return scope==='kups-finance'?'kups-finance.html':'admin-dashboard.html';}
-async function grant(env,u){return identityScope(u,await q(env,'SELECT * FROM webgis_access WHERE email=?',u.email).first());}
+export function destination(scope){return scope==='hj-register'?'desa/harapan-jaya/register.html':scope==='kups-finance'?'kups-finance.html':'admin-dashboard.html';}
+export async function villageEmail(email){
+ return await sha(String(email||'').trim().toLowerCase())==='57b1bfd8692d4167e4f3218c71dd7e0acc4dd828f4ff8658b8d7464d745aa58e'
+}
+async function grant(env,u){
+ const row=await q(env,'SELECT * FROM webgis_access WHERE email=?',u.email).first()
+ if(!row?.disabled&&await villageEmail(u.email))return {scope:'hj-register',role:'viewer'}
+ return identityScope(u,row)
+}
 export async function issueCode(env,u,target){
  u=await q(env,'SELECT * FROM users WHERE id=? AND disabled=0',u.id).first();if(!u)fail(403,'Akses dinonaktifkan.');
  const access=await grant(env,u),code=token();
+ if((access.scope==='hj-register')!==(target.purpose==='hj-register'))fail(403,'Gunakan akun Google yang terdaftar untuk SID Harapan Jaya.');
  await q(env,'INSERT INTO webgis_codes(id,user_id,challenge,state,scope,role,expires) VALUES(?,?,?,?,?,?,?)',await sha(code),u.id,target.challenge,target.state,access.scope,access.role,Date.now()+60000).run();
- return new Response(null,{status:302,headers:{Location:callback+'#'+new URLSearchParams({googleCode:code,state:target.state}),'Set-Cookie':'__Host-yg-webgis-target=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0','Cache-Control':'no-store'}});
+ return new Response(null,{status:302,headers:{Location:(access.scope==='hj-register'?origin+'/desa/harapan-jaya/login.html':callback)+'#'+new URLSearchParams({googleCode:code,state:target.state}),'Set-Cookie':'__Host-yg-webgis-target=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0','Cache-Control':'no-store'}});
 }
 export async function broker(req,env,url){
  if(req.method==='OPTIONS')return respond({},204);
+ if(url.pathname==='/api/webgis/hj-register'&&req.method==='GET'){
+  const raw=req.headers.get('Authorization')?.replace(/^Bearer /,'')||''
+  if(!raw.startsWith('hj-view-'))return respond({ok:false},401)
+  const row=await q(env,"SELECT users.email,webgis_sessions.expires FROM webgis_sessions JOIN users ON users.id=webgis_sessions.user_id WHERE webgis_sessions.id=? AND webgis_sessions.scope='hj-register' AND webgis_sessions.role='viewer' AND webgis_sessions.expires>? AND users.disabled=0",await sha(raw),Date.now()).first()
+  if(!row||!await villageEmail(row.email)||(await grant(env,row)).scope!=='hj-register')return respond({ok:false},403)
+  return respond({ok:true,scope:'hj-register',role:'viewer',expiresAt:row.expires})
+ }
  if(url.pathname==='/api/webgis/introspect'&&req.method==='GET'){
   const row=await validateWebgisSession(env,req.headers.get('Authorization')?.replace(/^Bearer /,'')||'');
   return row?respond({ok:true,...row}):respond({ok:false},401);
@@ -31,7 +46,7 @@ export async function broker(req,env,url){
   if(!c)return respond({ok:false,error:'Permintaan login kedaluwarsa. Mulai lagi.'},401);
   const u=await q(env,'SELECT * FROM users WHERE id=? AND disabled=0',c.user_id).first();if(!u)return respond({ok:false},401);
   const access=await grant(env,u);if(access.scope!==c.scope||access.role!==c.role)return respond({ok:false},403);
-  const raw='yg-google-'+token(),expires=Date.now()+8*3600000;
+  const sid=access.scope==='hj-register',raw=(sid?'hj-view-':'yg-google-')+token(),expires=Date.now()+(sid?1:8)*3600000;
   await q(env,'INSERT INTO webgis_sessions VALUES(?,?,?,?,?)',await sha(raw),u.id,access.scope,access.role,expires).run();
   return respond({ok:true,sessionToken:raw,username:u.email.split('@')[0],name:u.name,email:u.email,role:access.role,scope:access.scope,expiresAt:expires,target:destination(access.scope)});
  }
