@@ -191,7 +191,7 @@ type ControlProject={key:string;name:string;balance:number;opening:number;incomi
  flows:{date:string;amount:number;status:string;id:string;description:string}[];
  transfers:{date:string;value:number;from:string;to:string}[];
  um:null|{paid:number;approved:number;outstanding:number;pending:number;refund:number}};
-type ControlReport={asOf:string;allocationDifference:number;projects:ControlProject[];warnings:{id:string;reason:string}[];bank:{cutoff:string;closing:number;bookBalance:number|null;difference:number|null;count:number;remaining:number;missingEvidence:number;unlinkedJournalCount:number;months:{month:string;count:number;incoming:number;outgoing:number}[]}};
+type ControlReport={asOf:string;allocationDifference:number;projects:ControlProject[];warnings:{id:string;reason:string}[];bank:{cutoff:string;closing:number;bookBalance:number|null;difference:number|null;openingDifference:number|null;openNet:number;count:number;remaining:number;missingEvidence:number;unlinkedJournalCount:number;months:{month:string;count:number;incoming:number;outgoing:number}[]}};
 const sen=(x:number|null|undefined)=>typeof x==='number'?rupiah(x/100):'Belum tersedia';
 const bankView='/finance/journal?view=rekonsiliasi-bank';
 export function FinanceControl(){
@@ -232,6 +232,7 @@ export function FinanceControl(){
  <div className="yc-grid"><div>Register Mandiri<strong>{sen(b.closing)}</strong></div><div>Buku Besar · 1102<strong>{sen(b.bookBalance)}</strong></div>
  <div>Register dikurangi Buku Besar<strong className={b.difference===0?'':'yc-pending'}>{sen(b.difference)}</strong></div>
  <div>Selisih pembagian kas<strong>{Number.isFinite(report.allocationDifference)?rupiah(report.allocationDifference):'Periksa register'}</strong></div></div>
+ <p>Selisih saldo awal {sen(b.openingDifference)} · Neto mutasi yang perlu ditelusuri {sen(b.openNet)}</p>
  <a href={bankView}>Cek seluruh mutasi</a> · <a href="/finance/journal?view=rekonsiliasi#ringkasan">Telusuri UM dan PJUM</a>
  <p>{b.unlinkedJournalCount} jurnal bank tanpa pasangan mutasi · {report.warnings.length} catatan integrasi</p>
  <details><summary>Catatan pencocokan dokumen</summary>{report.warnings.map((w,i)=><p key={i}>{w.id} · {w.reason}</p>)}</details>
