@@ -1,3 +1,5 @@
+import {parseRestoration,restorationBank} from './restoration.mjs';
+const restorationKey='finance_restoration_v1';
 import {journalSheet,postSheet} from './finance-sheet-journal.mjs';
 import {planTransfer} from './finance-project-transfer.mjs';
 import {financeOwner} from './finance-access.mjs';
@@ -116,6 +118,12 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  const rawUpdates=entries.find(r=>r.setting_key===updatesKey)?.setting_value;
  const history=rawHistory?JSON.parse(rawHistory):null;
  if(!history?.closing||!rawUpdates)fail(503,'Register aktif belum siap. Tunggu penerbitan awal fitur.');
+ if(req.method==='GET'&&new URL(req.url).searchParams.get('view')==='restoration'){
+  const saved=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',restorationKey).first();
+  const text=saved?.setting_value||'';
+  const owner=financeOwner(user);
+  return response({owner,...(owner?{text,revision:await sha(text)}:{}),record:text?parseRestoration(text):null,...restorationBank(history.closing),project:history.closing.projects.find(p=>p.key==='RESTO'),asOf:history.closing.asOf});
+ }
  if(req.method==='GET'){
   const closing=history.closing;
   const view=new URL(req.url).searchParams.get('view');
@@ -146,6 +154,17 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const data=await payload(req);
+ if(data?.action==='restoration'){
+  if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
+  const old=(await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',restorationKey).first())?.setting_value||'';
+  if(data.revision!==await sha(old))fail(409,'Data berubah. Muat ulang halaman.');
+  try{parseRestoration(data.text);}catch(e){fail(400,e.message);}
+  const op=old?q(env,'UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?',data.text,restorationKey,old):q(env,'INSERT OR IGNORE INTO finance_settings(setting_value,setting_key) VALUES(?,?)',data.text,restorationKey);
+  const result=await env.DB.batch([op,q(env,"INSERT INTO audit(actor,action,target,created_at) SELECT ?, 'restoration_update', ?, CURRENT_TIMESTAMP WHERE changes()=1",user.id,restorationKey)]);
+  if(result[0].meta.changes!==1)fail(409,'Data sudah berubah.');
+  return response({saved:true});
+ }
+
  if(data?.action==='journal')return response(await postSheet(env,user,history,rawHistory,data));
  if(data?.action==='closeout'){
   if(data.revision!==await sha(rawHistory))fail(409,'Data berubah. Muat ulang halaman.');

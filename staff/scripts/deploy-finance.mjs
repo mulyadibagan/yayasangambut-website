@@ -1,3 +1,4 @@
+import {installRestoration} from './finance-restoration.mjs';
 import {applyProjectClose} from './finance-project-close.mjs';
 import {donationDocumentsQuery,receiptEvidence} from '../src/donation-bank-documents.mjs';
 import {applyDonationSalary} from './finance-donation-salary.mjs';
@@ -192,6 +193,7 @@ await writeFile(penabuluDossierPath,penabuluDossier.replaceAll('Januari–Septem
  .replace(penabuluPanel,panel=>'<><PenabuluReceipts/>'+panel+'<PenabuluWorkplan /></>'));
 await copyFile(new URL('../finance-ui/penabulu-workplan.tsx',import.meta.url),resolve(root,'app/penabulu-workplan.tsx'));
 
+await installRestoration(root);
 run('npm',['run','build']);
 // Verify new bank-derived donation archives independently of the fixed historical fixture.
 const updatedBank=(await import(pathToFileURL(resolve(root,'app/bank-statement-2026.ts')).href+'?verified-updates')).bankStatement2026;
