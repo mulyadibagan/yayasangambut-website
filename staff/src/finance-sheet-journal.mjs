@@ -7,7 +7,7 @@ import {savedDonations} from './donation-ledger.mjs';
 
 const bank='1102 · Bank';
 const income=['4111 · Hibah / donasi tanpa pembatasan','4211 · Hibah / donasi dengan pembatasan','2131 · Pendapatan diterima di muka','4311 · Pendapatan bunga bank','Piutang usaha'];
-const expense=['6101 · Biaya administrasi bank','5201 · Beban kegiatan program','1141 · Beban dibayar di muka','2121 · Beban yang masih harus dibayar','Utang penggantian biaya','Utang PPh 21'];
+const expense=['6101 · Biaya administrasi bank','6102 · Beban pajak bunga bank','6103 · Beban meterai','5201 · Beban kegiatan program','1141 · Beban dibayar di muka','2121 · Beban yang masih harus dibayar','Utang penggantian biaya','Utang PPh 21'];
 const prefix='journal_bank_posting:';
 const legacy='journal_staff_repayments_2026_18_25';
 const register='finance_bank_history_v1';
