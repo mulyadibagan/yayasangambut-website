@@ -21,9 +21,12 @@ export function parseRestoration(text){
 export function restorationBank(c){
  const receipts=[];
  for(const e of c.entries){
-  if(!(e.credit>0)||!e.date?.startsWith('2026-'))continue;
+  // Closing entries use both Mandiri display dates and ISO dates.
+  const date=String(e.date||e.postedAt||'');
+  const year=date.match(/\b20\d{2}\b/)?.[0]||String(c.asOf||'').slice(0,4);
+  if(!(e.credit>0)||year!=='2026')continue;
   const amount=e.allocations.filter(a=>a.bucket==='RESTO'&&a.amount>0).reduce((n,a)=>n+a.amount,0);
-  if(amount)receipts.push({label:e.date+' · '+e.description,amount});
+  if(amount)receipts.push({label:date+' · '+(e.description||'Penerimaan donor'),amount});
  }
  const transfers=c.transfers.filter(t=>t.from==='RESTO'&&t.to==='YG'&&t.date.startsWith('2026-')).map(t=>({label:t.date+' · Saving Umum',amount:t.value}));
  return {receipts,transfers};
