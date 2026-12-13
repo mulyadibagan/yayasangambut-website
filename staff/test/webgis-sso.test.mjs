@@ -13,3 +13,23 @@ test('SID viewer sessions stay separate from staff and KUPS',async()=>{
  const url=new URL('https://staff.yayasangambut.org/api/webgis/hj-register')
  assert.equal((await broker(new Request(url,{headers:{Authorization:'Bearer yg-google-example'}}),{},url)).status,401)
 })
+
+test('SID single entry requires verified Workspace staff or the registered village identity',async()=>{
+ const {sidIdentity,issueCode}=await import('../src/webgis-sso.mjs')
+ const email='mulyadi@yayasangambut.org',hd='yayasangambut.org'
+ const claims={email,hd,sub:'test',email_verified:true}
+ const env={GOOGLE_WORKSPACE_DOMAIN:hd,ADMIN_EMAIL:email}
+ const u=await sidIdentity(claims,env)
+ assert.equal(u.role,'admin')
+ for(const patch of [{email_verified:false},{hd:'other.org'},{email:'other@gmail.com'}])await assert.rejects(sidIdentity({...claims,...patch},env))
+ let user=u
+ env.DB={prepare:sql=>({bind:()=>({first:async()=>sql.includes('FROM users')?user:null,run:async()=>({})})})}
+ const target={purpose:'hj-register',state:'state',challenge:'test'}
+ const response=await issueCode(env,u,target)
+ assert.equal(new URL(response.headers.get('Location')).pathname,'/desa/harapan-jaya/login.html')
+ user=await sidIdentity({...claims,email:'other@yayasangambut.org'},env)
+ assert.equal(user.role,'staff')
+ assert.equal((await issueCode(env,user,target)).status,302)
+ user={...u,email:'other@example.org'}
+ await assert.rejects(issueCode(env,user,target))
+})
