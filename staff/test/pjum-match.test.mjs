@@ -1,0 +1,62 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {integrateFinance} from '../src/finance-integration.mjs';
+import {reconcileAdvanceDisbursements} from '../src/advances.mjs';
+const date='2026-01-02',project='ARC3';
+const um={id:'u',type:'UM',project,advanceAmount:100,bankAmount:100,bankStatus:'Cocok',bankDate:date,bankReference:'000123'};
+const report={id:'p',type:'PJUM',project,parentUmId:'u',status:'Dilaporkan ke Riena',submissionVerified:true,advanceAmount:100,actualAmount:100,documentUrl:'https://drive.google.com/file/d/test/view',submittedAt:date};
+const bank={id:'2026:1:0',year:'2026',debit:10000,credit:0,project,reference:'123',date};
+const result=(r={},rows=[bank],extra=[])=>integrateFinance([um,{...report,...r},...extra],[],{rows}).totals;
+test('archive approvals re-evaluate on corrected evidence and do not mutate sources',()=>{
+ assert.equal(result().pjumApproved,10000);
+ assert.equal(report.status,'Dilaporkan ke Riena');
+ for(const patch of [{submissionVerified:false},{status:'Perlu Revisi'},{status:'Draf'},{documentUrl:null},{project:'PPCF'},{actualAmount:101},{actualAmount:99},{advanceAmount:90},{submittedAt:'2099-01-01'}])assert.equal(result(patch).pjumApproved,0);
+ for(const patch of [{reference:'xyz'},{dateIssue:true},{date:'2026-01-01'},{project:'PPCF'},{debit:9900}])assert.equal(result({},[{...bank,...patch}]).pjumApproved,0);
+ assert.equal(result({},[bank,{...bank,id:'2026:2:0'}]).pjumApproved,0);
+ assert.equal(result({},[bank],[{...report,id:'copy'}]).pjumApproved,0);
+});
+test('a refund must match the exact amount, project, date and reference',()=>{
+ const r={actualAmount:80,bankStatus:'Cocok',bankDate:date,bankAmount:20,bankReference:'R-1'};
+ const refund={...bank,id:'2026:3:0',debit:0,credit:2000,description:'Sisa UM',reference:'R-1'};
+ assert.equal(result(r,[bank,refund]).pjumApproved,8000);
+ assert.equal(result(r,[bank,refund]).outstanding,0);
+ for(const patch of [{credit:1999},{dateIssue:true},{description:'Donasi'},{project:'PPCF'}])assert.equal(result(r,[bank,{...refund,...patch}]).pjumApproved,0);
+});
+test('automatic workflow approval is recorded once, as system, only after matching receipts',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec(`CREATE TABLE finance_settings(setting_key TEXT,setting_value TEXT);
+ CREATE TABLE yg_advance_requests(id TEXT,seq INTEGER,version INTEGER,status TEXT,report TEXT,payload TEXT,actual INTEGER,total INTEGER,paid_date TEXT,payment_reference TEXT,last_event TEXT,updated_at TEXT,note TEXT,created_at TEXT);
+ CREATE TABLE yg_advance_files(id TEXT,request_id TEXT,purpose TEXT,filename TEXT,mime TEXT,size INTEGER,pages INTEGER,actor_email TEXT,created_at TEXT,storage_key TEXT);
+ CREATE TABLE yg_advance_ocr(request_id TEXT,file_id TEXT,page INTEGER,result TEXT,created_at TEXT);
+ CREATE TABLE yg_advance_events(id TEXT,request_id TEXT,actor_email TEXT,action TEXT,version INTEGER,snapshot TEXT,created_at TEXT);`);
+ const env={DB:{prepare(sql){const bind=(...args)=>({first:()=>db.prepare(sql).get(...args),all:()=>({results:db.prepare(sql).all(...args)}),run:()=>({meta:db.prepare(sql).run(...args)})});return {...bind(),bind}},batch:xs=>xs.map(x=>x.run())}};
+ const item={file_id:'file',page:1,receipt_no:'K1',description:'Transport',recipient:'Test',subtotal:100,date};
+ db.prepare("INSERT INTO finance_settings VALUES('finance_bank_history_v1',?)").run(JSON.stringify({rows:[bank]}));
+ db.prepare("INSERT INTO yg_advance_requests VALUES('a',20,1,'pjum_submitted',?,?,100,100,?,'123',NULL,NULL,NULL,'2026-01-01')").run(JSON.stringify({items:[item],total:100,report_date:date}),JSON.stringify({project_id:project}),date);
+ db.exec("INSERT INTO yg_advance_files VALUES('file','a','pjum','bukti.pdf','application/pdf',200,1,'staff',NULL,'x')");
+ const run=()=>reconcileAdvanceDisbursements(env);
+ await run();
+ assert.equal(db.prepare('SELECT status FROM yg_advance_requests').get().status,'pjum_submitted');
+ db.prepare("INSERT INTO yg_advance_ocr VALUES('a','file',1,?,NULL)").run(JSON.stringify({...item,amount:100}));
+ await run();await run();
+ assert.equal(db.prepare('SELECT status FROM yg_advance_requests').get().status,'closed');
+ const events=db.prepare('SELECT * FROM yg_advance_events').all();
+ assert.equal(events.length,1);assert.equal(events[0].actor_email,'bank-reconciliation@system.invalid');
+ assert.equal(JSON.parse(events[0].snapshot).payment,bank.id);
+});
+
+test('one payment cannot authorize two different reports or a split allocation',()=>{
+ const copy={...um,id:'u2'};
+ const other={...report,id:'p2',parentUmId:'u2',documentUrl:report.documentUrl+'2'};
+ assert.equal(result({},[bank],[copy,other]).pjumApproved,0);
+ assert.equal(result({},[{...bank,debit:11000}]).pjumApproved,0);
+});
+test('a linked bank return must have the exact index and amount',()=>{
+ const refund={...bank,id:'2026:3:0',debit:0,credit:2000,description:'Sisa UM',reference:'99101'};
+ const link={index:3,umId:'u',pjumId:'p',project,reference:'99101',amount:20};
+ const run=links=>integrateFinance([um,{...report,actualAmount:80}],[],{rows:[bank,refund],verifiedReturns:links}).totals;
+ assert.equal(run([link]).pjumApproved,8000);
+ assert.equal(run([{...link,index:4}]).pjumApproved,0);
+ assert.equal(run([link,{...link,umId:'other'}]).pjumApproved,0);
+});

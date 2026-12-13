@@ -9,8 +9,9 @@ export function reportingBucket(row){
 }
 export function pairedFinanceView(data,{year='',project='',status='',search=''}={}){
  const needle=search.toLocaleLowerCase('id-ID');
- const all=(data?.projects||[]).flatMap(p=>p.requests.map(r=>({...r,projectId:p.id,reportingStatus:reportingBucket(r)==='complete'&&r.reports.every(report=>report.workflowStatus===null)?'Selesai (arsip)':r.reportingStatus}))).filter(r=>r.paid&&r.amount>0);
+ const all=(data?.projects||[]).flatMap(p=>p.requests.map(r=>({...r,projectId:p.id,reportingStatus:r.reports.some(report=>report.autoApproval)?'PJUM disetujui otomatis (arsip)':reportingBucket(r)==='complete'&&r.reports.every(report=>report.workflowStatus===null)?'Selesai (arsip)':r.reportingStatus}))).filter(r=>r.paid&&r.amount>0);
  const rows=all.filter(r=>(!year||recordYear(r)===String(year))&&(!project||r.projectId===project)&&(!needle||[r.number,r.title,r.submitter,...(r.reports||[]).map(p=>p.number)].join(' ').toLocaleLowerCase('id-ID').includes(needle))&&(!status||reportingBucket(r)===status));
  const totals=rows.reduce((n,r)=>{for(const k of ['amount','reported','approved','underReview','draft','refund','unaccounted'])n[k]+=r[k]||0;return n;},{amount:0,reported:0,approved:0,underReview:0,draft:0,refund:0,unaccounted:0});
  return {rows,totals,years:[...new Set(all.map(recordYear).filter(Boolean))].sort().reverse(),projects:[...new Set(all.map(r=>r.projectId))].sort()};
 }
+
