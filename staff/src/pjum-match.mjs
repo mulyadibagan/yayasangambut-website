@@ -66,5 +66,103 @@ export function archiveMatches(records,history,project,today){
   matches.set(r.id,match);
  }
  for(const [id,m] of matches)if(claims.get(m.payment)!==1||(m.refund&&claims.get(m.refund)!==1))matches.delete(id);
+ allocatedMatches(records,history,project,today,matches);
  return matches;
+}
+
+const physical=id=>String(id).split(':').slice(0,2).join(':');
+const driveId=url=>/^https:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|spreadsheets\/d\/|open\?id=)([\w-]{15,})(?:[/?&#]|$)/.exec(url)?.[1];
+const number=v=>String(v||'').trim().toUpperCase();
+export function parseAllocation(text,rows,project){
+ if(text==='CABUT')return [];
+ const totals=new Map(),seen=new Set(),parts=[];
+ if(!rows.length||rows.some(b=>!validDate(b.date)||b.dateIssue||b.date!==rows[0].date||!ref(b.reference)||b.reference!==rows[0].reference||
+  !Number.isSafeInteger(b.debit)||b.debit<=0||b.credit!==0||!b.project||project(b.project)==='Belum dialokasikan')||
+  new Set(rows.map(b=>b.id)).size!==rows.length)return null;
+ for(const b of rows)totals.set(project(b.project),(totals.get(project(b.project))||0)+b.debit);
+ for(const line of text.split(/\r?\n/)){
+  const [code,um,share,actual,date,url,refund,...extra]=line.split('|').map(x=>x.trim());
+  const key=project(code),id=key+'|'+number(um);
+  if(extra.length||!totals.has(key)||!um||seen.has(id)||![share,actual].every(x=>/^[1-9]\d*$/.test(x)&&Number.isSafeInteger(x*100))||
+   !validDate(date)||date<rows[0].date||!driveId(url)||!/^(-|20\d\d:\d+)$/.test(refund))return null;
+  totals.set(key,totals.get(key)-share*100);
+  seen.add(id);
+  parts.push({id,key,share:+share,actual:+actual,date,url,refund});
+ }
+ return [...totals.values()].every(v=>v===0)?parts:null;
+}
+
+export function allocationSignature(rows,parts,all){
+ const refunds=new Set(parts.map(p=>p.refund));
+ return bankNoteSignature([...rows,...all.filter(b=>refunds.has(physical(b.id)))]);
+}
+
+function allocatedMatches(records,h,project,today,matches){
+ const latest=new Map(),groups=new Map(),blocked=new Set(),reserved=new Set();
+ for(const n of h.allocations||[]){
+  const prev=latest.get(n.bankId);
+  if(!prev||prev.at<n.at)latest.set(n.bankId,n);
+  else if(prev.at===n.at)blocked.add(n.bankId);
+ }
+ const key=u=>project(u.project)+'|'+number(u.documentNumber||u.code);
+ const ums=records.filter(u=>u.type==='UM');
+ for(const [bank,n] of latest){
+  if(n.text==='CABUT')continue;
+  const rows=h.rows.filter(b=>physical(b.id)===bank);
+  const parts=parseAllocation(n.text,rows,project);
+  reserved.add(bank);
+  if(!parts||JSON.stringify(parts)!==JSON.stringify(n.parts)||allocationSignature(rows,parts,h.rows)!==n.evidence)blocked.add(bank);
+  for(const p of n.parts){
+   reserved.add(p.refund);
+   const list=groups.get(p.id)||[];
+   list.push({...p,bank,paid:rows[0]?.date,by:n.by,at:n.at});
+   groups.set(p.id,list);
+  }
+ }
+ for(const [id,m] of matches)if(reserved.has(physical(m.payment))||reserved.has(physical(m.refund))||
+  records.some(r=>r.id===id&&ums.some(u=>u.id===r.parentUmId&&groups.has(key(u)))))matches.delete(id);
+ const candidates=[];
+ for(const [id,list] of groups){
+  const p=list[0],us=ums.filter(u=>key(u)===id),u=us[0];
+  const reports=records.filter(r=>r.type==='PJUM'&&r.parentUmId===u?.id),r=reports[0];
+  const total=list.reduce((s,x)=>s+x.share,0),delta=total-p.actual;
+  const credits=h.rows.filter(b=>physical(b.id)===p.refund),b=credits[0];
+  const links=(h.verifiedReturns||[]).filter(l=>l.umId===u?.id||l.pjumId===r?.id||p.refund==='2026:'+l.index);
+  const conflict=list.some(x=>{
+   const bank=h.rows.find(row=>physical(row.id)===x.bank);
+   if(!bank)return true;
+   const same=(date,reference)=>date===bank.date&&ref(reference)===ref(bank.reference);
+   return h.rows.some(row=>row.debit&&physical(row.id)!==x.bank&&same(row.date,row.reference))||
+    ums.some(other=>!listIncludes(other,x.bank)&&same(other.paymentDate||other.bankDate,other.paymentReference||other.bankReference));
+  });
+  function listIncludes(other,bank){return groups.get(key(other))?.some(x=>x.bank===bank);}
+  const validRefund=delta===0?p.refund==='-'&&!links.length:
+   delta>0&&credits.length===1&&b.credit===delta*100&&b.debit===0&&project(b.project)===p.key&&validDate(b.date)&&!b.dateIssue&&
+   b.date<=today&&list.every(x=>x.paid<=b.date)&&ref(b.reference)&&links.length<=1&&
+   links.every(l=>l.umId===u?.id&&l.pjumId===r?.id&&'2026:'+l.index===p.refund&&l.amount===delta&&ref(l.reference)===ref(b.reference))&&
+   !records.some(other=>other!==r&&other.type==='PJUM'&&other.bankDate===b.date&&ref(other.bankReference)===ref(b.reference));
+  if(conflict||us.length!==1||reports.length!==1||!u.id||!r.id||u.workflowId||r.workflowId||['Ditolak','Dibatalkan','Draf','Perlu Revisi'].includes(u.status)||
+   !['Menunggu Persetujuan','Dilaporkan ke Riena','Pemeriksaan Keuangan'].includes(r.status)||project(r.project)!==p.key||
+   total!==u.advanceAmount||total!==r.advanceAmount||r.actualAmount!==p.actual||p.date>today||!validRefund||
+   (r.balance!=null&&r.balance!==delta)||!r.documentUrl||r.submissionVerified===false||
+   (validDate(dateOf(r.submittedAt))&&dateOf(r.submittedAt)<list.map(x=>x.paid).sort().at(-1))||
+   records.some(other=>other!==r&&other.type==='PJUM'&&driveId(other.documentUrl)===driveId(p.url))||
+   [...groups.values()].some(xs=>xs!==list&&xs.some(x=>driveId(x.url)===driveId(p.url)||delta&&x.refund===p.refund))||
+   list.some(x=>x.actual!==p.actual||x.date!==p.date||x.url!==p.url||x.refund!==p.refund)){
+    for(const x of list)blocked.add(x.bank);
+    continue;
+  }
+  candidates.push({r,list,b});
+ }
+ // Reject the entire connected set if even one installment or sibling is unresolved.
+ let count;
+ do{
+  count=blocked.size;
+  for(const list of groups.values())if(list.some(x=>blocked.has(x.bank)))for(const x of list)blocked.add(x.bank);
+ }while(count!==blocked.size);
+ for(const {r,list,b} of candidates)if(!list.some(x=>blocked.has(x.bank)))
+  matches.set(r.id,{payments:list,refund:b?.id||null,reportUrl:list[0].url,originalUrl:r.documentUrl});
+}
+export function bankNoteSignature(rows) {
+  return JSON.stringify(rows.map(row => [row.id, row.date, row.reference, row.debit, row.credit, row.project, row.description]).sort((a,b) => a[0].localeCompare(b[0])));
 }

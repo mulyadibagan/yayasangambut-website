@@ -60,3 +60,23 @@ test('a linked bank return must have the exact index and amount',()=>{
  assert.equal(run([{...link,index:4}]).pjumApproved,0);
  assert.equal(run([link,{...link,umId:'other'}]).pjumApproved,0);
 });
+
+import {parseAllocation,allocationSignature} from '../src/pjum-match.mjs';
+test('split cheque and staged payout require complete, current director allocations',()=>{
+ const rows=[{...bank,debit:15000},{...bank,id:'2026:2:0',debit:5000,reference:'456'},
+  {...bank,id:'2026:3:0',credit:1000,debit:0,reference:'789'}];
+ const sources=[{...um,documentNumber:'U1'},report,{...um,id:'v',documentNumber:'U2'},
+  {...report,id:'q',parentUmId:'v',actualAmount:90,documentUrl:'https://drive.google.com/file/d/another/view'}];
+ const line='ARC3|U2|50|90|2026-01-03|https://drive.google.com/file/d/abcdefghijklmn2/view|2026:3';
+ const notes=['ARC3|U1|100|100|2026-01-03|https://drive.google.com/file/d/abcdefghijklmn1/view|-\n'+line,line].map((text,i)=>{
+  const parts=parseAllocation(text,[rows[i]],x=>x);
+  return {bankId:'2026:'+(i+1),text,parts,at:'2026-01-04',evidence:allocationSignature([rows[i]],parts,rows)};
+ });
+ const run=(allocations=notes,bankRows=rows,records=sources)=>integrateFinance(records,[],{rows:bankRows,allocations}).totals.pjumApproved;
+ assert.equal(run(),19000);
+ assert.equal(run(notes.slice(0,1)),0);
+ assert.equal(run([...notes,{...notes[1],text:'CABUT',parts:[],at:'2026-01-05'}]),0);
+ assert.equal(run(notes,rows.map(b=>b.credit?{...b,reference:'changed'}:b)),0);
+ assert.equal(run(notes,rows,sources.map(r=>r.id==='q'?{...r,status:'Perlu Revisi'}:r)),0);
+ assert.equal(parseAllocation(line,[rows[0]],x=>x),null);
+});

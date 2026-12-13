@@ -1,5 +1,5 @@
 import {archiveMatches} from './pjum-match.mjs';
-import {financeDashboardAccess} from './finance-access.mjs';
+import {financeDashboardAccess,financeOwner} from './finance-access.mjs';
 
 const parse=v=>typeof v==='string'?JSON.parse(v):v;
 const norm=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -117,6 +117,15 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
     else warnings.push({id:r.id,reason:'Pelunasan kekurangan belum cocok dengan mutasi bank.'});
    }
    const expected=Math.max(0,cents(r.advanceAmount??um.amount)-cents(r.actualAmount??r.amount));if(!expected)continue;
+   const allocation=matchedArchives.get(r.id);
+   if(allocation?.payments){
+    const b=history.rows.find(row=>row.id===allocation.refund);
+    if(b&&!usedRefunds.has(b.id)&&!allocatedReturns.has(b.id)){
+     addSettlement('refund',r,expected,b.date,b.reference);
+     usedRefunds.add(b.id);
+    }else warnings.push({id:r.id,reason:'Pengembalian sudah digunakan.'});
+    continue;
+   }
    if(r.sourceVerifiedReturn===true&&r.bankStatus==='Cocok'&&cents(r.bankAmount)>0&&cents(r.bankAmount)<=expected&&!usedRefunds.has('source:'+r.id)){addSettlement('refund',r,cents(r.bankAmount),r.bankDate,r.bankReference);usedRefunds.add('source:'+r.id);continue;}
    const links=(history?.verifiedReturns||[]).filter(l=>(l.pjumId===r.id||redirect.get(l.pjumId)===r.id)&&(l.umId===um.id||redirect.get(l.umId)===um.id)&&financeProject(l.project)===g.id);
    let validated=0;
@@ -137,13 +146,14 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
   }
   const candidate=review.length===1&&review[0];
   const auto=candidate&&matchedArchives.get(candidate.id);
-  if(auto&&isPaid(um)&&!reimbursement&&pending+refund===a&&
+  if(auto&&(auto.payments||isPaid(um))&&!reimbursement&&pending+refund===a&&
      !warnings.some(w=>w.id===candidate.id||w.id===um.id)){
+   if(auto.payments)candidate.documentUrl=auto.reportUrl;
    candidate.status='Disetujui';
    candidate.autoApproval={source:'archive_bank_match',...auto};
    approved=[candidate];review=[];realized=pending;pending=0;
   }
-  const paid=isPaid(um);g.umPaid+=paid?a:0;g.pjumApproved+=realized;g.pjumUnderReview+=pending;g.pjumDraft+=draft;g.refundVerified+=refund;g.reimbursementVerified+=reimbursement;
+  const paid=isPaid(um)||!!candidate?.autoApproval?.payments;g.umPaid+=paid?a:0;g.pjumApproved+=realized;g.pjumUnderReview+=pending;g.pjumDraft+=draft;g.refundVerified+=refund;g.reimbursementVerified+=reimbursement;
   g.outstanding+=paid?Math.max(0,a-realized-refund):0;g.overrun+=paid?Math.max(0,realized-a-reimbursement):0;
   const reportingStatus=review.length?'Dalam pemeriksaan':reports.some(r=>r.status==='Perlu Revisi')?'Perlu revisi':reports.some(r=>r.status==='Draf')?'Draf PJUM':approved.some(r=>r.autoApproval)?'PJUM disetujui otomatis':approved.length?'PJUM disetujui':reports.length?'Status PJUM perlu diperiksa':'PJUM belum tercatat';
   const reported=realized+pending;
@@ -178,6 +188,8 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
  const sourceMetadata=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_archive_metadata_v1'").first();
  const history=setting?JSON.parse(setting.setting_value):null;
  if(history){
+  const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' AND json_type(setting_value, '$.parts')='array'").first();
+  history.allocations=JSON.parse(notes?.allocations||'[]').map(n=>JSON.parse(n)).filter(n=>Array.isArray(n?.parts)&&financeOwner({role:'admin',email:n.by}));
   const config=reconciliation?JSON.parse(reconciliation.setting_value):{};
   history.verifiedReturns=[...(config.umReturns||[]),...(config.reportedUmReturns||[])];
  }
