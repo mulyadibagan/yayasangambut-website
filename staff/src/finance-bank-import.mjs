@@ -1,3 +1,4 @@
+import {controlReport,writeContract} from './finance-control.mjs';
 import {parseRestoration,restorationBank} from './restoration.mjs';
 const restorationKey='finance_restoration_v1';
 import {journalSheet,postSheet} from './finance-sheet-journal.mjs';
@@ -127,6 +128,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method==='GET'){
   const closing=history.closing;
   const view=new URL(req.url).searchParams.get('view');
+  if(view==='control')return response(await controlReport(env,user,history,rawHistory));
   if(view==='sheet')return response({...await journalSheet(env,user,history,rawHistory),labels:{...Object.fromEntries(closing.projects.map(p=>[p.key,p.name||p.label||p.key])),...labels,DONATION_APRIL:'Donasi Gaji APRIL',STAFF:'Saving gaji',UNSPLIT:'Periksa rincian alokasi'}});
   if(view==='closeouts'){
    if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
@@ -154,13 +156,17 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const data=await payload(req);
+ if(data?.action==='contract')return response(await writeContract(env,user,data,history.closing));
  if(data?.action==='restoration'){
   if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
   const old=(await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',restorationKey).first())?.setting_value||'';
   if(data.revision!==await sha(old))fail(409,'Data berubah. Muat ulang halaman.');
   try{parseRestoration(data.text);}catch(e){fail(400,e.message);}
   const op=old?q(env,'UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?',data.text,restorationKey,old):q(env,'INSERT OR IGNORE INTO finance_settings(setting_value,setting_key) VALUES(?,?)',data.text,restorationKey);
-  const result=await env.DB.batch([op,q(env,"INSERT INTO audit(actor,action,target,created_at) SELECT ?, 'restoration_update', ?, CURRENT_TIMESTAMP WHERE changes()=1",user.id,restorationKey)]);
+  const version=crypto.randomUUID();
+  const result=await env.DB.batch([op,
+   q(env,"INSERT INTO finance_settings(setting_key,setting_value) SELECT ?,? WHERE changes()=1",'contract_version:'+version,JSON.stringify({key:'RESTO',actor:user.id,at:new Date().toISOString(),before:old,after:data.text})),
+   q(env,"INSERT INTO audit(actor,action,target,created_at) SELECT ?, 'restoration_update', ?, CURRENT_TIMESTAMP WHERE changes()=1",user.id,version)]);
   if(result[0].meta.changes!==1)fail(409,'Data sudah berubah.');
   return response({saved:true});
  }
