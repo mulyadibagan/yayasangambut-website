@@ -73,6 +73,7 @@ export default function BankImport(){
  return <main className="yg-history">
   <a className="history-back" href="/finance">← Ringkasan keuangan</a>
   <h1>Lembar kas Mandiri</h1>
+  <FinanceControl key={version}/>
   {closing?.canTransfer&&<ProjectTransfer key={version}/>}
   {closing&&<p>Saldo register <strong>{rupiah(balance??closing.bankClosing)}</strong></p>}
   <form onSubmit={event=>{event.preventDefault();void submit('preview');}}>
@@ -182,5 +183,75 @@ function ProjectTransfer(){
   <p role="status">{msg}</p>
   <h3>Riwayat pemindahan</h3>
   {data?.moves.slice().reverse().map((m,i)=><p key={i}>{m.date} · {data.projects.find(p=>p.key===m.from)?.name||m.from} · <strong>{rupiah(m.value)}</strong><br/>{m.reason}</p>)}
+ </details>;
+}
+
+type Agreement={number:string;donor?:string;currency:string;amount:string;url:string;start?:string;end?:string;at?:string};
+type ControlProject={key:string;name:string;balance:number;opening:number;incoming:number;outgoing:number;revision:string|null;contract:Agreement|null;
+ flows:{date:string;amount:number;status:string;id:string;description:string}[];
+ transfers:{date:string;value:number;from:string;to:string}[];
+ um:null|{paid:number;approved:number;outstanding:number;pending:number;refund:number}};
+type ControlReport={asOf:string;allocationDifference:number;projects:ControlProject[];warnings:{id:string;reason:string}[];bank:{cutoff:string;closing:number;bookBalance:number|null;difference:number|null;count:number;remaining:number;missingEvidence:number;unlinkedJournalCount:number;months:{month:string;count:number;incoming:number;outgoing:number}[]}};
+const sen=(x:number|null|undefined)=>typeof x==='number'?rupiah(x/100):'Belum tersedia';
+const bankView='/finance/journal?view=rekonsiliasi-bank';
+export function FinanceControl(){
+ const [report,setReport]=useState<ControlReport|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ async function refresh(){
+  const response=await fetch(endpoint+'?view=control',{cache:'no-store'});
+  if(!response.ok)throw Error('Rekonsiliasi belum dapat dimuat. Periksa register dan hak akses.');
+  setReport(await response.json());
+ }
+ async function submit(p:ControlProject,form:HTMLFormElement){
+  setBusy(true);setMessage('');
+  try{
+   const contract:Record<string,string>={};new FormData(form).forEach((v,k)=>{contract[k]=String(v)});
+   const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'contract',key:p.key,revision:p.revision,contract})});
+   if(!res.ok){const error=await res.json();throw Error(error.message||error.error||'Kontrak tidak tersimpan.');}
+   await refresh();setMessage('Kontrak tersimpan · '+p.name);
+  }catch(e){setMessage(String(e))}finally{setBusy(false)}
+ }
+ const b=report?.bank;
+ return <details id="control" className="yg-control" onToggle={e=>{if(e.target===e.currentTarget&&e.currentTarget.open){setMessage('');setReport(null);refresh().catch(e=>setMessage(String(e)))}}}>
+ <summary>Rekonsiliasi Mandiri, kontrak dan kas per proyek</summary>
+ <style>{`
+ .yg-control{background:white;color:#183b32;padding:16px;margin:12px 0;border:1px solid #bbd7ce;border-radius:14px;overflow-wrap:anywhere}
+ .yg-control summary{cursor:pointer;font-weight:650;padding:8px 0}
+ .yg-control details{padding:9px 0;border-top:1px solid #dce7e3}
+ .yg-control .yc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:10px 0}
+ .yg-control .yc-grid div{background:#edf6f2;padding:12px;border-radius:9px;font-size:13px}
+ .yg-control strong{display:block;font-size:16px;margin-top:5px}
+ .yg-control .yc-pending{color:#914100}
+ .yg-control .yc-line{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;border-top:1px solid #edf1ef;padding:9px 0;font-size:14px}
+ .yg-control .yc-line span{flex:1 1 210px}
+ .yg-control .yc-line b{margin-left:auto}
+ .yg-control a{color:#006451;text-decoration:underline}
+ .yg-control .yc-grid input{width:100%;box-sizing:border-box;min-width:0}
+ `}</style>
+ {message&&<p role="status">{message}</p>}
+ {report&&b?<><p>Per {b.cutoff} · {b.remaining} dari {b.count} mutasi perlu ditelusuri. {b.missingEvidence} di antaranya belum memiliki tautan bukti.</p>
+ <div className="yc-grid"><div>Register Mandiri<strong>{sen(b.closing)}</strong></div><div>Buku Besar · 1102<strong>{sen(b.bookBalance)}</strong></div>
+ <div>Register dikurangi Buku Besar<strong className={b.difference===0?'':'yc-pending'}>{sen(b.difference)}</strong></div>
+ <div>Selisih pembagian kas<strong>{Number.isFinite(report.allocationDifference)?rupiah(report.allocationDifference):'Periksa register'}</strong></div></div>
+ <a href={bankView}>Cek seluruh mutasi</a> · <a href="/finance/journal?view=rekonsiliasi#ringkasan">Telusuri UM dan PJUM</a>
+ <p>{b.unlinkedJournalCount} jurnal bank tanpa pasangan mutasi · {report.warnings.length} catatan integrasi</p>
+ <details><summary>Catatan pencocokan dokumen</summary>{report.warnings.map((w,i)=><p key={i}>{w.id} · {w.reason}</p>)}</details>
+ <details><summary>Mutasi yang perlu ditelusuri per bulan</summary>
+ {b.months.map(m=><div key={m.month} className="yc-line"><a href={bankView+'&bulan='+m.month}>{m.month} · {m.count} mutasi</a><span>Masuk {sen(m.incoming)}</span><span>Keluar {sen(m.outgoing)}</span></div>)}</details>
+ <h3>Kontrak dan arus kas proyek</h3>
+ <p>Kas mengikuti mutasi tahun {report.asOf.slice(0,4)}. UM dan PJUM mengikuti seluruh dokumen terintegrasi lintas tahun. Dana masuk dapat mencakup pengembalian UM.</p>
+ {report.projects.map(p=>{
+ const c=p.contract,u=p.um,issues=new Set(p.flows.filter(f=>f.status!=='Cocok dengan jurnal').map(f=>f.id)).size;
+ return <details key={p.key}><summary>{p.name} · {rupiah(p.balance)} · {issues} mutasi perlu ditelusuri</summary>
+ {c?<p><a href={c.url} target="_blank" rel="noopener noreferrer">{c.number}</a> · {c.donor} {c.currency} {Number(c.amount).toLocaleString('id-ID',{maximumFractionDigits:2})} {c.start&&(' · '+c.start+' – '+c.end)}</p>:<p>Kontrak belum tertaut di register bersama.</p>}
+ {p.revision&&<details key={p.revision}><summary>{c?'Perbarui':'Tautkan'} kontrak</summary>
+ <form onSubmit={e=>{e.preventDefault();void submit(p,e.currentTarget)}}>
+ <div className="yc-grid">{[['number','Nomor PKS','text'],['donor','Pemberi dana','text'],['currency','Mata uang (IDR, USD, dll.)','text'],['amount','Nilai tanpa pemisah ribuan','number'],['start','Mulai','date'],['end','Selesai','date'],['url','Tautan Drive','url']].map(([name,title,type])=><label key={name}>{title}<input name={name} type={type} step={type==='number'?'0.01':undefined} required defaultValue={c?.[name as keyof Agreement]??(name==='currency'?'IDR':'')}/></label>)}</div>
+ <button type="submit" disabled={busy}>Simpan kontrak</button></form></details>}
+ {p.key==='RESTO'&&<p>Kontrak dan dokumen dikelola di Arus Kas Proyek → Imbo Putui.</p>}
+ <div className="yc-grid">{u&&<><div>UM cair<strong>{sen(u.paid)}</strong></div><div>PJUM disetujui<strong>{sen(u.approved)}</strong></div><div>PJUM diperiksa<strong>{sen(u.pending)}</strong></div><div>Pengembalian terverifikasi<strong>{sen(u.refund)}</strong></div><div>UM terbuka<strong>{sen(u.outstanding)}</strong></div></>}</div>
+ {!u&&<p>Belum ada kelompok UM/PJUM yang cocok.</p>}
+ {p.transfers.map((t,i)=><p key={i}>Transfer internal {t.date} · {t.from} → {t.to} · {rupiah(t.value)}</p>)}
+ {p.flows.map((r,i)=><div className="yc-line" key={i}><span>{r.date} · {r.description}</span><a href={bankView+'&mutasi=semua&cari='+encodeURIComponent(r.id)}>{r.id} · {r.status}</a><b>{sen(r.amount)}</b></div>)}
+ </details>})}</>:!message&&<p>Memuat register dan jurnal…</p>}
  </details>;
 }
