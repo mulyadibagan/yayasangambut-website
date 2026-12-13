@@ -3,7 +3,7 @@ import {financeProject,readIntegratedFinance} from './finance-integration.mjs';
 import {sheetReport} from './finance-sheet.mjs';
 import {bankSummary} from './finance-journal.mjs';
 import {fail,sha} from './core.mjs';
-import {parseRestoration} from './restoration.mjs';
+import {projectEvidence,archiveSummary,parseRestoration} from './restoration.mjs';
 const prefix='contract_master:';
 const requireValue=(ok,msg)=>{if(!ok)fail(400,msg);};
 export function contractInput(v){
@@ -48,26 +48,30 @@ export function groupFlows(rows,links){
 export async function controlReport(env,user,history,raw){
  if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
  const c=history.closing,owner=financeOwner(user);
- const [data,bank,settings]=await Promise.all([
+ const [data,settings]=await Promise.all([
   readIntegratedFinance(env,undefined,{reconcileAdvances:false}),
-  bankSummary(env,history),
+
   env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'contract_master:*' OR setting_key='finance_restoration_v1'").all()
  ]);
  const values=new Map(settings.results.map(r=>[r.setting_key,r.setting_value]));
+ const source=values.get('finance_restoration_v1');
+ const record=source?parseRestoration(source):null;
+ const bank=await bankSummary(env,projectEvidence(history,record));
  const flows=groupFlows(sheetReport(c).rows,new Map(bank.links));
  const projects=await Promise.all(c.projects.map(async p=>{
   const id=financeProject(p.key),um=data.projects.find(g=>g.id===id);
   const stored=values.get(prefix+p.key);
   let contract=stored?JSON.parse(stored):null;
   if(p.key==='RESTO'&&values.get('finance_restoration_v1')){
-   const r=parseRestoration(values.get('finance_restoration_v1'));
+   const r=record;
    contract={amount:String(r.contract),currency:'IDR',number:'PKS Imbo Putui',url:r.docs[0].url};
   }
   return {key:p.key,name:p.name||p.label||p.key,opening:p.opening,balance:p.balance,
    incoming:p.incoming,outgoing:p.outgoing,contract,
    revision:owner&& !['RESTO','YG','STAFF','STAFF_PENDING'].includes(p.key)?await sha(stored||''):null,
    flows:flows.get(id)||[],transfers:c.transfers.filter(t=>[t.to,t.from].includes(p.key)).map(t=>({date:t.date,from:t.from,to:t.to,value:t.value})),
-   um:um?{paid:um.umPaid,approved:um.pjumApproved,pending:um.pjumUnderReview,outstanding:um.outstanding,refund:um.refundVerified}:null};
+   archive:p.key==='RESTO'&&record?archiveSummary(record):null,
+   um:um?.requests?.length?{paid:um.umPaid,approved:um.pjumApproved,pending:um.pjumUnderReview,outstanding:um.outstanding,refund:um.refundVerified}:null};
  }));
  const latest=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();
  if(latest?.setting_value!==raw)fail(409,'Register berubah. Muat ulang ringkasan.');

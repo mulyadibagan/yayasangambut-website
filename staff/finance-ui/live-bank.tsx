@@ -190,6 +190,7 @@ type Agreement={number:string;donor?:string;currency:string;amount:string;url:st
 type ControlProject={key:string;name:string;balance:number;opening:number;incoming:number;outgoing:number;revision:string|null;contract:Agreement|null;
  flows:{date:string;amount:number;status:string;id:string;description:string}[];
  transfers:{date:string;value:number;from:string;to:string}[];
+ archive:null|{prior:number;current:number;reports:{label:string;url:string}[]};
  um:null|{paid:number;approved:number;outstanding:number;pending:number;refund:number}};
 type ControlReport={asOf:string;allocationDifference:number;projects:ControlProject[];warnings:{id:string;reason:string}[];bank:{cutoff:string;closing:number;bookBalance:number|null;difference:number|null;openingDifference:number|null;openNet:number;count:number;remaining:number;missingEvidence:number;unlinkedJournalCount:number;months:{month:string;count:number;incoming:number;outgoing:number}[]}};
 const sen=(x:number|null|undefined)=>typeof x==='number'?rupiah(x/100):'Belum tersedia';
@@ -250,7 +251,9 @@ export function FinanceControl(){
  <button type="submit" disabled={busy}>Simpan kontrak</button></form></details>}
  {p.key==='RESTO'&&<p>Kontrak dan dokumen dikelola di Arus Kas Proyek → Imbo Putui.</p>}
  <div className="yc-grid">{u&&<><div>UM cair<strong>{sen(u.paid)}</strong></div><div>PJUM disetujui<strong>{sen(u.approved)}</strong></div><div>PJUM diperiksa<strong>{sen(u.pending)}</strong></div><div>Pengembalian terverifikasi<strong>{sen(u.refund)}</strong></div><div>UM terbuka<strong>{sen(u.outstanding)}</strong></div></>}</div>
- {!u&&<p>Belum ada kelompok UM/PJUM yang cocok.</p>}
+ {p.archive&&<><div className="yc-grid"><div>PJUM arsip 2025<strong>{rupiah(p.archive.prior)}</strong></div><div>PJUM arsip 2026<strong>{rupiah(p.archive.current)}</strong></div><div>Realisasi kumulatif<strong>{rupiah(p.archive.prior+p.archive.current)}</strong></div></div>
+ {p.archive.reports.map(d=><p key={d.url}><a href={d.url} target="_blank" rel="noopener noreferrer">{d.label}</a></p>)}</>}
+ {!u&&<p>UM belum terhubung ke register dokumen. Periksa arsip sebelum menyimpulkan saldo UM.</p>}
  {p.transfers.map((t,i)=><p key={i}>Transfer internal {t.date} · {t.from} → {t.to} · {rupiah(t.value)}</p>)}
  {p.flows.map((r,i)=><div className="yc-line" key={i}><span>{r.date} · {r.description}</span><a href={bankView+'&mutasi=semua&cari='+encodeURIComponent(r.id)}>{r.id} · {r.status}</a><b>{sen(r.amount)}</b></div>)}
  </details>})}</>:!message&&<p>Memuat register dan jurnal…</p>}
