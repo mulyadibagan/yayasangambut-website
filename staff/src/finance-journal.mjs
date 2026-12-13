@@ -457,7 +457,7 @@ export async function postBankNote(req, env, user) {
     Location:'/finance/journal?' + query + '#mutasi-' + encodeURIComponent(bankId)}});
 }
 
-function bankReconciliation(history, opening, entries, projects, url, notes) {
+function bankReconciliation(history, opening, entries, projects, url, notes, summaryOnly=false) {
   const format = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', minimumFractionDigits: 2});
   const bankMoney = amount => format.format(amount / 100);
   const coverage = history?.coverage?.at(-1);
@@ -572,6 +572,13 @@ function bankReconciliation(history, opening, entries, projects, url, notes) {
   };
   const difference = closing === null || bookBalance === null || coverage.uncertainDates
     ? null : closing - bookBalance;
+  if(summaryOnly)return {cutoff,closing,bookBalance,difference,unlinkedJournalCount,
+    count:rows.length,remaining:remaining.length,links:rows.map(r=>[r.id,r.status]),
+    missingEvidence:remaining.filter(r=>!r.documents.size).length,
+    months:months.map(month=>{
+      const open=remaining.filter(r=>r.date?.startsWith(month+'-')&&!r.dateIssue);
+      return {month,count:open.length,incoming:open.reduce((a,r)=>a+r.credit,0),outgoing:open.reduce((a,r)=>a+r.debit,0)};
+    }).filter(m=>m.count)};
   const filters = {...(query && {cari:query}), ...(selectedMonth && {bulan:selectedMonth}), ...(evidenceStatus && {bukti:evidenceStatus})};
   const hidden = (name, value) => `<input type="hidden" name="${escape(name)}" value="${escape(value)}">`;
   const common = {view:'rekonsiliasi-bank', ...(cutoff && {sampai:cutoff})};
@@ -650,18 +657,30 @@ function bankReconciliation(history, opening, entries, projects, url, notes) {
   </section>`;
 }
 
-async function renderJournalWorkspace(env, data, url, view, canPost, user) {
+async function bankSources(env){
   const raw = await repaymentSetting(env, staffPostingKey);
   const posting = raw ? JSON.parse(raw) : null;
   const bankPostings = await postedBankEntries(env);
   const settlements = bankPostings.filter(row=>row.kind==="invoice-settlement");
   const postedCash = bankPostings.filter(row=>row.kind!=="invoice-settlement");
-  const postedPjum = view === 'rekonsiliasi-bank' ? [] : await postedPjumEntries(env);
   const posted = (posting?.rows ?? []).map(row => ({
     date: row.date, stage: row.description, source: posting.number, project: 'Piutang',
     debit: row.debitCode + ' · Bank', credit: row.creditCode + ' · Piutang staf', amount: row.credit,
     bankReference: row.reference, bankId: row.id, posted: true, staffBatch: true,
   }));
+  return {posted,postedCash,settlements};
+}
+export async function bankSummary(env,history){
+  const {posted,postedCash,settlements}=await bankSources(env);
+  const year=history.coverage.at(-1)?.year;
+  if(!year)throw Error('Periode Mandiri belum tersedia.');
+  const opening=await repaymentSetting(env,'journal_opening_active:'+year);
+  return bankReconciliation(history,opening?JSON.parse(opening):null,
+    [...posted,...postedCash,...settlements.flatMap(settlementLines),...await readManualJournals(env)],[],new URL('https://staff.yayasangambut.org/finance/journal'),null,true);
+}
+async function renderJournalWorkspace(env, data, url, view, canPost, user) {
+  const {posted,postedCash,settlements}=await bankSources(env);
+  const postedPjum = view === 'rekonsiliasi-bank' ? [] : await postedPjumEntries(env);
   if (view === 'rekonsiliasi-bank') {
     const bankRaw = await repaymentSetting(env, staffBankKey);
     const history = bankRaw ? JSON.parse(bankRaw) : null;
