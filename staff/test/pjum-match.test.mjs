@@ -74,6 +74,14 @@ test('split cheque and staged payout require complete, current director allocati
  });
  const run=(allocations=notes,bankRows=rows,records=sources)=>integrateFinance(records,[],{rows:bankRows,allocations}).totals.pjumApproved;
  assert.equal(run(),19000);
+ const missing=sources.map(r=>r.id==='q'?{...r,documentUrl:null}:r);
+ const linked=integrateFinance(missing,[],{rows,allocations:notes});
+ assert.equal(linked.totals.pjumApproved,19000);
+ assert.equal(linked.records.find(r=>r.id==='q').documentUrl,notes[1].parts[0].url);
+ assert.equal(missing.find(r=>r.id==='q').documentUrl,null);
+ assert.equal(run([],rows,missing),0);
+ assert.equal(run(notes,rows,missing.map(r=>r.id==='q'?{...r,submissionVerified:false}:r)),0);
+ assert.ok(integrateFinance(missing,[],{rows,allocations:notes.slice(0,1)}).allocationIssues.some(x=>x.bank==='2026:1'&&x.reason.includes('U2')));
  assert.equal(run(notes.slice(0,1)),0);
  assert.equal(run([...notes,{...notes[1],text:'CABUT',parts:[],at:'2026-01-05'}]),0);
  assert.equal(run(notes,rows.map(b=>b.credit?{...b,reference:'changed'}:b)),0);
