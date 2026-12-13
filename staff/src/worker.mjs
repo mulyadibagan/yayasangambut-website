@@ -29,7 +29,7 @@ import {minutesApi} from './agenda-minutes.mjs';
 import {agendaApi} from './agendas.mjs';
 import {taskApi,taskDirector} from './tasks.mjs';
 import {finance} from './kups-finance.mjs';
-import {broker,issueCode,villageEmail} from './webgis-sso.mjs';
+import {broker,issueCode,sidIdentity} from './webgis-sso.mjs';
 import {analyticsReports,analyticsPeriod} from './analytics.mjs';
 import {bilingualFiles,commitFiles} from './bilingual-publish.mjs';
 import {renderPreview} from './preview.mjs';
@@ -84,8 +84,7 @@ async function authCallback(req,env,url){
   let target;if(targetCookie){try{target=JSON.parse(decodeURIComponent(targetCookie));}catch{fail(400,'Mulai login kembali.');}}
   let u;
   if(target?.purpose==='hj-register'){
-    if(claims.email_verified!==true||!claims.sub||!await villageEmail(claims.email))fail(403,'Akun Google belum terdaftar untuk SID Harapan Jaya.')
-    u={id:claims.sub,email:claims.email.trim().toLowerCase(),name:String(claims.name||claims.email).slice(0,160),role:'staff'}
+    u=await sidIdentity(claims,env)
   }else if(target?.purpose==='kups' && claims.email_verified===true && claims.sub){
     const email=String(claims.email||'').toLowerCase();
     const membership=await query(env,'SELECT email FROM kups_members WHERE email=? AND disabled=0 LIMIT 1',email).first();
