@@ -31,3 +31,31 @@ export function restorationBank(c){
  const transfers=c.transfers.filter(t=>t.from==='RESTO'&&t.to==='YG'&&t.date.startsWith('2026-')).map(t=>({label:t.date+' · Saving Umum',amount:t.value}));
  return {receipts,transfers};
 }
+
+// Archive invoices are supporting documents only. Never create a posting or
+// treat a combined withdrawal as a donor payment.
+export function projectEvidence(history,record){
+ if(!record||!history?.rows)return history;
+ const refs=new Map(),counts=new Map();
+ for(const doc of record.docs){
+  const match=doc.label.match(/^Invoice .+ · Rp([1-9]\d{0,2}(?:\.\d{3})*) · Mutasi (2026:\d+) \((2026-\d\d-\d\d)\)$/);
+  if(!match||!/^https:\/\/drive\.google\.com\/file\/d\//.test(doc.url))continue;
+  const [,nominal,id,date]=match;
+  refs.set(id,refs.has(id)?null:{date,amount:Number(nominal.replaceAll('.',''))*100,doc});
+ }
+ if(!refs.size)return history;
+ const key=r=>String(r.id).split(':').slice(0,2).join(':');
+ for(const r of history.rows)counts.set(key(r),(counts.get(key(r))||0)+1);
+ return {...history,rows:history.rows.map(r=>{
+  const id=key(r),ref=refs.get(id);
+  if(!ref||counts.get(id)!==1||r.dateIssue||r.date!==ref.date||r.debit!==0||
+    !Number.isSafeInteger(ref.amount)||r.credit!==ref.amount||!['RESTO','Restorasi Imbo Putui'].includes(r.project))return r;
+  const evidence=r.evidence||[];
+  if(evidence.some(e=>e.url?.split('?')[0]===ref.doc.url.split('?')[0]))return r;
+  return {...r,evidence:[...evidence,{...ref.doc,origin:'system'}]};
+ })};
+}
+export function archiveSummary(record){
+ const total=kind=>record.rows.filter(r=>r.kind===kind).reduce((n,r)=>n+r.amount,0);
+ return {prior:total('PJUM 2025'),current:total('PJUM 2026'),reports:record.docs.filter(d=>d.label.startsWith('PJUM '))};
+}
