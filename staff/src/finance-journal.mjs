@@ -499,6 +499,33 @@ export async function writeArchiveJournal(env,plan,bankRaw,version,email){
  return result.meta.changes===batch.length;
 }
 
+export function archivedSalary(rows,existing,id){
+ if(!id || bankIdentity(id)!==id)return null;
+ const matches=rows.filter(r=>bankIdentity(r.id)===id);
+ if(matches.length!==1)return null;
+ const [r]=matches;
+ if(!/^Gaji staf(?: · alokasi menunggu rincian)?$/.test(r.project)||r.dateIssue||
+    !/^\d{4}-\d{2}-\d{2}$/.test(r.date)||!Number.isSafeInteger(r.debit)||r.debit<=0||r.credit!==0)return null;
+ const period=r.date.slice(0,7);
+ if(existing.some(e=>bankIdentity(e.bankId)===id||
+    (e.date===r.date&&e.amount===r.debit&&e.credit==='1102 · Bank')||
+    (e.date?.slice(0,7)===period&&e.debit==='511 · Beban gaji'&&e.credit==='1102 · Bank')))return null;
+ return {kind:'salary-archive',source:'JV-GAJI-ARSIP-'+id,stage:'Gaji tim · '+period,
+  date:r.date,amount:r.debit,project:r.project,bankReference:r.reference||'',bankId:id,
+  debit:'511 · Beban gaji',credit:'1102 · Bank',advance:'Form gaji '+period};
+}
+
+function salaryFormLink(value){
+ try{
+  const u=new URL(value);
+  if(u.username||u.password)return '';
+  if((u.origin==='https://staff.yayasangambut.org'&&/^\/finance\/payroll\/pdf\/[a-f0-9-]{36}$/.test(u.pathname))||
+    (u.origin==='https://drive.google.com'&&/^\/file\/d\/[\w-]+(?:\/view)?$/.test(u.pathname))||
+    (u.origin==='https://docs.google.com'&&/^\/spreadsheets\/d\/[\w-]+(?:\/edit)?$/.test(u.pathname)))return u.href;
+ }catch{}
+ return '';
+}
+
 async function postArchiveJournal(env,user,body,reply){
  if(!financeOwner(user))return reply('Akses ditolak.',403);
  const version=await env.DB.prepare("SELECT count(*) AS n FROM finance_settings WHERE setting_key GLOB 'journal_*'").first();
@@ -506,7 +533,25 @@ async function postArchiveJournal(env,user,body,reply){
  const {projects}=await readIntegratedFinance(env,undefined,{reconcileAdvances:false});
  const {posted,postedCash,settlements}=await bankSources(env);
  const existing=[...posted,...postedCash,...settlements.flatMap(settlementLines),...await postedPjumEntries(env),...await readManualJournals(env)];
- const plan=archiveJournalPlan(projects,JSON.parse(raw).rows,existing,body.get('archiveBank'));
+ let plan;
+ if(body.has('salaryBank')){
+  const id=body.get('salaryBank'), rows=JSON.parse(raw).rows;
+  const entry=archivedSalary(rows,existing,id);
+  const url=salaryFormLink(body.get('salaryForm'));
+  if(!entry||!url||body.get('checkedSalary')!=='yes'||body.get('signature')!==bankNoteSignature(rows.filter(r=>bankIdentity(r.id)===id))||
+    ((await readBankNotes(env)).get(id)||[]).some(n=>n.parts?.length)||
+    existing.some(e=>e.kind==='salary-archive'&&e.url?.split(/[?#]/)[0].replace(/\/(view|edit)$/,'')===url.split(/[?#]/)[0].replace(/\/(view|edit)$/,'')))
+    return reply('Periksa mutasi, tautan form gaji dan kemungkinan jurnal ganda.',409);
+  plan=[entry];
+  if(JSON.stringify(plan)===body.get('preview')){
+   entry.url=url;
+   if(body.get('thr')==='yes')entry.stage+=' termasuk THR';
+   if(!await writeArchiveJournal(env,plan,raw,version.n,user.email))return reply('Register berubah.',409);
+   return new Response(null,{status:303,headers:{Location:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+encodeURIComponent(id),'Cache-Control':'no-store'}});
+  }
+  return reply('Muat ulang pratinjau.',409);
+ }
+ plan=archiveJournalPlan(projects,JSON.parse(raw).rows,existing,body.get('archiveBank'));
  if(!plan.length||JSON.stringify(plan)!==body.get('preview'))return reply('Data berubah atau sudah dibukukan. Muat ulang rekonsiliasi.',409);
  if(!await writeArchiveJournal(env,plan,raw,version.n,user.email))return reply('Register berubah. Muat ulang rekonsiliasi.',409);
  return new Response(null,{status:303,headers:{Location:umOrigin,'Cache-Control':'no-store'}});
@@ -519,7 +564,7 @@ export async function postBankNote(req, env, user) {
   if (!financeDashboardAccess(user) || req.headers.get('Origin') !== new URL(req.url).origin) return reply('Akses ditolak.', 403);
   if (!req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return reply('Formulir tidak valid.', 400);
   const body = new URLSearchParams(await req.text());
-  if(body.has('archiveBank'))return postArchiveJournal(env,user,body,reply);
+  if(body.has('archiveBank')||body.has('salaryBank'))return postArchiveJournal(env,user,body,reply);
   const bankId = body.get('bankId');
   const token = body.get('token') ?? '';
   const text = body.get('note')?.trim();
@@ -699,6 +744,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     const signature = bankNoteSignature(row.allocations);
     const history = [...(notes.get(row.id) ?? [])].sort((a,b) => b.at.localeCompare(a.at));
     const plan=owner&&!row.matched&&history.some(n=>n.parts?.length)?archiveJournalPlan(projects,statementRows,entries,row.id):[];
+    const salary=owner&&!row.matched&&!history.some(n=>n.parts?.length)?archivedSalary(statementRows,entries,row.id):null;
     const preview=plan.length?`<details><summary>Jurnal UM dan PJUM · ${plan.length} baris</summary>
       <p>Semua pencairan terkait dan pengembalian mengikuti tanggal bank. Beban program mengikuti tanggal laporan PJUM.</p>
       <ul>${plan.map(e=>`<li>${escape(e.date)} · ${escape(e.advance)} · ${escape(e.stage)} · ${escape(format.format(e.amount/100))}<br>Debit ${escape(e.debit)} · Kredit ${escape(e.credit)}</li>`).join('')}</ul>
@@ -706,6 +752,13 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
       <button type="submit">Bukukan seluruh jurnal di atas</button></form></details>`:'';
     return `<details class="bank-notes" ${url.searchParams.get('catatan') === row.id ? ' open' : ''}><summary>Catatan pemeriksaan${history.length ? ' (' + history.length + ')' : ''}</summary>
       ${preview}
+      ${salary?`<details><summary>Bukukan gaji arsip</summary>
+      <form method="post" action="/finance/journal/bank-note">${hidden('salaryBank',row.id)}${hidden('signature',signature)}${hidden('preview',JSON.stringify([salary]))}
+      <p>${escape(salary.date)} · ${bankMoney(salary.amount)} · Debit 511 Beban gaji · Kredit 1102 Bank</p>
+      <label>Tautan form gaji kolektif (Drive atau YG Finance)<input type="url" required name="salaryForm"></label>
+      <label><input type="checkbox" name="thr" value="yes"> Termasuk THR</label>
+      <label><input type="checkbox" name="checkedSalary" value="yes" required> Saya sudah mencocokkan periode, nominal dan persetujuan form dengan mutasi.</label>
+      <button type="submit">Bukukan jurnal gaji tanpa pembayaran baru</button></form></details>`:''}
       ${owner ? issues.filter(x=>x.bank===row.id).map(x=>`<p>Alokasi tertahan · ${escape(x.reason)}</p>`).join('') : ''}
       ${history.length ? '<ul>' + history.map(note => `<li><small>${escape(note.by)} · ${escape(dateWib.format(new Date(note.at)))}
       ${note.parts ? ' · Alokasi PJUM' : ''}${note.signature !== signature ? ' · Versi mutasi sebelumnya' : ''}</small><p>${escape(note.text)}</p></li>`).join('') + '</ul>' : ''}
