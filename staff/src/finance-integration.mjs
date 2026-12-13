@@ -1,4 +1,4 @@
-import {archiveMatches} from './pjum-match.mjs';
+import {archiveMatches,reviewedArchiveLinks} from './pjum-match.mjs';
 import {financeDashboardAccess,financeOwner} from './finance-access.mjs';
 
 const parse=v=>typeof v==='string'?JSON.parse(v):v;
@@ -150,6 +150,12 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
   if(auto&&(auto.payments||isPaid(um))&&!reimbursement&&pending+refund===a&&
      !warnings.some(w=>w.id===candidate.id||w.id===um.id)){
    if(auto.payments)candidate.documentUrl=auto.reportUrl;
+   for(const id of auto.emailCopies||[]){
+    const copy=records.get(id);
+    if(!copy||copy.parentUmId)continue;
+    copy.archiveCopyOf=candidate.id;
+    candidate.sourceEmailId ||= copy.sourceEmailId;
+   }
    candidate.status='Disetujui';
    candidate.autoApproval={source:'archive_bank_match',...auto};
    approved=[candidate];review=[];realized=pending;pending=0;
@@ -163,7 +169,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
    ...advanceDocuments(um,a)});
  }
  const linked=new Set(list.filter(r=>r.type==='UM').map(r=>r.id));
- for(const r of list.filter(r=>r.type==='PJUM'&&!linked.has(r.parentUmId)))warnings.push({id:r.id,reason:'PJUM belum memiliki UM asal yang cocok.'});
+ for(const r of list.filter(r=>r.type==='PJUM'&&!r.archiveCopyOf&&!linked.has(r.parentUmId)))warnings.push({id:r.id,reason:'PJUM belum memiliki UM asal yang cocok.'});
  const seen=new Set();
  for(const row of history?.rows||[]){if(!row.id||seen.has(row.id))throw Error('Identitas mutasi bank ganda.');seen.add(row.id);if(!Number.isSafeInteger(row.credit)||!Number.isSafeInteger(row.debit)||row.credit<0||row.debit<0)throw Error('Nominal mutasi bank tidak valid.');const g=group(row.project);g.cashIn+=row.credit;g.cashOut+=row.debit;}
  const projects=[...groups.values()].map(g=>({...g,netCash:g.cashIn-g.cashOut})).sort((a,b)=>a.id.localeCompare(b.id));
@@ -200,6 +206,7 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
  }
  const workflows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
  const combined=mergeFinanceMetadata(archive,sourceMetadata?JSON.parse(sourceMetadata.setting_value):[]);
+ if(history?.allocations.length)history.reviewedLinks=await reviewedArchiveLinks(combined,financeProject);
  const events=includeApprovalEvents?(await env.DB.prepare("SELECT request_id, created_at FROM yg_advance_events WHERE action='report_approve' ORDER BY version").all()).results:[];
  return {...integrateFinance(combined,workflows,history,events),asOf:new Date().toISOString()};
 }
