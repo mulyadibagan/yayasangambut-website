@@ -204,7 +204,7 @@ export function bankPaymentReference(bank){
 async function autoApproveReports(env,rows){
  const candidates=rows.filter(r=>['pjum_submitted','pjum_checked'].includes(r.status)&&r.report&&r.payment_reference);
  if(!candidates.length)return;
- const bank=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();
+ let bank;try{bank=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();}catch(error){if(!/no such table: finance_settings\b/.test(String(error.message)))throw error;return;}
  if(!bank?.setting_value)return;
  const links=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first();
  const history=JSON.parse(bank.setting_value),config=JSON.parse(links?.setting_value||'{}');
