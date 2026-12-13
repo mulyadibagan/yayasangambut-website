@@ -97,6 +97,11 @@ export function allocationSignature(rows,parts,all){
  return bankNoteSignature([...rows,...all.filter(b=>refunds.has(physical(b.id)))]);
 }
 
+// Legacy UM rows store principal in amount. On a PJUM, amount may instead be expenses.
+function rupiah(value){
+ if(typeof value==='string'&&/^\d+(?:\.0+)?$/.test(value))value=Number(value);
+ return Number.isSafeInteger(value)&&value>=0&&Number.isSafeInteger(value*100)?value:null;
+}
 function allocatedMatches(records,h,project,today,matches,issues){
  const latest=new Map(),groups=new Map(),blocked=new Set(),reserved=new Set();
  for(const n of h.allocations||[]){
@@ -128,6 +133,13 @@ function allocatedMatches(records,h,project,today,matches,issues){
   const total=list.reduce((s,x)=>s+x.share,0),delta=total-p.actual;
   const credits=h.rows.filter(b=>physical(b.id)===p.refund),b=credits[0];
   const links=(h.verifiedReturns||[]).filter(l=>l.umId===u?.id||l.pjumId===r?.id||p.refund==='2026:'+l.index);
+  const principal=rupiah(u?.advanceAmount??u?.amount);
+  const conflictingPrincipal=u?.amount!=null&&rupiah(u.amount)!==principal;
+  const actual=rupiah(r?.actualAmount);
+  const balance=rupiah(r?.balance);
+  const reportPrincipal=r?.advanceAmount==null&&actual!=null&&balance!=null
+   ? actual+balance : rupiah(r?.advanceAmount);
+  const mismatch=conflictingPrincipal||total!==principal||total!==reportPrincipal;
   const conflict=list.some(x=>{
    const bank=h.rows.find(row=>physical(row.id)===x.bank);
    if(!bank)return true;
@@ -143,8 +155,8 @@ function allocatedMatches(records,h,project,today,matches,issues){
    !records.some(other=>other!==r&&other.type==='PJUM'&&other.bankDate===b.date&&ref(other.bankReference)===ref(b.reference));
   if(conflict||us.length!==1||reports.length!==1||!u.id||!r.id||u.workflowId||r.workflowId||['Ditolak','Dibatalkan','Draf','Perlu Revisi'].includes(u.status)||
    !['Menunggu Persetujuan','Dilaporkan ke Riena','Pemeriksaan Keuangan'].includes(r.status)||project(r.project)!==p.key||
-   total!==u.advanceAmount||total!==r.advanceAmount||r.actualAmount!==p.actual||p.date>today||!validRefund||
-   (r.balance!=null&&r.balance!==delta)||!driveId(p.url)||r.submissionVerified===false||
+   mismatch||actual!==p.actual||p.date>today||!validRefund||
+   (r.balance!=null&&balance!==delta)||!driveId(p.url)||r.submissionVerified===false||
    (validDate(dateOf(r.submittedAt))&&dateOf(r.submittedAt)<list.map(x=>x.paid).sort().at(-1))||
    records.some(other=>other!==r&&other.type==='PJUM'&&driveId(other.documentUrl)===driveId(p.url))||
    [...groups.values()].some(xs=>xs!==list&&xs.some(x=>driveId(x.url)===driveId(p.url)||delta&&x.refund===p.refund))||
@@ -153,10 +165,11 @@ function allocatedMatches(records,h,project,today,matches,issues){
      us.length!==1?'Nomor UM tidak ditemukan atau ganda':
      reports.length!==1?'Pasangan laporan tidak ditemukan atau ganda':
      u.workflowId||r.workflowId?'Pengajuan aplikasi memerlukan pemeriksaan terpisah':
-     total!==u.advanceAmount||total!==r.advanceAmount?'Total pencairan dan nilai UM pada arsip belum cocok':
-     r.actualAmount!==p.actual?'Realisasi berbeda dari arsip':
+     conflictingPrincipal?'Dua nilai UM pada arsip berbeda':
+     mismatch?'Pencairan Rp '+total+' · UM '+(principal??'tidak tersedia')+' · UM di PJUM '+(reportPrincipal??'tidak tersedia'):
+     actual!==p.actual?'Realisasi berbeda dari arsip':
      !validRefund?'Periksa ID, proyek, nominal, tanggal dan pemakaian pengembalian':
-     r.balance!=null&&r.balance!==delta?'Saldo arsip berbeda dari sisa UM':
+     r.balance!=null&&balance!==delta?'Saldo arsip berbeda dari sisa UM':
      r.submissionVerified===false?'Pengiriman laporan belum terverifikasi':
      p.date>today||validDate(dateOf(r.submittedAt))&&dateOf(r.submittedAt)<list.map(x=>x.paid).sort().at(-1)?'Tanggal laporan atau pengajuan tidak sesuai':
      'Periksa status arsip, duplikasi bukti dan konsistensi antarangsuran';
