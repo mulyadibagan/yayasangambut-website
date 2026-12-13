@@ -136,3 +136,20 @@ test('split bank entries share one journal state and retain project portions',()
  assert.equal(map.get('RESTO')[0].amount,-120);
  assert.equal(map.get('SPMCLS')[0].status,'OK');
 });
+
+test('pending staff transactions distinguish salary debits from donation credits without enabling posting',async()=>{
+ for(const [out,description,reason] of [
+  [true,'CK 699032 - Gaji pengurus YG September','Cocokkan daftar gaji'],
+  [true,'CK 699034-Gaji pengurus YG Oktober 2026','Cocokkan daftar gaji'],
+  [true,'CK 699040-Gaji Pengurus YG November 2026 Tarik Tunai','Cocokkan daftar gaji'],
+  [true,'THR','Cocokkan daftar gaji'],
+  [true,'Transfer staf','Periksa dokumen sumber'],
+  [false,'Donasi bulan November untuk gaji','Cocokkan donasi']
+ ]){
+  const {history,get}=setup(out);
+  const entry=history.closing.entries[0];
+  entry.allocations[0].bucket='STAFF_PENDING';
+  entry.description=history.rows[0].description=description;
+  assert.deepEqual((await get()).rows[0].journal,{reason},description);
+ }
+});
