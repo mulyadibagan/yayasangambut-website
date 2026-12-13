@@ -105,6 +105,11 @@ test('shared control distinguishes a balanced cash split from unposted bank tran
  const after=await get();
  assert.equal(after.bank.difference,0);
  assert.equal(after.bank.remaining,0);
+ save('journal_opening_active:2026',{rows:[{code:'1102',d:20.35,c:0}]});
+ const changed=await get();
+ assert.equal(changed.bank.openingDifference,-35);
+ assert.equal(changed.bank.difference,-35);
+ assert.equal(changed.bank.openNet,0);
 });
 test('contract writes require owner, evidence and a current revision, preserve both versions',async()=>{
  const {env,db}=setup();
@@ -121,8 +126,9 @@ test('contract writes require owner, evidence and a current revision, preserve b
  await writeContract(env,actor,{...data,contract:{...contract,amount:'130'},revision:await sha(old)},closing);
  const versions=db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'contract_version:*'").all().map(r=>JSON.parse(r.setting_value));
  assert.equal(versions.length,2);
- assert.equal(versions[1].before.amount,'120.50');
- assert.equal(versions[1].after.amount,'130');
+ const edited=versions.find(v=>v.before!==null);
+ assert.equal(edited.before.amount,'120.50');
+ assert.equal(edited.after.amount,'130');
  assert.equal(db.prepare('SELECT count(*) AS n FROM audit').get().n,2);
 });
 test('split bank entries share one journal state and retain project portions',()=>{
