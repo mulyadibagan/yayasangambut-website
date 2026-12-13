@@ -1,3 +1,4 @@
+import {projectEvidence,parseRestoration} from './restoration.mjs';
 import {fail,sha} from './core.mjs';
 import {financeOwner} from './finance-access.mjs';
 import {financeProject} from './finance-integration.mjs';
@@ -24,7 +25,8 @@ export async function journalSheet(env,user,history,raw){
   else manual.push(row);
  }
  const groups=new Map();
- for(const entry of history.rows){
+ const archive=(await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind('finance_restoration_v1').first())?.setting_value;
+ for(const entry of projectEvidence(history,archive?parseRestoration(archive):null).rows){
   const id=bankIdentity(entry.id);
   if(!groups.has(id))groups.set(id,[]);
   groups.get(id).push(entry);
@@ -48,7 +50,7 @@ export async function journalSheet(env,user,history,raw){
   if(row.donationId)evidence.push({number:'Kuitansi donasi',url:'/finance/donations/'+encodeURIComponent(row.donationId)+'/receipt'});
   row.journal={id,bankId:r.id,giftVersion:gifts.find(g=>g.id===row.donationId)?.version,project:row.parts[0].key==='YG'?'YG':project,accounts,evidence};
  }
- if(owner)sheet.revision=await sha(raw+JSON.stringify(gifts.map(g=>[g.id,g.version])));
+ if(owner)sheet.revision=await sha(raw+(archive||"")+JSON.stringify(gifts.map(g=>[g.id,g.version])));
  return sheet;
 }
 
