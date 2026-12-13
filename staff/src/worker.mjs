@@ -29,7 +29,7 @@ import {minutesApi} from './agenda-minutes.mjs';
 import {agendaApi} from './agendas.mjs';
 import {taskApi,taskDirector} from './tasks.mjs';
 import {finance} from './kups-finance.mjs';
-import {broker,issueCode} from './webgis-sso.mjs';
+import {broker,issueCode,villageEmail} from './webgis-sso.mjs';
 import {analyticsReports,analyticsPeriod} from './analytics.mjs';
 import {bilingualFiles,commitFiles} from './bilingual-publish.mjs';
 import {renderPreview} from './preview.mjs';
@@ -83,7 +83,10 @@ async function authCallback(req,env,url){
   const targetCookie=cookies(req)['__Host-yg-webgis-target'];
   let target;if(targetCookie){try{target=JSON.parse(decodeURIComponent(targetCookie));}catch{fail(400,'Mulai login kembali.');}}
   let u;
-  if(target?.purpose==='kups' && claims.email_verified===true && claims.sub){
+  if(target?.purpose==='hj-register'){
+    if(claims.email_verified!==true||!claims.sub||!await villageEmail(claims.email))fail(403,'Akun Google belum terdaftar untuk SID Harapan Jaya.')
+    u={id:claims.sub,email:claims.email.trim().toLowerCase(),name:String(claims.name||claims.email).slice(0,160),role:'staff'}
+  }else if(target?.purpose==='kups' && claims.email_verified===true && claims.sub){
     const email=String(claims.email||'').toLowerCase();
     const membership=await query(env,'SELECT email FROM kups_members WHERE email=? AND disabled=0 LIMIT 1',email).first();
     if(email.endsWith('@'+env.GOOGLE_WORKSPACE_DOMAIN)&&claims.hd===env.GOOGLE_WORKSPACE_DOMAIN)u=assertIdentity(claims,env);
@@ -91,6 +94,13 @@ async function authCallback(req,env,url){
   }else u=assertIdentity(claims,env);
   await query(env,'INSERT INTO users(id,email,name,role,created_at,last_login) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email,name=excluded.name,last_login=excluded.last_login',u.id,u.email,u.name,u.role,now(),now()).run();
   const current=await query(env,'SELECT * FROM users WHERE id=?',u.id).first();if(current.disabled)fail(403,'Akses akun ini dinonaktifkan.');
+  if(target?.purpose==='hj-register'){
+    await audit(env,u,'hj_register_login',u.id)
+    const issued=await issueCode(env,u,target)
+    const headers=new Headers(issued.headers)
+    headers.append('Set-Cookie',cookie('__Host-yg-oauth','',0))
+    return new Response(null,{status:302,headers})
+  }
   const restricted=await query(env,'SELECT scope FROM webgis_access WHERE email=?',u.email).first();
   if(u.externalKups||restricted?.scope==='kups-finance'){if(!target||(u.externalKups&&target.purpose!=='kups'))fail(403,'Masuk melalui halaman Keuangan KUPS.');await audit(env,u,'kups_login',u.id);const issued=await issueCode(env,u,target);const headers=new Headers(issued.headers);headers.append('Set-Cookie',cookie('__Host-yg-oauth','',0));return new Response(null,{status:302,headers});}
   const raw=token();await query(env,'INSERT INTO sessions VALUES(?,?,?)',await sha(raw),u.id,Date.now()+8*3600000).run();
@@ -249,12 +259,12 @@ async function route(req,env,ctx){
   }
   if(url.pathname.startsWith('/api/kups/'))return finance(req,env,url);
   if(url.pathname.startsWith('/api/webgis/'))return broker(req,env,url);
-  if(['/auth/webgis','/auth/kups'].includes(url.pathname)&&req.method==='GET'){
-    const target={state:url.searchParams.get('state'),challenge:url.searchParams.get('challenge'),purpose:url.pathname==='/auth/kups'?'kups':'staff'};
+  if(['/auth/webgis','/auth/kups','/auth/hj-register'].includes(url.pathname)&&req.method==='GET'){
+    const target={state:url.searchParams.get('state'),challenge:url.searchParams.get('challenge'),purpose:url.pathname==='/auth/hj-register'?'hj-register':url.pathname==='/auth/kups'?'kups':'staff'};
     if(!/^[A-Za-z0-9_-]{32,128}$/.test(target.state||'')||!/^[A-Za-z0-9_-]{43}$/.test(target.challenge||''))fail(400,'Permintaan WebGIS tidak valid.');
     let u;try{u=await session(req,env);}catch(e){if(!(e instanceof HttpError)||![401,403].includes(e.status))throw e;}
-    if(u)return issueCode(env,u,target);
-    const started=await authStart(env,target.purpose==='kups');const headers=new Headers(started.headers);headers.append('Set-Cookie',cookie('__Host-yg-webgis-target',encodeURIComponent(JSON.stringify(target)),600));return new Response(null,{status:302,headers});
+    if(u&&target.purpose!=='hj-register')return issueCode(env,u,target);
+    const started=await authStart(env,target.purpose!=='staff');const headers=new Headers(started.headers);headers.append('Set-Cookie',cookie('__Host-yg-webgis-target',encodeURIComponent(JSON.stringify(target)),600));return new Response(null,{status:302,headers});
   }
   if(req.method!=='GET'&&req.method!=='HEAD'&&req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Permintaan lintas situs ditolak.');
   if(url.pathname==='/api/config')return json({ready:configured(env),automaticEnglish:!!env.AI});
