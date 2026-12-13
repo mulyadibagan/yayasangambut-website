@@ -83,3 +83,50 @@ for(const account of ["6102 · Beban pajak bunga bank","6103 · Beban meterai"])
  assert.equal(journal.amount,3000475);
  await assert.rejects(setup(false).post({account}));
 });
+
+import {controlReport,writeContract,groupFlows} from '../src/finance-control.mjs';
+import {sha} from '../src/core.mjs';
+test('shared control distinguishes a balanced cash split from unposted bank transactions',async()=>{
+ const {env,history,save,post}=setup();
+ const actor={...user,id:'owner'};
+ const original=JSON.stringify(history);
+ history.closing.projects=[{key:'ARC3',balance:0}];history.closing.difference=0;history.closing.transfers=[];
+ save('finance_bank_history_v1',history);
+ const get=()=>controlReport(env,actor,history,JSON.stringify(history));
+ const before=await get();
+ assert.equal(before.allocationDifference,0);
+ assert.equal(before.bank.difference,1044);
+ assert.equal(before.bank.remaining,1);
+ assert.equal(before.bank.months[0].incoming,1044);
+ await assert.rejects(controlReport(env,{},history,original));
+ save('finance_bank_history_v1',JSON.parse(original));
+ await post();
+ save('finance_bank_history_v1',history);
+ const after=await get();
+ assert.equal(after.bank.difference,0);
+ assert.equal(after.bank.remaining,0);
+});
+test('contract writes require owner, evidence and a current revision, preserve both versions',async()=>{
+ const {env,db}=setup();
+ db.exec('CREATE TABLE audit(actor TEXT,action TEXT,target TEXT,created_at TEXT)');
+ env.DB.batch=async ops=>ops.map(o=>o.run());
+ const actor={...user,id:'owner'},closing={projects:[{key:'ARC3'}]};
+ const contract={number:'T1',donor:'Example',amount:'120.50',currency:'USD',start:'2026-01-01',end:'2026-12-31',url:'https://drive.google.com/file/d/example/view'};
+ const data={key:'ARC3',contract,revision:await sha('')};
+ await assert.rejects(writeContract(env,{},data,closing));
+ await assert.rejects(writeContract(env,actor,{...data,contract:{...contract,url:'https://drive.google.com.example.com/'}},closing));
+ await writeContract(env,actor,data,closing);
+ await assert.rejects(writeContract(env,actor,data,closing));
+ const old=db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='contract_master:ARC3'").get().setting_value;
+ await writeContract(env,actor,{...data,contract:{...contract,amount:'130'},revision:await sha(old)},closing);
+ const versions=db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'contract_version:*'").all().map(r=>JSON.parse(r.setting_value));
+ assert.equal(versions.length,2);
+ assert.equal(versions[1].before.amount,'120.50');
+ assert.equal(versions[1].after.amount,'130');
+ assert.equal(db.prepare('SELECT count(*) AS n FROM audit').get().n,2);
+});
+test('split bank entries share one journal state and retain project portions',()=>{
+ const map=groupFlows([{date:'2026-04-01',index:1,parts:[{key:'RESTO',amount:-120},{key:'SPMCLS',amount:-30}]}],new Map([['2026:1','OK']]));
+ assert.equal(map.get('RESTO')[0].amount,-120);
+ assert.equal(map.get('SPMCLS')[0].status,'OK');
+});
