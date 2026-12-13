@@ -41,7 +41,7 @@ export function cleanPjum(report,checks,actual){
 
 // Archive approvals are revalidated from the original documents on each reconciliation.
 // Never turn a projection into a signature, journal posting, or change to an uploaded file.
-export function archiveMatches(records,history,project,today){
+export function archiveMatches(records,history,project,today,issues=[]){
  const matches=new Map();
  if(!history?.rows?.length)return matches;
  const claims=new Map();
@@ -66,7 +66,7 @@ export function archiveMatches(records,history,project,today){
   matches.set(r.id,match);
  }
  for(const [id,m] of matches)if(claims.get(m.payment)!==1||(m.refund&&claims.get(m.refund)!==1))matches.delete(id);
- allocatedMatches(records,history,project,today,matches);
+ allocatedMatches(records,history,project,today,matches,issues);
  return matches;
 }
 
@@ -97,7 +97,7 @@ export function allocationSignature(rows,parts,all){
  return bankNoteSignature([...rows,...all.filter(b=>refunds.has(physical(b.id)))]);
 }
 
-function allocatedMatches(records,h,project,today,matches){
+function allocatedMatches(records,h,project,today,matches,issues){
  const latest=new Map(),groups=new Map(),blocked=new Set(),reserved=new Set();
  for(const n of h.allocations||[]){
   const prev=latest.get(n.bankId);
@@ -144,12 +144,26 @@ function allocatedMatches(records,h,project,today,matches){
   if(conflict||us.length!==1||reports.length!==1||!u.id||!r.id||u.workflowId||r.workflowId||['Ditolak','Dibatalkan','Draf','Perlu Revisi'].includes(u.status)||
    !['Menunggu Persetujuan','Dilaporkan ke Riena','Pemeriksaan Keuangan'].includes(r.status)||project(r.project)!==p.key||
    total!==u.advanceAmount||total!==r.advanceAmount||r.actualAmount!==p.actual||p.date>today||!validRefund||
-   (r.balance!=null&&r.balance!==delta)||!r.documentUrl||r.submissionVerified===false||
+   (r.balance!=null&&r.balance!==delta)||!driveId(p.url)||r.submissionVerified===false||
    (validDate(dateOf(r.submittedAt))&&dateOf(r.submittedAt)<list.map(x=>x.paid).sort().at(-1))||
    records.some(other=>other!==r&&other.type==='PJUM'&&driveId(other.documentUrl)===driveId(p.url))||
    [...groups.values()].some(xs=>xs!==list&&xs.some(x=>driveId(x.url)===driveId(p.url)||delta&&x.refund===p.refund))||
    list.some(x=>x.actual!==p.actual||x.date!==p.date||x.url!==p.url||x.refund!==p.refund)){
-    for(const x of list)blocked.add(x.bank);
+    const reason=conflict?'Referensi pencairan juga dipakai mutasi atau UM lain':
+     us.length!==1?'Nomor UM tidak ditemukan atau ganda':
+     reports.length!==1?'Pasangan laporan tidak ditemukan atau ganda':
+     u.workflowId||r.workflowId?'Pengajuan aplikasi memerlukan pemeriksaan terpisah':
+     total!==u.advanceAmount||total!==r.advanceAmount?'Total pencairan dan nilai UM pada arsip belum cocok':
+     r.actualAmount!==p.actual?'Realisasi berbeda dari arsip':
+     !validRefund?'Periksa ID, proyek, nominal, tanggal dan pemakaian pengembalian':
+     r.balance!=null&&r.balance!==delta?'Saldo arsip berbeda dari sisa UM':
+     r.submissionVerified===false?'Pengiriman laporan belum terverifikasi':
+     p.date>today||validDate(dateOf(r.submittedAt))&&dateOf(r.submittedAt)<list.map(x=>x.paid).sort().at(-1)?'Tanggal laporan atau pengajuan tidak sesuai':
+     'Periksa status arsip, duplikasi bukti dan konsistensi antarangsuran';
+    for(const x of list){
+     issues.push({bank:x.bank,reason:id+' · '+reason});
+     blocked.add(x.bank);
+    }
     continue;
   }
   candidates.push({r,list,b});
@@ -160,6 +174,8 @@ function allocatedMatches(records,h,project,today,matches){
   count=blocked.size;
   for(const list of groups.values())if(list.some(x=>blocked.has(x.bank)))for(const x of list)blocked.add(x.bank);
  }while(count!==blocked.size);
+ for(const bank of blocked)if(!issues.some(x=>x.bank===bank))
+  issues.push({bank,reason:'Bukti mutasi berubah atau alokasi yang terkait belum lengkap.'});
  for(const {r,list,b} of candidates)if(!list.some(x=>blocked.has(x.bank)))
   matches.set(r.id,{payments:list,refund:b?.id||null,reportUrl:list[0].url,originalUrl:r.documentUrl});
 }
