@@ -102,6 +102,23 @@ function rupiah(value){
  if(typeof value==='string'&&/^\d+(?:\.0+)?$/.test(value))value=Number(value);
  return Number.isSafeInteger(value)&&value>=0&&Number.isSafeInteger(value*100)?value:null;
 }
+// A reply attaching the same workbook is evidence only if it has no claim of its own.
+function emailCopy(other,report,part,principal,project,history){
+ const folder=url=>/^https:\/\/drive\.google\.com\/drive\/folders\/([\w-]{15,})(?:[/?#]|$)/.exec(url)?.[1];
+ const blank=v=>!String(v??'').trim()||String(v).trim()==='-';
+ const compatible=(v,expected)=>v==null||v===''||rupiah(v)===0||rupiah(v)===expected;
+ return !!report?.documentNumber&&driveId(report.documentUrl)===driveId(part.url)&&
+  !!folder(report.archiveFolderUrl)&&folder(report.archiveFolderUrl)===folder(other.archiveFolderUrl)&&
+  !!other.sourceEmailId&&/^\s*re\s*:/i.test(other.title)&&!other.workflowId&&!other.parentUmId&&
+  [other.documentNumber,other.umNumber,other.pjumNumber,other.code].every(blank)&&
+  (!other.project||project(other.project)===part.key)&&!other.approvalDate&&!other.autoApproval&&
+  !other.submissionVerified&&!other.verifiedProjectSubmission&&!other.sourceVerifiedReturn&&
+  !other.bankReference&&!other.settlementReference&&!other.bankDate&&other.bankStatus!=='Cocok'&&
+  compatible(other.bankAmount,0)&&compatible(other.amount,part.actual)&&compatible(other.actualAmount,part.actual)&&
+  compatible(other.advanceAmount,principal)&&compatible(other.balance,principal-part.actual)&&
+  !['Disetujui','Selesai','Ditutup','Perlu Revisi','Ditolak','Dibatalkan'].includes(other.status)&&
+  !(history.verifiedReturns||[]).some(l=>l.pjumId===other.id);
+}
 function allocatedMatches(records,h,project,today,matches,issues){
  const latest=new Map(),groups=new Map(),blocked=new Set(),reserved=new Set();
  for(const n of h.allocations||[]){
@@ -153,12 +170,14 @@ function allocatedMatches(records,h,project,today,matches,issues){
    b.date<=today&&list.every(x=>x.paid<=b.date)&&ref(b.reference)&&links.length<=1&&
    links.every(l=>l.umId===u?.id&&l.pjumId===r?.id&&'2026:'+l.index===p.refund&&l.amount===delta&&ref(l.reference)===ref(b.reference))&&
    !records.some(other=>other!==r&&other.type==='PJUM'&&other.bankDate===b.date&&ref(other.bankReference)===ref(b.reference));
+  const duplicates=records.filter(other=>other!==r&&other.type==='PJUM'&&driveId(other.documentUrl)===driveId(p.url));
+  const duplicateClaim=duplicates.some(other=>!emailCopy(other,r,p,principal,project,h));
   if(conflict||us.length!==1||reports.length!==1||!u.id||!r.id||u.workflowId||r.workflowId||['Ditolak','Dibatalkan','Draf','Perlu Revisi'].includes(u.status)||
    !['Menunggu Persetujuan','Dilaporkan ke Riena','Pemeriksaan Keuangan'].includes(r.status)||project(r.project)!==p.key||
    mismatch||actual!==p.actual||p.date>today||!validRefund||
    (r.balance!=null&&balance!==delta)||!driveId(p.url)||r.submissionVerified===false||
    (validDate(dateOf(r.submittedAt))&&dateOf(r.submittedAt)<list.map(x=>x.paid).sort().at(-1))||
-   records.some(other=>other!==r&&other.type==='PJUM'&&driveId(other.documentUrl)===driveId(p.url))||
+   duplicateClaim||
    [...groups.values()].some(xs=>xs!==list&&xs.some(x=>driveId(x.url)===driveId(p.url)||delta&&x.refund===p.refund))||
    list.some(x=>x.actual!==p.actual||x.date!==p.date||x.url!==p.url||x.refund!==p.refund)){
     const reason=conflict?'Referensi pencairan juga dipakai mutasi atau UM lain':
@@ -172,14 +191,15 @@ function allocatedMatches(records,h,project,today,matches,issues){
      r.balance!=null&&balance!==delta?'Saldo arsip berbeda dari sisa UM':
      r.submissionVerified===false?'Pengiriman laporan belum terverifikasi':
      p.date>today||validDate(dateOf(r.submittedAt))&&dateOf(r.submittedAt)<list.map(x=>x.paid).sort().at(-1)?'Tanggal laporan atau pengajuan tidak sesuai':
-     'Periksa status arsip, duplikasi bukti dan konsistensi antarangsuran';
+     duplicateClaim?'Bukti juga tercatat pada PJUM lain. Periksa nomor, nilai dan tautan UM pada salinan email.':
+     'Periksa status arsip dan konsistensi antarangsuran';
     for(const x of list){
      issues.push({bank:x.bank,reason:id+' · '+reason});
      blocked.add(x.bank);
     }
     continue;
   }
-  candidates.push({r,list,b});
+  candidates.push({r,list,b,emailCopies:duplicates.map(x=>x.id)});
  }
  // Reject the entire connected set if even one installment or sibling is unresolved.
  let count;
@@ -189,8 +209,8 @@ function allocatedMatches(records,h,project,today,matches,issues){
  }while(count!==blocked.size);
  for(const bank of blocked)if(!issues.some(x=>x.bank===bank))
   issues.push({bank,reason:'Bukti mutasi berubah atau alokasi yang terkait belum lengkap.'});
- for(const {r,list,b} of candidates)if(!list.some(x=>blocked.has(x.bank)))
-  matches.set(r.id,{payments:list,refund:b?.id||null,reportUrl:list[0].url,originalUrl:r.documentUrl});
+ for(const {r,list,b,emailCopies} of candidates)if(!list.some(x=>blocked.has(x.bank)))
+  matches.set(r.id,{emailCopies,payments:list,refund:b?.id||null,reportUrl:list[0].url,originalUrl:r.documentUrl});
 }
 export function bankNoteSignature(rows) {
   return JSON.stringify(rows.map(row => [row.id, row.date, row.reference, row.debit, row.credit, row.project, row.description]).sort((a,b) => a[0].localeCompare(b[0])));
