@@ -21,3 +21,8 @@ test('only the restoration slot replaces the historical ledger',()=>{
  assert.match(out,/ledger=\{true\}/);
  assert.equal(wrapStatus('<section>Other</section>'),'<section>Other</section>');
 });
+
+test('Mandiri month names in Indonesian and English survive year filtering',()=>{
+ const entries=['26 Mei 2026','12 Dec 2026 07:05:02','2025-08-12'].map(date=>({date,credit:5,allocations:[{bucket:'RESTO',amount:5}]}));
+ assert.equal(restorationBank({entries,transfers:[]}).receipts.length,2);
+});
