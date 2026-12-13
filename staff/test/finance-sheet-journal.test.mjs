@@ -73,3 +73,13 @@ test('donation receipt, amount, allowed accounts and version are checked',async(
  const entry=JSON.parse(db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='journal_bank_posting:2026:0'").get().setting_value);
  assert.equal(entry.reports[0].url,'/finance/donations/sample/receipt');
 });
+
+for(const account of ["6102 · Beban pajak bunga bank","6103 · Beban meterai"])test('expense only '+account,async()=>{
+ const {post,db}=setup(true,3000475);
+ await post({account});
+ const journal=JSON.parse(db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='journal_bank_posting:2026:0'").get().setting_value);
+ assert.equal(journal.debit,account);
+ assert.equal(journal.credit,'1102 · Bank');
+ assert.equal(journal.amount,3000475);
+ await assert.rejects(setup(false).post({account}));
+});
