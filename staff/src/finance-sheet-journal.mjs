@@ -41,7 +41,11 @@ export async function journalSheet(env,user,history,raw){
   if(matches.length!==1||row.parts.length!==1||row.parts[0].key==='UNSPLIT')reason='Periksa alokasi terpisah';
   else if(r.dateIssue||r.date!==row.date||r.debit!==row.debit||r.credit!==row.credit||!Number.isSafeInteger(amount)||amount<=0||!!row.credit===!!row.debit)reason='Periksa data bank';
   else if(manual.some(m=>m.date===row.date&&m.amount===amount&&(row.credit?m.debit:m.credit)===bank))reason='Periksa jurnal manual';
-  else if(row.parts[0].key==='STAFF_PENDING')reason='Cocokkan donasi';
+  else if(row.parts[0].key==='STAFF_PENDING'){
+   if(row.credit)reason='Cocokkan donasi';
+   else if(/\b(?:gaji|payroll|thr)\b/i.test(row.description))reason='Cocokkan daftar gaji';
+   else reason='Periksa dokumen sumber';
+  }
   else if(!row.donationId&&/\b(?:um|pjum|pum|gaji|payroll|thr|angsuran|invoice)\b/i.test(row.description))reason='Periksa dokumen sumber';
   if(reason||!owner){row.journal={reason:reason||'Belum dibukukan'};continue;}
   const project=row.donationId?'Gaji staf':financeProject(r.project);
