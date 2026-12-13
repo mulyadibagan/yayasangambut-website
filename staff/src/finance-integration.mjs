@@ -95,7 +95,8 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
   records.set(id,{...previousReport,id,type:'PJUM',code:[...new Set((report.items||[]).map(i=>i.activity_code).filter(Boolean))].join(', '),parentUmId:parentId,title:p.activity,project,submitter:row.creator_name,amount:row.actual,actualAmount:row.actual,advanceAmount:row.total,balance:row.total-row.actual,documentNumber:report.report_number||number,submittedAt:report.report_date,workflowId:row.id,workflowStatus:row.status,submissionVerified:submitted,approvalDate:approved?approvalDates.get(row.id):null,status:approved?'Disetujui':row.status==='pjum_checked'?'Menunggu Persetujuan':row.status==='pjum_submitted'?'Dilaporkan ke Riena':row.status==='pjum_returned'?'Perlu Revisi':'Draf',documentUrl:previousReport?.documentUrl||'/finance/advances?id='+row.id,settlementReference:row.status==='closed'?row.settlement_reference:null});
  }
  const list=[...records.values()],groups=new Map(),usedRefunds=new Set(),allocatedReturns=new Map();
- const matchedArchives=archiveMatches(list,history,financeProject,new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}));
+ const allocationIssues=[];
+ const matchedArchives=archiveMatches(list,history,financeProject,new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),allocationIssues);
  const group=value=>{const id=financeProject(value);if(!groups.has(id))groups.set(id,{id,umPaid:0,pjumApproved:0,pjumUnderReview:0,pjumDraft:0,refundVerified:0,reimbursementVerified:0,outstanding:0,overrun:0,cashIn:0,cashOut:0,netCash:0,requests:[]});return groups.get(id);};
  for(const um of list.filter(r=>r.type==='UM')){
   const g=group(um.project),reports=list.filter(p=>p.type==='PJUM'&&p.parentUmId===um.id);
@@ -178,7 +179,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
   if(yearRows.reduce((n,r)=>n+r.credit,0)!==c.incoming||yearRows.reduce((n,r)=>n+r.debit,0)!==c.outgoing)throw Error('Jumlah arus kas berbeda dari register bank.');
   if(c.carryDifference)warnings.push({id:String(c.year),reason:'Saldo awal tahun berbeda dari saldo akhir tahun sebelumnya.'});
  }
- return {records:list,projects,totals,warnings,cashAvailable:!!history,bankAsOf:history?.to||null,bankClosing:coverage.at(-1)?.ending??null,coverage};
+ return {records:list,projects,totals,warnings,allocationIssues,cashAvailable:!!history,bankAsOf:history?.to||null,bankClosing:coverage.at(-1)?.ending??null,coverage};
 }
 
 export async function readIntegratedFinance(env,archive,{includeApprovalEvents=false,reconcileAdvances=true}={}){
