@@ -573,6 +573,8 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
   const difference = closing === null || bookBalance === null || coverage.uncertainDates
     ? null : closing - bookBalance;
   if(summaryOnly)return {cutoff,closing,bookBalance,difference,unlinkedJournalCount,
+    openingDifference:openingRows.length&&Number.isSafeInteger(coverage.opening)?coverage.opening-openingRows.reduce((n,r)=>n+Math.round((r.d-r.c)*100),0):null,
+    openNet:remaining.reduce((n,r)=>n+r.credit-r.debit,0),
     count:rows.length,remaining:remaining.length,links:rows.map(r=>[r.id,r.status]),
     missingEvidence:remaining.filter(r=>!r.documents.size).length,
     months:months.map(month=>{
