@@ -74,6 +74,18 @@ test('split cheque and staged payout require complete, current director allocati
  });
  const run=(allocations=notes,bankRows=rows,records=sources)=>integrateFinance(records,[],{rows:bankRows,allocations}).totals.pjumApproved;
  assert.equal(run(),19000);
+ const archiveFolderUrl='https://drive.google.com/drive/folders/syntheticFolder123';
+ const numbered=sources.map(r=>r.id==='q'?{...r,documentNumber:'R2',archiveFolderUrl,documentUrl:notes[1].parts[0].url}:r);
+ const copy={id:'reply',type:'PJUM',title:'Re: Report',sourceEmailId:'mail',archiveFolderUrl,project,
+  documentUrl:numbered[3].documentUrl+'?usp=sharing'};
+ const withReply=integrateFinance([...numbered,copy],[],{rows,allocations:notes});
+ assert.equal(withReply.totals.pjumApproved,19000);
+ assert.deepEqual(withReply.records.find(r=>r.id==='q').autoApproval.emailCopies,['reply']);
+ assert.equal(withReply.records.find(r=>r.id==='reply').autoApproval,undefined);
+ for(const patch of [{parentUmId:'another'},{workflowId:'w'},{documentNumber:'R3'},{amount:91},{bankReference:'789'},
+  {status:'Disetujui'},{status:'Perlu Revisi'},{archiveFolderUrl:null},{project:'PPCF'},{sourceEmailId:null}]){
+  assert.equal(run(notes,rows,[...numbered,{...copy,...patch}]),0);
+ }
  const legacy=sources.map(r=>r.type==='UM'?{...r,advanceAmount:null,amount:100}:r);
  assert.equal(run(notes,rows,legacy),19000);
  const ledger=legacy.map(r=>r.id==='q'?{...r,advanceAmount:null,balance:10}:r);
