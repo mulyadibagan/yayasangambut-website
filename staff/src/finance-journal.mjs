@@ -463,7 +463,7 @@ export async function postBankNote(req, env, user) {
     Location:'/finance/journal?' + query + '#mutasi-' + encodeURIComponent(bankId)}});
 }
 
-function bankReconciliation(history, opening, entries, projects, url, notes, summaryOnly=false, owner=false) {
+function bankReconciliation(history, opening, entries, projects, url, notes, summaryOnly=false, owner=false, issues=[]) {
   const format = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', minimumFractionDigits: 2});
   const bankMoney = amount => format.format(amount / 100);
   const coverage = history?.coverage?.at(-1);
@@ -598,6 +598,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     const signature = bankNoteSignature(row.allocations);
     const history = [...(notes.get(row.id) ?? [])].sort((a,b) => b.at.localeCompare(a.at));
     return `<details class="bank-notes"${url.searchParams.get('catatan') === row.id ? ' open' : ''}><summary>Catatan pemeriksaan${history.length ? ' (' + history.length + ')' : ''}</summary>
+      ${owner ? issues.filter(x=>x.bank===row.id).map(x=>`<p>Alokasi tertahan · ${escape(x.reason)}</p>`).join('') : ''}
       ${history.length ? '<ul>' + history.map(note => `<li><small>${escape(note.by)} · ${escape(dateWib.format(new Date(note.at)))}
       ${note.parts ? ' · Alokasi PJUM' : ''}${note.signature !== signature ? ' · Versi mutasi sebelumnya' : ''}</small><p>${escape(note.text)}</p></li>`).join('') + '</ul>' : ''}
       <form class="filter" method="post" action="/finance/journal/bank-note">
@@ -708,11 +709,11 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       ids.add(id);
       return seen;
     });
-    const projects = hasAllocations
-      ? (await readIntegratedFinance(env, undefined, {reconcileAdvances:false})).projects : [];
+    const {projects,allocationIssues} = hasAllocations || financeOwner(user)
+      ? (await readIntegratedFinance(env, undefined, {reconcileAdvances:false})) : {projects:[],allocationIssues:[]};
     return bankReconciliation(history, openingRaw ? JSON.parse(openingRaw) : null,
       [...posted, ...postedCash, ...settlements.flatMap(settlementLines), ...await readManualJournals(env)],
-      projects, url, financeDashboardAccess(user) ? await readBankNotes(env) : null,false,financeOwner(user));
+      projects, url, financeDashboardAccess(user) ? await readBankNotes(env) : null,false,financeOwner(user),allocationIssues);
   }
   const isLedger = view === 'buku-besar';
   const status = ['posted', 'draft', 'review', 'all'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'posted';
