@@ -958,6 +958,8 @@ ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mut
 <tr><td>5201</td><td>Beban kegiatan program</td><td>Beban</td><td>Simpan proyek dan kegiatan sebagai rincian transaksi</td></tr>
 <tr><td>1131</td><td>Beban sewa</td><td>Beban</td><td>Kode historis GL 2025. Kelompok laporan mengikuti jenis akun</td></tr>
 <tr><td>6101</td><td>Biaya administrasi bank</td><td>Beban</td><td>Kode historis GL 2025</td></tr>
+<tr><td>6102</td><td>Beban pajak bunga bank</td><td>Beban</td><td>Potongan pajak atas bunga rekening</td></tr>
+<tr><td>6103</td><td>Beban meterai</td><td>Beban</td><td>Biaya meterai</td></tr>
 </tbody></table></div>
 </section>
 <section id="saldo-awal"><h2>Pratinjau saldo awal</h2>
