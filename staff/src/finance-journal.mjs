@@ -417,6 +417,101 @@ async function readBankNotes(env) {
   return notes;
 }
 
+// Work in cents. A shared cheque and every linked installment form one posting unit.
+export function archiveJournalPlan(projects,rows,existing,seed){
+ const items=projects.flatMap(project=>project.requests.flatMap(request=>{
+  const report=request.reports?.length===1&&request.reports[0];
+  const proof=report?.autoApproval;
+  return proof?.source==='archive_bank_match'&&proof.payments?.length?[{project,request,report,proof}]:[];
+ }));
+ const banks=new Set([seed]),members=new Set();
+ let size;
+ do{
+  size=banks.size;
+  for(const item of items)if(item.proof.payments.some(p=>banks.has(p.bank))){
+   members.add(item);
+   for(const p of item.proof.payments)banks.add(p.bank);
+  }
+ }while(size!==banks.size);
+ if(!members.size)return [];
+ const entries=[],refunds=new Set();
+ for(const {project,request:r,report,proof} of members){
+  const parts=proof.payments, date=parts[0].date;
+  if(!r.paid||!report.approved||r.reimbursement||r.underReview||r.draft||r.approved+r.refund!==r.amount||
+    parts.reduce((a,p)=>a+p.share*100,0)!==r.amount||parts.some(p=>p.key!==project.id||p.date!==date||p.actual*100!==r.approved||p.paid>date)||
+    new Set(parts.map(p=>p.bank)).size!==parts.length||existing.some(x=>x.requestId===r.id||x.reports?.some(y=>y.id===report.id)))return [];
+  const common={project:project.id,requestId:r.id,advance:r.number,url:r.url||report.url,reports:[report]};
+  for(const p of parts){
+   const b=rows.find(x=>bankIdentity(x.id)===p.bank);
+   if(!b||b.date!==p.paid||b.dateIssue||!Number.isSafeInteger(p.share*100)||p.share<=0)return [];
+   entries.push({...common,stage:umStage,date:b.date,bankId:p.bank,bankReference:b.reference,
+    source:'JV-UM-'+p.bank+'-'+r.id,debit:'117 · Uang muka kegiatan',credit:'1102 · Bank',amount:p.share*100});
+  }
+  // Use the verified report date for expense recognition, never as a signature date.
+  const lines=pjumRecognition(project,r,date,{date:parts.map(p=>p.paid).sort().at(-1),amount:r.amount});
+  if(lines.length!==1||lines[0].amount!==r.approved)return [];
+  entries.push({...lines[0],dateBasis:'Tanggal laporan PJUM arsip'});
+  if(!r.refund)continue;
+  const id=bankIdentity(proof.refund),matches=rows.filter(x=>bankIdentity(x.id)===id),b=matches[0];
+  const settlement=r.settlements?.[0];
+  if(!id||refunds.has(id)||matches.length!==1||b.id!==proof.refund||b.dateIssue||b.credit!==r.refund||b.debit!==0||
+    financeProject(b.project)!==project.id||r.settlements.length!==1||settlement.kind!=='refund'||settlement.reportId!==report.id||
+    settlement.date!==b.date||settlement.amount!==b.credit||settlement.reference!==b.reference)return [];
+  refunds.add(id);
+  entries.push({...common,kind:'pjum-settlement',stage:'Setoran kembali terverifikasi',date:b.date,bankId:id,
+   bankReference:b.reference,source:'JV-PJUM-BANK-'+id,debit:'1102 · Bank',credit:'117 · Uang muka kegiatan',amount:b.credit});
+ }
+ for(const id of banks){
+  const physical=rows.filter(b=>bankIdentity(b.id)===id);
+  const lines=entries.filter(e=>e.bankId===id);
+  if(!physical.length||physical.some(b=>b.credit||b.debit<=0||b.dateIssue||b.date!==physical[0].date))return [];
+  for(const project of new Set([...physical.map(b=>financeProject(b.project)),...lines.map(l=>l.project)])){
+   if(physical.filter(b=>financeProject(b.project)===project).reduce((n,b)=>n+b.debit,0)!==
+      lines.filter(e=>e.project===project).reduce((n,e)=>n+e.amount,0))return [];
+  }
+  for(const e of lines)e.splitCount=lines.length;
+ }
+ for(const x of existing){
+  const id=bankIdentity(x.bankId);
+  if(banks.has(id)||refunds.has(id))return [];
+  if(entries.some(e=>e.source===x.source||e.date===x.date&&(
+    e.amount===x.amount&&(e.credit===x.credit||e.debit===x.debit)||
+    e.bankId&&e.credit===x.credit&&entries.filter(l=>l.bankId===e.bankId).reduce((n,l)=>n+l.amount,0)===x.amount)))return [];
+ }
+ return entries.sort((a,b)=>a.date.localeCompare(b.date)||a.source.localeCompare(b.source));
+}
+
+export async function writeArchiveJournal(env,plan,bankRaw,version,email){
+ if(!plan.length)return false;
+ const seen=new Set(),at=new Date().toISOString();
+ const batch=plan.map(e=>{
+  const posted={...e,posted:true,postedAt:at,postedBy:email,archiveBatch:true};
+  const key=e.bankId?umPostingPrefix+e.bankId+(seen.has(e.bankId)?':part:'+e.requestId:''):pjumPostingPrefix+e.requestId;
+  seen.add(e.bankId);
+  return [key,JSON.stringify(e.bankId?posted:[posted])];
+ });
+ // One SQLite statement. A key collision aborts the entire insert.
+ const result=await env.DB.prepare(`INSERT INTO finance_settings(setting_key,setting_value)
+ SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)
+ WHERE (SELECT setting_value FROM finance_settings WHERE setting_key=?)=?
+ AND (SELECT count(*) FROM finance_settings WHERE setting_key GLOB 'journal_*')=?`)
+ .bind(JSON.stringify(batch),staffBankKey,bankRaw,version).run();
+ return result.meta.changes===batch.length;
+}
+
+async function postArchiveJournal(env,user,body,reply){
+ if(!financeOwner(user))return reply('Akses ditolak.',403);
+ const version=await env.DB.prepare("SELECT count(*) AS n FROM finance_settings WHERE setting_key GLOB 'journal_*'").first();
+ const raw=await repaymentSetting(env,staffBankKey);
+ const {projects}=await readIntegratedFinance(env,undefined,{reconcileAdvances:false});
+ const {posted,postedCash,settlements}=await bankSources(env);
+ const existing=[...posted,...postedCash,...settlements.flatMap(settlementLines),...await postedPjumEntries(env),...await readManualJournals(env)];
+ const plan=archiveJournalPlan(projects,JSON.parse(raw).rows,existing,body.get('archiveBank'));
+ if(!plan.length||JSON.stringify(plan)!==body.get('preview'))return reply('Data berubah atau sudah dibukukan. Muat ulang rekonsiliasi.',409);
+ if(!await writeArchiveJournal(env,plan,raw,version.n,user.email))return reply('Register berubah. Muat ulang rekonsiliasi.',409);
+ return new Response(null,{status:303,headers:{Location:umOrigin,'Cache-Control':'no-store'}});
+}
+
 export async function postBankNote(req, env, user) {
   const headers = {'Cache-Control':'private, no-store'};
   const reply = (message, status) => new Response(message, {status, headers});
@@ -424,6 +519,7 @@ export async function postBankNote(req, env, user) {
   if (!financeDashboardAccess(user) || req.headers.get('Origin') !== new URL(req.url).origin) return reply('Akses ditolak.', 403);
   if (!req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return reply('Formulir tidak valid.', 400);
   const body = new URLSearchParams(await req.text());
+  if(body.has('archiveBank'))return postArchiveJournal(env,user,body,reply);
   const bankId = body.get('bankId');
   const token = body.get('token') ?? '';
   const text = body.get('note')?.trim();
@@ -440,6 +536,7 @@ export async function postBankNote(req, env, user) {
   const note = {bankId, text, signature:body.get('signature'), at:new Date().toISOString(), by:user.email};
   if(body.get('allocate')==='yes'){
     if(!financeOwner(user))return reply('Hanya direktur dapat memverifikasi pembagian.',403);
+    if(await repaymentSetting(env,umPostingPrefix+bankId))return reply('Mutasi sudah dijurnal. Periksa jurnal sebelum mengubah alokasi.',409);
     const parts=parseAllocation(text,rows,financeProject);
     if(!parts)return reply('Periksa format, tanggal, bukti dan jumlah pembagian setiap proyek.',400);
     note.parts=parts;
@@ -447,8 +544,10 @@ export async function postBankNote(req, env, user) {
   }
   await env.DB.prepare(
     'INSERT INTO finance_settings (setting_key, setting_value) SELECT ?, ? ' +
-    'WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) ON CONFLICT(setting_key) DO NOTHING'
-  ).bind(key, JSON.stringify(note), staffBankKey, bankRaw).run();
+    'WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) '+
+    (note.parts?'AND NOT EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=?) ':'')+
+    'ON CONFLICT(setting_key) DO NOTHING'
+  ).bind(key, JSON.stringify(note), staffBankKey, bankRaw,...(note.parts?[umPostingPrefix+bankId]:[])).run();
   const raw = await repaymentSetting(env, key);
   const saved = raw ? JSON.parse(raw) : null;
   if (!saved || saved.by !== note.by || saved.text !== note.text || saved.signature !== note.signature || saved.evidence !== note.evidence) {
@@ -527,11 +626,13 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
   const rows = [...transactions.values()].reverse().map(row => {
     const matches = linked.get(row.id) ?? [];
     const entry = matches[0];
-    const matched = !row.dateIssue && row.date && matches.length === 1
-      && entry.date === row.date && signedAmount(entry) === row.credit - row.debit;
+    const split=matches.length>1&&matches.every(e=>e.archiveBatch&&e.splitCount===matches.length&&e.stage===umStage&&e.credit===bankAccount)
+      &&new Set(matches.map(e=>e.requestId)).size===matches.length;
+    const matched = !row.dateIssue && row.date && (matches.length===1&&!(entry.splitCount>1)||split)
+      && matches.every(e=>e.date===row.date)&&matches.reduce((n,e)=>n+signedAmount(e),0)===row.credit-row.debit;
     const status = matched ? 'Cocok dengan jurnal'
       : row.dateIssue || !row.date || matches.length ? 'Perlu verifikasi' : 'Belum tertaut ke jurnal';
-    if (matched) {
+    if (matched) for(const entry of matches) {
       addDocument(row.documents, {url:entry.url, label:entry.advance || 'Dokumen transaksi'});
       for (const report of entry.reports ?? []) {
         addDocument(row.documents, {url:report.url, label:report.number, origin:report.origin});
@@ -597,7 +698,14 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     if (!notes || bankIdentity(row.id) !== row.id) return '';
     const signature = bankNoteSignature(row.allocations);
     const history = [...(notes.get(row.id) ?? [])].sort((a,b) => b.at.localeCompare(a.at));
-    return `<details class="bank-notes"${url.searchParams.get('catatan') === row.id ? ' open' : ''}><summary>Catatan pemeriksaan${history.length ? ' (' + history.length + ')' : ''}</summary>
+    const plan=owner&&!row.matched&&history.some(n=>n.parts?.length)?archiveJournalPlan(projects,statementRows,entries,row.id):[];
+    const preview=plan.length?`<details><summary>Jurnal UM dan PJUM · ${plan.length} baris</summary>
+      <p>Semua pencairan terkait dan pengembalian mengikuti tanggal bank. Beban program mengikuti tanggal laporan PJUM.</p>
+      <ul>${plan.map(e=>`<li>${escape(e.date)} · ${escape(e.advance)} · ${escape(e.stage)} · ${escape(format.format(e.amount/100))}<br>Debit ${escape(e.debit)} · Kredit ${escape(e.credit)}</li>`).join('')}</ul>
+      <form method="post" action="/finance/journal/bank-note">${hidden('archiveBank',row.id)}${hidden('preview',JSON.stringify(plan))}
+      <button type="submit">Bukukan seluruh jurnal di atas</button></form></details>`:'';
+    return `<details class="bank-notes" ${url.searchParams.get('catatan') === row.id ? ' open' : ''}><summary>Catatan pemeriksaan${history.length ? ' (' + history.length + ')' : ''}</summary>
+      ${preview}
       ${owner ? issues.filter(x=>x.bank===row.id).map(x=>`<p>Alokasi tertahan · ${escape(x.reason)}</p>`).join('') : ''}
       ${history.length ? '<ul>' + history.map(note => `<li><small>${escape(note.by)} · ${escape(dateWib.format(new Date(note.at)))}
       ${note.parts ? ' · Alokasi PJUM' : ''}${note.signature !== signature ? ' · Versi mutasi sebelumnya' : ''}</small><p>${escape(note.text)}</p></li>`).join('') + '</ul>' : ''}
@@ -694,7 +802,7 @@ export async function bankSummary(env,history){
 }
 async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const {posted,postedCash,settlements}=await bankSources(env);
-  const postedPjum = view === 'rekonsiliasi-bank' ? [] : await postedPjumEntries(env);
+  const postedPjum = view === 'rekonsiliasi-bank' && !financeOwner(user) ? [] : await postedPjumEntries(env);
   if (view === 'rekonsiliasi-bank') {
     const bankRaw = await repaymentSetting(env, staffBankKey);
     const archive=await repaymentSetting(env,'finance_restoration_v1');
@@ -712,7 +820,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
     const {projects,allocationIssues} = hasAllocations || financeOwner(user)
       ? (await readIntegratedFinance(env, undefined, {reconcileAdvances:false})) : {projects:[],allocationIssues:[]};
     return bankReconciliation(history, openingRaw ? JSON.parse(openingRaw) : null,
-      [...posted, ...postedCash, ...settlements.flatMap(settlementLines), ...await readManualJournals(env)],
+      [...posted, ...postedCash, ...postedPjum, ...settlements.flatMap(settlementLines), ...await readManualJournals(env)],
       projects, url, financeDashboardAccess(user) ? await readBankNotes(env) : null,false,financeOwner(user),allocationIssues);
   }
   const isLedger = view === 'buku-besar';
@@ -724,6 +832,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const accountName = url.searchParams.get('akun') ?? '';
   const within = entry => (!from && !through) || (entry.date && (!from || entry.date >= from) && (!through || entry.date <= through));
   const labels = {posted:'Dibukukan', draft:'Draf', review:'Perlu verifikasi', all:'Semua status'};
+  const archiveIds=new Set(postedPjum.filter(e=>e.archiveBatch).map(e=>e.requestId));
   const draftIds = new Set(postedCash.filter(entry=>entry.stage===umStage).map(entry=>entry.requestId));
   const bankRaw = canPost && !isLedger ? await repaymentSetting(env,staffBankKey) : null;
   const statements = bankRaw ? JSON.parse(bankRaw).rows ?? [] : [];
@@ -734,7 +843,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
     const requests = new Map(project.requests.map(request => [request.id, request]));
     const classify = entry => ({...entry, project: project.id, request: requests.get(entry.requestId)});
     return [
-      ...journalPreview(project).entries.filter(entry=>(entry.stage!==umStage||!draftIds.has(entry.requestId))&&!postedDrafts.has(draftKey(entry))).map(classify),
+      ...journalPreview(project).entries.filter(entry=>!archiveIds.has(entry.requestId)&&(entry.stage!==umStage||!draftIds.has(entry.requestId))&&!postedDrafts.has(draftKey(entry))).map(classify),
       ...submittedJournalEntries(project.requests).map(entry => classify({...entry, stage:'PJUM menunggu persetujuan', underReview:true})),
     ];
   });
