@@ -1365,13 +1365,16 @@ function showOpeningTotals(rows, debit, credit, label) {
   const missing = rows.filter(row => !row.code.trim()).length;
   openingStatus.textContent = 'Debit ' + rupiahOpening.format(debit) + ' · Kredit ' + rupiahOpening.format(credit)
     + ' · ' + (debit === credit ? 'Seimbang' : 'Selisih ' + rupiahOpening.format(debit-credit))
-    + ' · ' + missing + ' dari ' + rows.length + ' pos tanpa kode akun · ' + label + ' belum dibukukan.';
+    + ' · ' + missing + ' dari ' + rows.length + ' pos tanpa kode akun · ' + label;
 }
-function showSavedDraft(draft) {
+function showSavedDraft(draft, activeId) {
   loadedOpening = draft;
-  if (openingActivate) openingActivate.disabled = !draft.rows.every(row => row.code.trim());
+  if (openingActivate) openingActivate.disabled = !!activeId || !draft.rows.every(row => row.code.trim());
   renderOpeningRows(draft.rows);
-  showOpeningTotals(draft.rows, draft.debit, draft.credit, 'Draf');
+  const label = !activeId ? 'Draf belum dibukukan.' : activeId === draft.id
+    ? 'Saldo awal ini sudah aktif di Buku Besar.'
+    : 'Buku Besar memakai versi saldo awal lain. Draf ini belum dibukukan.';
+  showOpeningTotals(draft.rows, draft.debit, draft.credit, label);
   openingSaved.textContent = 'Versi tersimpan: ' + new Date(draft.savedAt).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}) + ' WIB · ' + draft.savedBy;
 }
 openingActivate?.addEventListener('click', async () => {
@@ -1401,9 +1404,9 @@ document.getElementById('opening-load').addEventListener('click', async () => {
   openingStatus.textContent = '';
   openingSaved.textContent = '';
   try {
-    const {draft} = await openingRequest(openingYear.value);
-    if (draft) showSavedDraft(draft);
-    else openingSaved.textContent = 'Belum ada draf tersimpan untuk tahun tersebut.';
+    const {draft,activeId} = await openingRequest(openingYear.value);
+    if (draft) showSavedDraft(draft,activeId);
+    else openingSaved.textContent = activeId ? 'Saldo awal sudah aktif. Tidak ada draf tersimpan.' : 'Belum ada draf tersimpan untuk tahun tersebut.';
   } catch (error) { openingSaved.textContent = error.message; }
   finally { openingBusy = false; openingFile.disabled = false; openingPaste.disabled = false; }
 });
@@ -1414,9 +1417,9 @@ openingSave.addEventListener('click', async () => {
   openingFile.disabled = true;
   openingPaste.disabled = true;
   try {
-    const {draft} = await openingRequest(openingDraft.rows[0].date.slice(0,4), openingDraft);
+    const {draft,activeId} = await openingRequest(openingDraft.rows[0].date.slice(0,4), openingDraft);
     openingDraft = null;
-    showSavedDraft(draft);
+    showSavedDraft(draft,activeId);
   } catch (error) { openingSaved.textContent = error.message; openingSave.disabled = false; }
   finally { openingBusy = false; openingFile.disabled = false; openingPaste.disabled = false; }
 });
@@ -1469,7 +1472,7 @@ function previewOpeningCsv(source) {
     renderOpeningRows(rows);
     openingYear.value = rows[0].date.slice(0,4);
     if (debit === credit) { openingDraft = {rows}; openingSave.disabled = false; }
-    showOpeningTotals(rows, debit, credit, 'Pratinjau');
+    showOpeningTotals(rows, debit, credit, 'Pratinjau belum dibukukan.');
   } catch (error) { openingStatus.textContent = error.message; }
 }
 openingFile.addEventListener('change', async () => {

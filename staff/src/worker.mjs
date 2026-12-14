@@ -336,9 +336,13 @@ async function route(req,env,ctx){
       const year=url.searchParams.get('year')||'';
       if(!/^20\d{2}$/.test(year))fail(400,'Tahun saldo awal tidak valid.');
       const key='journal_opening_draft:'+year+':';
+      const activeOpeningId=async()=>{
+        const active=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind('journal_opening_active:'+year).first();
+        return active?JSON.parse(active.setting_value).id:null;
+      };
       if(req.method==='GET'){
         const row=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key LIKE ? ORDER BY setting_key DESC LIMIT 1').bind(key+'%').first();
-        return Response.json({draft:row?JSON.parse(row.setting_value):null,canEdit:financeOwner(u)},{headers});
+        return Response.json({draft:row?JSON.parse(row.setting_value):null,activeId:await activeOpeningId(),canEdit:financeOwner(u)},{headers});
       }
       if(req.method==='PUT'){
         if(!financeOwner(u)||req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Saldo awal ditetapkan oleh Direktur.');
@@ -371,7 +375,7 @@ async function route(req,env,ctx){
       const savedAt=new Date().toISOString(),id=crypto.randomUUID();
       const draft={id,savedAt,savedBy:u.email,year: Number(year),debit,credit,rows};
       await env.DB.prepare('INSERT INTO finance_settings (setting_key,setting_value) VALUES (?,?)').bind(key+savedAt+':'+id,JSON.stringify(draft)).run();
-      return Response.json({draft},{status:201,headers});
+      return Response.json({draft,activeId:await activeOpeningId()},{status:201,headers});
     }
     if(url.pathname==='/finance/journal/invoice-settlement')return postInvoiceSettlement(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/verified-advance')return postVerifiedAdvance(req,env,financeOwner(u)?u.email:null);
