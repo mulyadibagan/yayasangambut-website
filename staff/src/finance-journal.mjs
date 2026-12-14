@@ -1133,6 +1133,8 @@ export async function financeJournalRoute(req, env, {canPost = false, user = nul
   const options = data.projects.map(item =>
     `<option value="${escape(item.id)}"${item === project ? ' selected' : ''}>${escape(item.id)}</option>`).join('');
   const dateCell = entry => escape(entry.date || 'Belum terverifikasi')+
+    (!entry.date&&entry.stage==='Realisasi PJUM'&&requests.get(entry.requestId)?.dateCheck
+      ? '<br><small>'+escape(requests.get(entry.requestId).dateCheck)+'</small>':'')+
     (entry.stage==='Realisasi PJUM'&&entry.reports.length===1&&entry.reports[0].documentSource
       ? '<br>'+sourceLink('Tanggal dokumen',entry.reports[0].documentSource,url.origin):'');
   const rows = entries.map(entry => `<tr>
