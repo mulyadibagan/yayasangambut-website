@@ -1,4 +1,4 @@
-import {archiveMatches,reviewedArchiveLinks} from './pjum-match.mjs';
+import {bankNoteSignature,archiveMatches,reviewedArchiveLinks} from './pjum-match.mjs';
 import {financeDashboardAccess,financeOwner} from './finance-access.mjs';
 
 const parse=v=>typeof v==='string'?JSON.parse(v):v;
@@ -118,6 +118,43 @@ function bankDay(value){
  return date.getUTCMonth()===month&&date.getUTCFullYear()===year?date.toISOString().slice(0,10):null;
 }
 
+// Owner-reviewed assignment only for archived reports without a document link.
+// Validate every part against independent credit evidence before using any part.
+function reviewedGroup(um,reports,history,list,project,total){
+ const empty=new Map();
+ const header='Setoran PJUM gabungan | '+project+' | '+um.id;
+ const notes=(history?.groupNotes||[]).filter(n=>!n.parts&&financeOwner({role:'admin',email:n.by})&&
+  n.text?.split(/\r?\n/)[0]===header).sort((a,b)=>b.at.localeCompare(a.at));
+ const note=notes[0];
+ if(!note||notes[1]?.at===note.at||reports.length<2||!isPaid(um)||um.workflowId)return empty;
+ const lines=note.text.split(/\r?\n/).slice(1);
+ const paid=bankDay(um.paymentDate||um.bankDate);
+ const debits=history.rows.filter(b=>b.date===paid&&b.debit===total&&financeProject(b.project)===project);
+ const debit=debits[0];
+ if(!paid||lines.length!==reports.length||debits.length!==1||debit.id!==note.bankId||
+    debit.credit!==0||debit.dateIssue||!norm(debit.reference)||note.signature!==bankNoteSignature([debit])||
+    (um.paymentReference&&norm(um.paymentReference)!==norm(debit.reference))||
+    history.rows.filter(b=>b.id.split(':').slice(0,2).join(':')===debit.id).length!==1||
+    history.allocations?.some(n=>n.bankId===debit.id))return empty;
+ const result=new Map(),ids=new Set();
+ let sum=0;
+ for(const line of lines){
+  const [id,actual,key,amount,url,...rest]=line.split('|').map(x=>x.trim());
+  const r=reports.find(x=>x.id===id);
+  if(rest.length||!r||!isApproved(r)||r.workflowId||r.workflowStatus||r.documentUrl||r.sourceVerifiedReturn||
+     result.has(id)||ids.has(key)||!/^\d{4}:\d+$/.test(key)||!reportFile(url)||
+     ![actual,amount].every(x=>/^[1-9]\d*$/.test(x)&&Number.isSafeInteger(x*100))||
+     cents(r.actualAmount??r.amount)!==actual*100)return empty;
+  const share=actual*100+amount*100;
+  if((r.advanceAmount&&cents(r.advanceAmount)!==share)||(r.bankAmount&&cents(r.bankAmount)!==amount*100))return empty;
+  const mapped={...r,documentUrl:url};
+  const b=linkedReturn(mapped,history,list.map(x=>x===r?mapped:x),project,amount*100);
+  if(!b||b.id!==key||b.date<paid||(r.bankDate&&bankDay(r.bankDate)!==b.date))return empty;
+  result.set(id,b);ids.add(key);sum+=share;
+ }
+ return sum===total?result:empty;
+}
+
 export function integrateFinance(archive,workflows,history,approvalEvents=[]){
  const approvalDates=new Map(approvalEvents.map(event=>[event.request_id,event.created_at]));
  const records=new Map(archive.map(raw=>{const r=financeRecord(raw);return [r.id,r];})),warnings=[];
@@ -188,8 +225,9 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
    settlements.push({kind,reportId:report.id,amount,date:bankDay(date),reference:reference||null});
   };
   // Match a complete group only. Never infer individual shares from the combined debit.
-  const linkedGroup=new Map();
-  if(history?.rows && reports.length>1 && approved.length===reports.length && isPaid(um) &&
+  const linkedGroup=reviewedGroup(um,reports,history,list,g.id,a);
+  if(reports.some(r=>matchedArchives.has(r.id))||[...linkedGroup.values()].some(b=>usedRefunds.has(b.id)||allocatedReturns.has(b.id)))linkedGroup.clear();
+  if(!linkedGroup.size && history?.rows && reports.length>1 && approved.length===reports.length && isPaid(um) &&
      reports.every(r=>r.id && !r.workflowId && !r.sourceVerifiedReturn && !matchedArchives.get(r.id) &&
        cents(r.advanceAmount)>cents(r.actualAmount??r.amount) && cents(r.actualAmount??r.amount)>0) &&
      reports.reduce((sum,r)=>sum+cents(r.advanceAmount),0)===a){
@@ -216,7 +254,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
     if(matched.length===1&&!usedRefunds.has(matched[0].id)){addSettlement('reimbursement',r,shortfall,!matched[0].dateIssue&&matched[0].date,matched[0].reference);usedRefunds.add(matched[0].id);}
     else warnings.push({id:r.id,reason:'Pelunasan kekurangan belum cocok dengan mutasi bank.'});
    }
-   const expected=Math.max(0,cents(r.advanceAmount??um.amount)-cents(r.actualAmount??r.amount));if(!expected)continue;
+   const expected=linkedGroup.get(r.id)?.credit??Math.max(0,cents(r.advanceAmount??um.amount)-cents(r.actualAmount??r.amount));if(!expected)continue;
    const linked=linkedGroup.get(r.id);
    if(linked){
     addSettlement('refund',r,expected,linked.date,linked.reference);
@@ -310,8 +348,10 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
  const sourceMetadata=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_archive_metadata_v1'").first();
  const history=setting?JSON.parse(setting.setting_value):null;
  if(history){
-  const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' AND json_type(setting_value, '$.parts')='array'").first();
-  history.allocations=JSON.parse(notes?.allocations||'[]').map(n=>JSON.parse(n)).filter(n=>Array.isArray(n?.parts)&&financeOwner({role:'admin',email:n.by}));
+  const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' AND (json_type(setting_value, '$.parts')='array' OR json_extract(setting_value,'$.text') LIKE 'Setoran PJUM gabungan | %')").first();
+  const bankNotes=JSON.parse(notes?.allocations||'[]').map(n=>JSON.parse(n));
+  history.groupNotes=bankNotes.filter(n=>!n?.parts&&n?.text?.startsWith('Setoran PJUM gabungan | '));
+  history.allocations=bankNotes.filter(n=>Array.isArray(n?.parts)&&financeOwner({role:'admin',email:n.by}));
   const config=reconciliation?JSON.parse(reconciliation.setting_value):{};
   history.verifiedReturns=[...(config.umReturns||[]),...(config.reportedUmReturns||[])];
  }

@@ -19,3 +19,16 @@ test('incomplete, ambiguous and conflicting evidence leaves the group open',()=>
   assert.equal(run([debit,one,{...two,...patch}]).refund,0);
  for(const rows of [[one,two],[debit,one,two,{...two,id:'2026:21'}],[debit,one]])assert.equal(run(rows).refund,0);
 });
+
+import {bankNoteSignature} from '../src/pjum-match.mjs';
+test('reviewed group resolves unlinked reports by ID, never by list order',()=>{
+ const archived=reports.map(({documentUrl,advanceAmount,...r})=>r).reverse();
+ const text=['Setoran PJUM gabungan | PPCF | u',...reports.map((r,i)=>
+  [r.id,r.actualAmount,[one,two][i].id,[23000,249500][i],r.documentUrl].join(' | '))].join('\n');
+ const note={text,bankId:debit.id,by:'mulyadi@yayasangambut.org',signature:bankNoteSignature([debit]),at:'2026-12-14'};
+ const check=(change={},rows=[debit,two,one])=>integrateFinance([um,...archived],[],{rows,groupNotes:[{...note,...change}]}).projects[0].requests[0];
+ assert.equal(check().refund,27250000);
+ assert.equal(check().outstanding,0);
+ for(const change of [{text:text.replace('23000','23001')},{text:text.replace(two.id,one.id)},{by:'other@example.org'},{signature:'old'},{text:text.replace('p0','p1')}])assert.equal(check(change).refund,0);
+ assert.equal(check({},[debit,one,{...two,evidence:[]}]).refund,0);
+});
