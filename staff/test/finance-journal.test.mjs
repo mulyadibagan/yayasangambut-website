@@ -65,7 +65,7 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
       const value = {'finance_bank_history_v1': history, 'journal_opening_active:2026': opening}[key];
       return {first: async () => value ? {setting_value: JSON.stringify(value)} : null};
     }};
-    if (sql.includes("GLOB 'journal_bank_posting:*'")) return {
+    if (!sql.includes('json_group_array') && sql.includes("GLOB 'journal_bank_posting:*'")) return {
       all: async () => ({results: postings.map(value => ({setting_value: JSON.stringify(value)}))}),
     };
     if (sql.includes('journal_manual:') || sql.includes('yg_advance_requests')) return {all: async () => ({results: []})};
