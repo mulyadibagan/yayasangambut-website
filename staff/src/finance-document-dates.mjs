@@ -9,9 +9,12 @@ const day=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Da
 // Only annotate the journal preview. Never change approval status, payment or posting eligibility.
 export function applyDocumentDates(projects, rows, notes, today){
  for(const project of projects)for(const r of project.requests){
+  if(r.reports.length<2)continue;
+  r.dateCheck='Periksa status, tanggal pencairan, dan keseimbangan laporan.';
   if(!r.paid||!r.id||!day(r.paymentDate)||r.reports.length<2||r.underReview||r.draft||
      r.reports.some(x=>!x.approved||!x.id||x.workflowStatus||x.approvalDate)||
      r.approved+r.refund!==r.amount||r.reimbursement)continue;
+  r.dateCheck='Periksa kesesuaian debit, proyek dan referensi bank.';
   const matches=rows.filter(b=>financeProject(b.project)===project.id&&b.date===r.paymentDate&&b.debit===r.amount);
   const b=matches[0];
   if(matches.length!==1||b.dateIssue||b.credit!==0||!b.id||!b.reference||
@@ -19,11 +22,13 @@ export function applyDocumentDates(projects, rows, notes, today){
   const bank=physical(b.id);
   if(rows.filter(x=>physical(x.id)===bank).length!==1)continue;
   const header=prefix+project.id+' | '+r.id;
+  r.dateCheck='Periksa catatan direktur untuk '+bank+' dengan judul '+header;
   const list=(notes.get(bank)||[]).filter(n=>financeOwner({role:'admin',email:n.by})&&
-    !n.parts&&n.text?.split('\n')[0]===header).sort((a,b)=>b.at.localeCompare(a.at));
+    !n.parts&&n.text?.split(/\r\n?|\n/)[0]===header).sort((a,b)=>b.at.localeCompare(a.at));
   const n=list[0];
   if(!n||list[1]?.at===n.at||n.signature!==bankNoteSignature([b]))continue;
-  const lines=n.text.split('\n').slice(1);
+  r.dateCheck='Periksa jumlah laporan, ID, nilai, tanggal dan tautan unik pada catatan '+bank+'.';
+  const lines=n.text.split(/\r\n?|\n/).slice(1);
   if(lines.length!==r.reports.length)continue;
   const dates=new Map(),files=new Set();
   for(const line of lines){
@@ -35,7 +40,10 @@ export function applyDocumentDates(projects, rows, notes, today){
    dates.set(id,{documentDate:date,documentSource:url});
    files.add(file);
   }
-  if(dates.size===r.reports.length)r.reports=r.reports.map(x=>({...x,...dates.get(x.id)}));
+  if(dates.size===r.reports.length){
+   delete r.dateCheck;
+   r.reports=r.reports.map(x=>({...x,...dates.get(x.id)}));
+  }
  }
 }
 
