@@ -30,3 +30,11 @@ test('reject altered, ambiguous, revoked or unauthorized dates as a set',()=>{
  assert.equal(run([note],[bank,bank]).length,4);
  assert.equal(run([note,{...note,at:'2026-06-11',text:text.split('\n')[0]+'\nCABUT'}]).length,4);
 });
+test('browser form line endings match the same reports, including later cancellation',()=>{
+ for(const sep of ['\r\n','\r']){
+  const form={...note,text:text.replaceAll('\n',sep)};
+  assert.deepEqual(run([form]),run());
+  const cancel={...note,at:'2026-06-11',text:text.split('\n')[0]+sep+'CABUT'};
+  assert.equal(run([note,cancel]).length,4);
+ }
+});
