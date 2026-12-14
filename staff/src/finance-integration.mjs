@@ -120,39 +120,51 @@ function bankDay(value){
 
 // Owner-reviewed assignment only for archived reports without a document link.
 // Validate every part against independent credit evidence before using any part.
-function reviewedGroup(um,reports,history,list,project,total){
+function reviewedGroup(um,reports,history,list,project,total,issues){
+ const reject=(reason,r=um)=>{
+  issues.set(r.id,'Setoran gabungan '+r.id+' · '+reason);
+  return empty;
+ };
  const empty=new Map();
  const header='Setoran PJUM gabungan | '+project+' | '+um.id;
  const notes=(history?.groupNotes||[]).filter(n=>!n.parts&&financeOwner({role:'admin',email:n.by})&&
   n.text?.split(/\r?\n/)[0]===header).sort((a,b)=>b.at.localeCompare(a.at));
  const note=notes[0];
- if(!note||notes[1]?.at===note.at||reports.length<2||!isPaid(um)||um.workflowId)return empty;
+ if(!note||reports.length<2)return empty;
+ if(notes[1]?.at===note.at||!isPaid(um)||um.workflowId)return reject('Periksa versi catatan dan status pencairan UM.');
  const lines=note.text.split(/\r?\n/).slice(1);
  const paid=bankDay(um.paymentDate||um.bankDate);
  const debits=history.rows.filter(b=>b.date===paid&&b.debit===total&&financeProject(b.project)===project);
  const debit=debits[0];
- if(!paid||lines.length!==reports.length||debits.length!==1||debit.id!==note.bankId||
+ if(lines.length!==reports.length)return reject('Jumlah baris catatan berbeda dari jumlah laporan.');
+ if(!paid||debits.length!==1)return reject('Tanggal dan nominal tidak menunjuk satu debit asal.');
+ if(debit.id!==note.bankId||
     debit.credit!==0||debit.dateIssue||!norm(debit.reference)||note.signature!==bankNoteSignature([debit])||
     (um.paymentReference&&norm(um.paymentReference)!==norm(debit.reference))||
     history.rows.filter(b=>b.id.split(':').slice(0,2).join(':')===debit.id).length!==1||
-    history.allocations?.some(n=>n.bankId===debit.id))return empty;
+    history.allocations?.some(n=>n.bankId===debit.id))return reject('Periksa referensi, versi dan alokasi debit asal.');
  const result=new Map(),ids=new Set();
  let sum=0;
  for(const line of lines){
   const [id,actual,key,amount,url,...rest]=line.split('|').map(x=>x.trim());
   const r=reports.find(x=>x.id===id);
-  if(rest.length||!r||!isApproved(r)||r.workflowId||r.workflowStatus||r.documentUrl||r.sourceVerifiedReturn||
+  if(!r)return reject('ID laporan tidak ditemukan pada UM ini.');
+  if(r.documentUrl)return reject('Laporan sudah memiliki tautan. Periksa kesesuaian berkas dengan bukti setoran.',r);
+  if(!isApproved(r)||r.workflowId||r.workflowStatus||r.sourceVerifiedReturn)return reject('Periksa persetujuan, alur pengajuan atau setoran yang sudah tercatat.',r);
+  if(rest.length||
      result.has(id)||ids.has(key)||!/^\d{4}:\d+$/.test(key)||!reportFile(url)||
      ![actual,amount].every(x=>/^[1-9]\d*$/.test(x)&&Number.isSafeInteger(x*100))||
-     cents(r.actualAmount??r.amount)!==actual*100)return empty;
+     cents(r.actualAmount??r.amount)!==actual*100)return reject('Periksa format, duplikasi ID dan nominal realisasi.',r);
   const share=actual*100+amount*100;
-  if((r.advanceAmount&&cents(r.advanceAmount)!==share)||(r.bankAmount&&cents(r.bankAmount)!==amount*100))return empty;
+  if(r.advanceAmount&&cents(r.advanceAmount)!==share)return reject('Nilai UM pada laporan berbeda dari realisasi ditambah setoran.',r);
+  if(r.bankAmount&&cents(r.bankAmount)!==amount*100)return reject('Nominal bank pada arsip berbeda dari setoran.',r);
   const mapped={...r,documentUrl:url};
   const b=linkedReturn(mapped,history,list.map(x=>x===r?mapped:x),project,amount*100);
-  if(!b||b.id!==key||b.date<paid||(r.bankDate&&bankDay(r.bankDate)!==b.date))return empty;
+  if(!b)return reject('Periksa keunikan bukti, proyek, referensi dan pemakaian mutasi '+key+'.',r);
+  if(b.id!==key||b.date<paid||(r.bankDate&&bankDay(r.bankDate)!==b.date))return reject('ID atau tanggal setoran berbeda dari arsip.',r);
   result.set(id,b);ids.add(key);sum+=share;
  }
- return sum===total?result:empty;
+ return sum===total?result:reject('Total realisasi dan setoran berbeda dari nilai debit.');
 }
 
 export function integrateFinance(archive,workflows,history,approvalEvents=[]){
@@ -225,7 +237,8 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
    settlements.push({kind,reportId:report.id,amount,date:bankDay(date),reference:reference||null});
   };
   // Match a complete group only. Never infer individual shares from the combined debit.
-  const linkedGroup=reviewedGroup(um,reports,history,list,g.id,a);
+  const issues=new Map();
+  const linkedGroup=reviewedGroup(um,reports,history,list,g.id,a,issues);
   if(reports.some(r=>matchedArchives.has(r.id))||[...linkedGroup.values()].some(b=>usedRefunds.has(b.id)||allocatedReturns.has(b.id)))linkedGroup.clear();
   if(!linkedGroup.size && history?.rows && reports.length>1 && approved.length===reports.length && isPaid(um) &&
      reports.every(r=>r.id && !r.workflowId && !r.sourceVerifiedReturn && !matchedArchives.get(r.id) &&
@@ -296,7 +309,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
    const matched=(history?.rows||[]).filter(b=>reference&&norm(b.reference)===norm(reference)&&financeProject(b.project)===g.id&&b.credit===expected);
    if(matched.length===1&&!usedRefunds.has(matched[0].id)&&!allocatedReturns.has(matched[0].id)){addSettlement('refund',r,expected,!matched[0].dateIssue&&matched[0].date,matched[0].reference);usedRefunds.add(matched[0].id);}
    else if(!history&&r.bankStatus==='Cocok'&&cents(r.bankAmount)===expected&&!usedRefunds.has('archive:'+reference)){addSettlement('refund',r,expected,r.bankDate,reference);usedRefunds.add('archive:'+reference);}
-   else warnings.push({id:r.id,reason:'Pengembalian sisa UM belum cocok dengan mutasi bank.'});
+   else warnings.push({id:r.id,reason:issues.get(r.id)||issues.get(um.id)||(issues.size?[...issues.values()][0]:'Pengembalian sisa UM belum cocok dengan mutasi bank.')});
   }
   const candidate=review.length===1&&review[0];
   const auto=candidate&&matchedArchives.get(candidate.id);

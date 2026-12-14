@@ -32,3 +32,14 @@ test('reviewed group resolves unlinked reports by ID, never by list order',()=>{
  for(const change of [{text:text.replace('23000','23001')},{text:text.replace(two.id,one.id)},{by:'other@example.org'},{signature:'old'},{text:text.replace('p0','p1')}])assert.equal(check(change).refund,0);
  assert.equal(check({},[debit,one,{...two,evidence:[]}]).refund,0);
 });
+
+test('explain archived share mismatch without changing the settlement',()=>{
+ const note={text:['Setoran PJUM gabungan | PPCF | u',...reports.map((r,i)=>
+  [r.id,r.actualAmount,[one,two][i].id,[23000,249500][i],r.documentUrl].join(' | '))].join('\r\n'),
+  bankId:debit.id,by:'mulyadi@yayasangambut.org',signature:bankNoteSignature([debit]),at:'2026-12-14'};
+ const data=integrateFinance([um,...reports.map(r=>({...r,documentUrl:null,advanceAmount:um.amount}))],[],
+  {rows:[one,two,debit],groupNotes:[note]});
+ assert.equal(data.projects[0].requests[0].refund,0);
+ assert.match(data.warnings[0].reason,/Nilai UM pada laporan/);
+ assert.ok(!JSON.stringify(data.warnings).includes('https://'));
+});
