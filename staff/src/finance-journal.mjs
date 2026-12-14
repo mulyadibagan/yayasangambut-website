@@ -1,3 +1,4 @@
+import {groupedPlan} from './finance-grouped-posting.mjs';
 import {applyDocumentDates,splitRealizations} from './finance-document-dates.mjs';
 import {bankNoteSignature,parseAllocation,allocationSignature} from './pjum-match.mjs';
 import {projectEvidence,parseRestoration} from './restoration.mjs';
@@ -488,12 +489,20 @@ export function archiveJournalPlan(projects,rows,existing,seed){
 export async function writeArchiveJournal(env,plan,bankRaw,version,email){
  if(!plan.length)return false;
  const seen=new Set(),at=new Date().toISOString();
- const batch=plan.map(e=>{
+ const grouped=new Map(),batch=[];
+ for(const e of plan){
   const posted={...e,posted:true,postedAt:at,postedBy:email,archiveBatch:true};
   const key=e.bankId?umPostingPrefix+e.bankId+(seen.has(e.bankId)?':part:'+e.requestId:''):pjumPostingPrefix+e.requestId;
   seen.add(e.bankId);
-  return [key,JSON.stringify(e.bankId?posted:[posted])];
- });
+  if(e.bankId)batch.push([key,JSON.stringify(posted)]);
+  else{
+   if(!grouped.has(key))grouped.set(key,[]);
+   const lines=grouped.get(key);
+   if(lines.some(l=>l.source===posted.source))return false;
+   lines.push(posted);
+  }
+ }
+ for(const [key,lines] of grouped)batch.push([key,JSON.stringify(lines)]);
  // One SQLite statement. A key collision aborts the entire insert.
  const result=await env.DB.prepare(`INSERT INTO finance_settings(setting_key,setting_value)
  SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)
@@ -536,7 +545,10 @@ export function refundReview(projects,rows,existing,id){
  const used=(row,key)=>existing.some(e=>bankIdentity(e.bankId)===key||
   (e.date===row.date&&e.amount===(row.credit||row.debit)&&(row.credit?e.debit:e.credit)==='1102 · Bank'));
  if(used(b,id))return hold('Periksa jurnal bank yang sudah ada.');
- if(r.reports.length>1)return hold(groupedRefundReview(project,r,rows));
+ if(r.reports.length>1){
+  const plan=groupedPlan(projects,project,r,rows,existing,id);
+  return plan.length?{plan}:hold(r.dateCheck||groupedRefundReview(project,r,rows));
+ }
  const report=r.reports.find(v=>v.id===item.reportId);
  if(!r.id||!r.paid||!report?.approved||!report.url||r.reports.length!==1||r.underReview||r.draft)
   return hold('Periksa pencairan UM, persetujuan dan dokumen PJUM.');
@@ -635,8 +647,9 @@ async function postArchiveJournal(env,user,body,reply){
  }
  if(body.has('refundBank')){
   const id=body.get('refundBank');
-  plan=refundReview(projects,JSON.parse(raw).rows,existing,id)?.plan??[];
-  const notes=await readBankNotes(env);
+  const notes=await readBankNotes(env),rows=JSON.parse(raw).rows;
+  applyDocumentDates(projects,rows,notes,dateWib.format(new Date()));
+  plan=refundReview(projects,rows,existing,id)?.plan??[];
   if(plan.some(e=>e.bankId&&notes.get(e.bankId)?.some(n=>n.parts?.length)))return reply('Periksa alokasi arsip.',409);
  }else plan=archiveJournalPlan(projects,JSON.parse(raw).rows,existing,body.get('archiveBank'));
  if(!plan.length||JSON.stringify(plan)!==body.get('preview'))return reply('Data berubah atau sudah dibukukan. Muat ulang rekonsiliasi.',409);
@@ -844,7 +857,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
       ${preview}
       ${refund?refund.reason||blocked?`<p>Pengembalian UM · ${escape(refund.reason||'Periksa alokasi arsip dan periode.')}</p>`:
       `<details><summary>Jurnal pengembalian UM · ${refund.plan.length} baris</summary>
-      <ul>${refund.plan.map(e=>`<li>${escape(e.date)} · ${escape(e.advance)} · ${escape(e.stage)} · ${bankMoney(e.amount)}<br>Debit ${escape(e.debit)} · Kredit ${escape(e.credit)}</li>`).join('')}</ul>
+      <ul>${refund.plan.map(e=>`<li>${escape(e.date)} · ${escape(e.reports?.[0]?.number||e.advance)} · ${escape(e.stage)} · ${bankMoney(e.amount)}<br>Debit ${escape(e.debit)} · Kredit ${escape(e.credit)}</li>`).join('')}</ul>
       <form method="post" action="/finance/journal/bank-note">${hidden('refundBank',row.id)}${hidden('preview',JSON.stringify(refund.plan))}
       <button type="submit">Bukukan jurnal pengembalian di atas</button></form></details>`:''}
       ${salary?`<details><summary>Bukukan gaji arsip</summary>
@@ -973,9 +986,11 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
     });
     const {projects,allocationIssues} = hasAllocations || financeOwner(user)
       ? (await readIntegratedFinance(env, undefined, {reconcileAdvances:false,includeApprovalEvents:financeOwner(user)})) : {projects:[],allocationIssues:[]};
+    const bankNotes=financeDashboardAccess(user)?await readBankNotes(env):null;
+    if(financeOwner(user)&&bankRaw&&bankNotes)applyDocumentDates(projects,JSON.parse(bankRaw).rows,bankNotes,dateWib.format(new Date()));
     return bankReconciliation(history, openingRaw ? JSON.parse(openingRaw) : null,
       [...posted, ...postedCash, ...postedPjum, ...settlements.flatMap(settlementLines), ...await readManualJournals(env)],
-      projects, url, financeDashboardAccess(user) ? await readBankNotes(env) : null,false,financeOwner(user),allocationIssues);
+      projects, url, bankNotes,false,financeOwner(user),allocationIssues);
   }
   const isLedger = view === 'buku-besar';
   const status = ['posted', 'draft', 'review', 'all'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'posted';
