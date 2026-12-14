@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {integrateFinance,groupedRefundReview} from './finance-integration.mjs';
+import {refundAliases,integrateFinance,groupedRefundReview} from './finance-integration.mjs';
 const number='02/YG_PPR/06/26';
 const um={id:'a',type:'UM',documentNumber:number,project:'PENABULU',amount:50000000};
 const other={...um,id:'b',project:'RESTO'};
@@ -42,3 +42,20 @@ for(const change of [{project:'RESTO'},{credit:21000001},{dateIssue:true},{date:
 assert.equal(checkDate([credit,{...credit,id:'2026:54'}]),null);
 assert.equal(checkDate([credit],{verifiedReturns:[{index:53,pjumId:'different'}]}),null);
 assert.equal(checkDate([credit],{}, {...child,bankDate:'2026-05-21'}),'2026-05-21');
+
+const copy=url.replace('abc','def');
+const copied={...credit,evidence:[{url:copy}]};
+const keys=new Set();
+for(const link of [url,copy]){
+ const bytes=new TextEncoder().encode(link.split('/d/')[1].split('/')[0]);
+ keys.add(Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex'));
+}
+const aliases=await refundAliases([child],[copied],keys);
+assert.equal(aliases.size,2);
+assert.equal(checkDate([copied]),null);
+assert.equal(checkDate([copied],{refundAliases:aliases}),credit.date);
+assert.equal(checkDate([copied,{...credit,id:'2026:54'}],{refundAliases:aliases}),null);
+assert.equal(checkDate([{...copied,project:'RESTO'}],{refundAliases:aliases}),null);
+assert.equal(checkDate([copied],{refundAliases:aliases,verifiedReturns:[{index:53,pjumId:'other'}]}),null);
+assert.equal(checkDate([copied],{refundAliases:aliases},{...child,bankReference:'other'}),null);
+assert.equal((await refundAliases([child],[copied])).size,0);
