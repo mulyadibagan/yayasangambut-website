@@ -105,6 +105,19 @@ function linkedReturn(r,history,list,project,amount){
  return b;
 }
 
+// Date-only bank evidence has no time zone. Keep timestamps for the WIB formatter.
+const monthsID = 'jan januari|feb februari|mar maret|apr april|mei|jun juni|jul juli|agu ags agt agustus|sep sept september|okt oktober|nov november|des desember'.split('|');
+function bankDay(value){
+ if(typeof value!=='string')return value||null;
+ const parts=/^(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})$/i.exec(value.trim());
+ if(!parts)return value||null;
+ const month=monthsID.findIndex(names=>names.split(' ').includes(parts[2].toLowerCase()));
+ if(month<0)return value;
+ const day=Number(parts[1]),year=Number(parts[3]);
+ const date=new Date(Date.UTC(year,month,day));
+ return date.getUTCMonth()===month&&date.getUTCFullYear()===year?date.toISOString().slice(0,10):null;
+}
+
 export function integrateFinance(archive,workflows,history,approvalEvents=[]){
  const approvalDates=new Map(approvalEvents.map(event=>[event.request_id,event.created_at]));
  const records=new Map(archive.map(raw=>{const r=financeRecord(raw);return [r.id,r];})),warnings=[];
@@ -172,7 +185,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
   const settlements=[];
   const addSettlement=(kind,report,amount,date,reference)=>{
    if(kind==='refund')refund+=amount;else reimbursement+=amount;
-   settlements.push({kind,reportId:report.id,amount,date:date||null,reference:reference||null});
+   settlements.push({kind,reportId:report.id,amount,date:bankDay(date),reference:reference||null});
   };
   for(const r of reports.filter(p=>!['Draf','Ditolak','Dibatalkan'].includes(p.status))){
    const shortfall=Math.max(0,cents(r.actualAmount??r.amount)-cents(r.advanceAmount??um.amount));
@@ -240,7 +253,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
   const reportingStatus=review.length?'Dalam pemeriksaan':reports.some(r=>r.status==='Perlu Revisi')?'Perlu revisi':reports.some(r=>r.status==='Draf')?'Draf PJUM':approved.some(r=>r.autoApproval)?'PJUM disetujui otomatis':approved.length?'PJUM disetujui':reports.length?'Status PJUM perlu diperiksa':'PJUM belum tercatat';
   const reported=realized+pending;
   const pairedReports=reports.map(r=>({id:r.id,number:r.documentNumber||r.pjumNumber||r.id,date:r.submittedAt||null,approvalDate:r.approvalDate||null,...(r.autoApproval?{autoApproval:r.autoApproval}:{}),status:r.status,workflowStatus:r.workflowStatus||null,amount:cents(r.actualAmount??r.amount),approved:isApproved(r),submitted:isApproved(r)||review.includes(r),url:r.workflowId?'/finance/advances?id='+r.workflowId:r.documentUrl||null}));
-  g.requests.push({id:um.id,number:um.documentNumber||um.code||um.id,title:um.title,submitter:um.submitter,date:um.submittedAt||null,paymentDate:um.paymentDate||(um.bankStatus==='Cocok'&&cents(um.bankAmount)===a?um.bankDate:null)||null,paymentReference:um.paymentReference||(um.bankStatus==='Cocok'&&cents(um.bankAmount)===a?um.bankReference:null)||null,reportingStatus,status:um.workflowStatus||um.status,amount:a,paid,approved:realized,underReview:pending,draft,reported,reports:pairedReports,refund,reimbursement,settlements,unaccounted:paid?Math.max(0,a-reported-refund):0,difference:paid&&pairedReports.some(r=>r.submitted)?a-reported:null,outstanding:paid?Math.max(0,a-realized-refund):0,url:um.workflowId?'/finance/advances?id='+um.workflowId:um.documentUrl||null,
+  g.requests.push({id:um.id,number:um.documentNumber||um.code||um.id,title:um.title,submitter:um.submitter,date:um.submittedAt||null,paymentDate:bankDay(um.paymentDate||(um.bankStatus==='Cocok'&&cents(um.bankAmount)===a?um.bankDate:null)),paymentReference:um.paymentReference||(um.bankStatus==='Cocok'&&cents(um.bankAmount)===a?um.bankReference:null)||null,reportingStatus,status:um.workflowStatus||um.status,amount:a,paid,approved:realized,underReview:pending,draft,reported,reports:pairedReports,refund,reimbursement,settlements,unaccounted:paid?Math.max(0,a-reported-refund):0,difference:paid&&pairedReports.some(r=>r.submitted)?a-reported:null,outstanding:paid?Math.max(0,a-realized-refund):0,url:um.workflowId?'/finance/advances?id='+um.workflowId:um.documentUrl||null,
    ...advanceDocuments(um,a)});
  }
  const linked=new Set(list.filter(r=>r.type==='UM').map(r=>r.id));
