@@ -1,3 +1,4 @@
+import {applyDocumentDates,splitRealizations} from './finance-document-dates.mjs';
 import {bankNoteSignature,parseAllocation,allocationSignature} from './pjum-match.mjs';
 import {projectEvidence,parseRestoration} from './restoration.mjs';
 import {bankIdentity, monthlyPayrollPayments, payrollBankEntries, bankFeeEntries, pjumRecognition, pjumBankEntries} from './finance-monthly-sources.mjs';
@@ -79,7 +80,10 @@ export function journalPreview(project) {
     const approvalDates = approvedReports.map(report => evidenceDate(report.approvalDate));
     const approvalDate = approvalDates.every(date => date && date === approvalDates[0])
       ? approvalDates[0] : null;
-    add('Realisasi PJUM', expense, advance, appliedAdvance, approvedReports, approvalDate);
+    const parts=splitRealizations(request,approvedReports);
+    if(parts){
+      for(const {report,date} of parts)add('Realisasi PJUM',expense,advance,report.amount,[report],date);
+    }else add('Realisasi PJUM', expense, advance, appliedAdvance, approvedReports, approvalDate);
     add('Selisih lebih PJUM', expense, payable, request.approved - appliedAdvance, approvedReports, approvalDate);
     for (const settlement of request.settlements ?? [
       {kind: 'refund', amount: request.refund}, {kind: 'reimbursement', amount: request.reimbursement},
@@ -859,6 +863,12 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
           .filter(([name]) => bankNoteFilters.includes(name)).map(([name,value]) => hidden(name,value)).join('')}
         <label>Catatan baru<textarea name="note" required maxlength="1000" rows="2"></textarea></label>
         <button type="submit">Simpan catatan</button>
+        ${owner && row.allocations.length===1 && row.allocations[0].debit>0 ? `<details><summary>Tanggal dokumen PJUM gabungan</summary>
+        <p>Untuk usulan jurnal arsip yang sudah disetujui, isi baris pertama dengan format berikut.</p>
+        <code>Tanggal dokumen PJUM | KODE PROYEK | ID UM</code>
+        <p>Lanjutkan satu baris per laporan. Gunakan rupiah tanpa pemisah dan tautan Drive /edit atau /view tanpa parameter.</p>
+        <code>ID PJUM | Rupiah | YYYY-MM-DD | Tautan</code>
+        <p>Pilih Simpan catatan. Untuk membatalkan, simpan judul yang sama dengan baris kedua CABUT. Tidak mengubah status atau membukukan transaksi.</p></details>` : ''}
         ${owner && row.allocations.every(b=>b.debit>0) ? `<details><summary>Verifikasi alokasi PJUM arsip · ${escape(row.id)}</summary>
         <p>Isi catatan di atas satu baris per UM. Gunakan rupiah tanpa pemisah. Untuk pencairan bertahap, ulangi data laporan yang sama di setiap mutasi.</p>
         <p>Proyek | Nomor UM | Bagian pencairan | Total realisasi PJUM | Tanggal laporan YYYY-MM-DD | Tautan Drive laporan | ID pengembalian (tahun:nomor atau -)</p>
@@ -982,12 +992,13 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const statements = bankRaw ? JSON.parse(bankRaw).rows ?? [] : [];
   const used = new Set([...posted,...postedCash].map(entry=>bankIdentity(entry.bankId)));
   const draftKey = entry => JSON.stringify([entry.requestId, entry.stage, entry.date, entry.amount, entry.bankReference ?? '']);
+  const recognizedIds=new Set(postedPjum.map(e=>e.requestId));
   const postedDrafts = new Set([...postedPjum, ...postedCash.filter(entry => entry.kind === 'pjum-settlement')].map(draftKey));
   const proposed = isLedger || status === 'posted' ? [] : data.projects.flatMap(project => {
     const requests = new Map(project.requests.map(request => [request.id, request]));
     const classify = entry => ({...entry, project: project.id, request: requests.get(entry.requestId)});
     return [
-      ...journalPreview(project).entries.filter(entry=>!archiveIds.has(entry.requestId)&&(entry.stage!==umStage||!draftIds.has(entry.requestId))&&!postedDrafts.has(draftKey(entry))).map(classify),
+      ...journalPreview(project).entries.filter(entry=>!(entry.stage==='Realisasi PJUM'&&requests.get(entry.requestId)?.reports.length>1&&recognizedIds.has(entry.requestId))&&!archiveIds.has(entry.requestId)&&(entry.stage!==umStage||!draftIds.has(entry.requestId))&&!postedDrafts.has(draftKey(entry))).map(classify),
       ...submittedJournalEntries(project.requests).map(entry => classify({...entry, stage:'PJUM menunggu persetujuan', underReview:true})),
     ];
   });
@@ -1100,6 +1111,10 @@ export async function financeJournalRoute(req, env, {canPost = false, user = nul
   const bankView = requestedView === 'rekonsiliasi-bank';
   const data = bankView ? {projects:[{id:'Mandiri', requests:[]}], warnings:[]}
     : await readIntegratedFinance(env, undefined, {includeApprovalEvents: true});
+  if(!bankView&&requestedView!=='buku-besar'&&data.projects.some(p=>p.requests.some(r=>r.reports.length>1))){
+    const raw=await repaymentSetting(env,staffBankKey);
+    if(raw)applyDocumentDates(data.projects,JSON.parse(raw).rows||[],await readBankNotes(env),dateWib.format(new Date()));
+  }
   const workspace = ['jurnal', 'buku-besar', 'rekonsiliasi-bank'].includes(requestedView) ? requestedView
     : !requestedView && !url.searchParams.has('project') && !url.searchParams.has('um') ? 'jurnal' : null;
   const projectId = (!bankView && url.searchParams.get('project')) || data.projects.find(item => item.id === 'PENABULU')?.id || data.projects[0]?.id;
@@ -1117,7 +1132,9 @@ export async function financeJournalRoute(req, env, {canPost = false, user = nul
   const warnings = data.warnings.filter(warning => projectSources.has(warning.id));
   const options = data.projects.map(item =>
     `<option value="${escape(item.id)}"${item === project ? ' selected' : ''}>${escape(item.id)}</option>`).join('');
-  const dateCell = entry => escape(entry.date || 'Belum terverifikasi');
+  const dateCell = entry => escape(entry.date || 'Belum terverifikasi')+
+    (entry.stage==='Realisasi PJUM'&&entry.reports.length===1&&entry.reports[0].documentSource
+      ? '<br>'+sourceLink('Tanggal dokumen',entry.reports[0].documentSource,url.origin):'');
   const rows = entries.map(entry => `<tr>
     <td>${dateCell(entry)}</td><td>${sourceLink(entry.advance, requests.get(entry.requestId).url, url.origin)}</td>
     <td>${entry.reports.length ? entry.reports.map(report => sourceLink(report.number, report.url, url.origin)).join(', ') : sourceLink(entry.advance, requests.get(entry.requestId).url, url.origin)}</td><td>${escape(entry.stage)}${entry.bankReference ? `<br><small>Ref. ${escape(entry.bankReference)}</small>` : ''}</td>
