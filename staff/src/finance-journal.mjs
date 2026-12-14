@@ -505,18 +505,27 @@ export function refundReview(projects,rows,existing,id){
  if(!id||physical.length!==1)return null;
  const b=physical[0];
  if(b.dateIssue||!b.date||b.debit!==0||!Number.isSafeInteger(b.credit)||b.credit<=0)return null;
- const candidates=[];
+ const candidates=[],sameAmount=[],sameDay=[];
  const projectId=financeProject(b.project);
  for(const project of projects){
   if(project.id!==projectId)continue;
   for(const request of project.requests){
    for(const item of request.settlements??[]){
-    if(item.kind==='refund'&&item.date===b.date&&item.amount===b.credit)candidates.push({project,request,item});
+    if(item.kind!=='refund')continue;
+    const day=evidenceDate(item.date);
+    if(item.amount===b.credit)sameAmount.push(day);
+    if(day===b.date)sameDay.push(item.amount);
+    if(day===b.date&&item.amount===b.credit)candidates.push({project,request,item});
    }
   }
  }
  const hold=reason=>({reason,plan:[]});
- if(!candidates.length)return /sisa um|kelebihan um/i.test(b.description||'')?hold('Cocokkan tanggal dan nilai pengembalian dengan PJUM.'):null;
+ if(!candidates.length){
+  if(!/sisa um|kelebihan um/i.test(b.description||''))return null;
+  if(sameAmount.length)return hold('Nominal cocok. Tanggal PJUM (WIB): '+sameAmount.map(day=>day||'belum tercatat').join(', ')+'.');
+  if(sameDay.length)return hold('Tanggal cocok. Nilai setoran PJUM: '+sameDay.map(money).join(', ')+'.');
+  return hold('Belum ditemukan setoran PJUM pada proyek '+projectId+' untuk tanggal atau nominal ini.');
+ }
  if(candidates.length!==1||rows.filter(x=>x.date===b.date&&x.credit===b.credit&&financeProject(x.project)===projectId).length!==1)
   return hold('Lebih dari satu kandidat mutasi atau PJUM.');
  const {project,request:r,item}=candidates[0];
@@ -559,7 +568,9 @@ export function refundReview(projects,rows,existing,id){
    return hold('Periksa kemungkinan duplikasi realisasi PJUM.');
   plan.push(line);
  }
- const matched=pjumBankEntries(project,r,new Map([[id,b]]),lines);
+ // Use the same WIB day as journalPreview after confirming the original evidence.
+ const normalized={...r,settlements:[{...item,date:evidenceDate(item.date)}]};
+ const matched=pjumBankEntries(project,normalized,new Map([[id,b]]),lines);
  if(matched.length!==1||bankIdentity(matched[0].bankId)!==id)return hold('Cocokkan referensi bank dengan laporan pengembalian.');
  plan.push({...matched[0],bankId:id});
  return {plan};
