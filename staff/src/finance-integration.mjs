@@ -55,12 +55,40 @@ export function mergeFinanceMetadata(archive,sources){
 
 const reportFile=url=>/^https:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|spreadsheets\/d\/|open\?id=)([\w-]{15,})(?:[/?&#]|$)/.exec(url)?.[1];
 
+// Drive ID hashes reviewed 2026-12-14. The five XLSX copies were byte-identical.
+// This is a reviewed snapshot, not a live Drive checksum or an approval.
+const reviewedReport='77523b6dc378d3df7997e235d8db1f0ac34e1b892bf4308ac0aca01ab43873db';
+const reviewedIds=new Set([
+ 'edef26dbb79764297a55a41f7b912e0807ac70e4ec5751e5752ffd810d5742ac',
+ '4d06bb4e9deef454f41708308d4ed9b8f38ec1e3dc01b720ced95cf49b6106a4',
+ 'a956104bc6a69842a72bf38e4700f76407f9395c4748b93d541aa80780e3ae43',
+ '46dc3c5363227a39aa2ae2a7ea141bb9b12a43ef6ac1d634029a95bd6e42d99c',
+ '03e102b7c6e35c5108ef210afd32474ece8796b8526f965b689706dbc5d0674a'
+]);
+export async function refundAliases(records,rows,approvedIds=reviewedIds){
+ const aliases=new Map();
+ const files=new Set(records.filter(x=>x.type==='PJUM'&&financeProject(x.project)==='ARC3').map(x=>reportFile(x.documentUrl)));
+ for(const b of rows)if(b.credit>0&&financeProject(b.project)==='ARC3'&&Array.isArray(b.evidence))
+  for(const e of b.evidence)files.add(reportFile(e.url));
+ files.delete(undefined);
+ await Promise.all([...files].map(async id=>{
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id));
+  const key=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+  if(approvedIds.has(key))aliases.set(id,reviewedReport);
+ }));
+ return aliases;
+}
+
 // Recover only a missing date on existing grouped refunds. No new settlement or approval.
 function linkedReturn(r,history,list,project,amount){
- const file=reportFile(r.documentUrl);
+ const identity=url=>{
+  const id=reportFile(url);
+  return project==='ARC3'&&id&&history.refundAliases?.has(id)?'reviewed:'+history.refundAliases.get(id):id;
+ };
+ const file=identity(r.documentUrl);
  if(!file||!project||project==='Belum dialokasikan'||financeProject(r.project)!==project||
-    list.filter(x=>x.type==='PJUM'&&reportFile(x.documentUrl)===file).length!==1)return;
- const rows=history.rows.filter(b=>b.credit>0&&Array.isArray(b.evidence)&&b.evidence.some(e=>reportFile(e.url)===file));
+    list.filter(x=>x.type==='PJUM'&&identity(x.documentUrl)===file).length!==1)return;
+ const rows=history.rows.filter(b=>b.credit>0&&Array.isArray(b.evidence)&&b.evidence.some(e=>identity(e.url)===file));
  const b=rows[0];
  if(rows.length!==1||b.dateIssue||!b.date||!/^\d{4}-\d{2}-\d{2}$/.test(b.date)||
     !Number.isFinite(Date.parse(b.date))||new Date(b.date).toISOString().slice(0,10)!==b.date||
@@ -253,6 +281,7 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
  }
  const workflows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
  const combined=mergeFinanceMetadata(archive,sourceMetadata?JSON.parse(sourceMetadata.setting_value):[]);
+ if(history)history.refundAliases=await refundAliases(combined,history.rows||[]);
  if(history?.allocations.length)history.reviewedLinks=await reviewedArchiveLinks(combined,financeProject);
  const events=includeApprovalEvents?(await env.DB.prepare("SELECT request_id, created_at FROM yg_advance_events WHERE action='report_approve' ORDER BY version").all()).results:[];
  return {...integrateFinance(combined,workflows,history,events),asOf:new Date().toISOString()};
