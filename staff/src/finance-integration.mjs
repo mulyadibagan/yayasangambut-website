@@ -68,7 +68,19 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
  // Resolve only an explicit official UM number, matching project and advance.
  // Ambiguous or incomplete email records remain unresolved; titles are never keys.
  for(const r of records.values()){
-  if(r.type!=='PJUM'||r.parentUmId||!r.umNumber||!/[/-].*20\d{2}/.test(r.umNumber))continue;
+  if(r.type!=='PJUM'||r.parentUmId||!r.umNumber)continue;
+  const short=/^\d+\/YG_[A-Z0-9_-]+\/(?:0[1-9]|1[012])\/\d{2}$/i.test(r.umNumber);
+  if(short){
+   if(!r.project||financeProject(r.project)==='Belum dialokasikan')continue;
+   const same=[...records.values()].filter(u=>u.type==='UM'&&u.project&&
+    financeProject(u.project)===financeProject(r.project)&&
+    String(u.documentNumber).toUpperCase()===r.umNumber.toUpperCase());
+   const u=same[0],value=cents(r.advanceAmount);
+   if(same.length===1&&Number.isSafeInteger(value)&&value>0&&
+      cents(u.advanceAmount??u.amount)===value&&(u.amount==null||cents(u.amount)===value))r.parentUmId=u.id;
+   continue;
+  }
+  if(!/[/-].*20\d{2}/.test(r.umNumber))continue;
   const matches=[...records.values()].filter(u=>u.type==='UM'&&norm(u.documentNumber)===norm(r.umNumber)&&financeProject(u.project)===financeProject(r.project)&&cents(u.advanceAmount??u.amount)>0&&cents(u.advanceAmount??u.amount)===cents(r.advanceAmount));
   if(matches.length===1)r.parentUmId=matches[0].id;
  }
@@ -217,3 +229,26 @@ export async function financeIntegrationRoute(req,env,user){
  return Response.json(data,{headers:{'Cache-Control':'private, no-store'}});
 }
 
+
+// Advisory only. Never infer an approval date or reserve a bank row from an amount.
+export function groupedRefundReview(project,r,rows){
+ const reports=r.reports,items=r.settlements;
+ if(reports.length<2||!r.id||!r.paid||r.draft||r.underReview||r.reimbursement||
+    !reports.every(v=>v.id&&v.approved&&v.url&&Number.isSafeInteger(v.amount)&&v.amount>0)||
+    new Set(reports.map(v=>v.id)).size!==reports.length)
+  return 'Periksa pencairan, dokumen dan persetujuan setiap PJUM gabungan.';
+ const ids=new Set(reports.map(v=>v.id));
+ if(!items.length||items.some(v=>v.kind!=='refund'||!ids.has(v.reportId)||!Number.isSafeInteger(v.amount)||v.amount<=0)||
+    new Set(items.map(v=>v.reportId)).size!==items.length||
+    reports.reduce((n,v)=>n+v.amount,0)!==r.approved||
+    items.reduce((n,v)=>n+v.amount,0)!==r.refund||r.approved+r.refund!==r.amount)
+  return 'Periksa pembagian realisasi dan setoran per PJUM gabungan.';
+ const candidates=rows.filter(b=>!b.dateIssue&&b.date&&b.debit===r.amount&&b.credit===0&&
+  financeProject(b.project)===project.id&&(!r.paymentDate||b.date===r.paymentDate)&&
+  (!r.paymentReference||b.reference===r.paymentReference));
+ const missing=items.filter(v=>!v.date).map(v=>reports.find(x=>x.id===v.reportId).number);
+ return 'UM '+r.number+' · '+reports.length+' PJUM. Total realisasi dan setoran sesuai UM. '+
+  (candidates.length===1?'Kandidat debit '+candidates[0].id+'. ':'Periksa debit asal. ')+
+  (missing.length?'Tanggal setoran belum terverifikasi untuk '+missing.join(', ')+'. ':'')+
+  'Periksa alokasi per laporan sebelum membukukan satu pencairan.';
+}
