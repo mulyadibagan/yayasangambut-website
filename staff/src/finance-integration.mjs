@@ -79,7 +79,7 @@ export async function refundAliases(records,rows,approvedIds=reviewedIds){
  return aliases;
 }
 
-// Recover only a missing date on existing grouped refunds. No new settlement or approval.
+// Require a unique report file and an unclaimed physical bank row.
 function linkedReturn(r,history,list,project,amount){
  const identity=url=>{
   const id=reportFile(url);
@@ -187,6 +187,27 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
    if(kind==='refund')refund+=amount;else reimbursement+=amount;
    settlements.push({kind,reportId:report.id,amount,date:bankDay(date),reference:reference||null});
   };
+  // Match a complete group only. Never infer individual shares from the combined debit.
+  const linkedGroup=new Map();
+  if(history?.rows && reports.length>1 && approved.length===reports.length && isPaid(um) &&
+     reports.every(r=>r.id && !r.workflowId && !r.sourceVerifiedReturn && !matchedArchives.get(r.id) &&
+       cents(r.advanceAmount)>cents(r.actualAmount??r.amount) && cents(r.actualAmount??r.amount)>0) &&
+     reports.reduce((sum,r)=>sum+cents(r.advanceAmount),0)===a){
+   const paidOn=bankDay(um.paymentDate||um.bankDate);
+   const debits=history.rows.filter(b=>b.debit===a && b.date===paidOn && financeProject(b.project)===g.id);
+   const debit=debits[0];
+   if(paidOn && debits.length===1 && !debit.dateIssue && debit.credit===0 && norm(debit.reference) &&
+      (!um.paymentReference||norm(um.paymentReference)===norm(debit.reference))){
+    for(const r of reports){
+     const amount=cents(r.advanceAmount)-cents(r.actualAmount??r.amount);
+     const b=linkedReturn(r,history,list,g.id,amount);
+     if(!b || b.date<paidOn || usedRefunds.has(b.id) || allocatedReturns.has(b.id) ||
+        (r.bankDate && bankDay(r.bankDate)!==b.date) || (r.bankAmount && cents(r.bankAmount)!==amount))break;
+     linkedGroup.set(r.id,b);
+    }
+    if(linkedGroup.size!==reports.length || new Set([...linkedGroup.values()].map(b=>b.id)).size!==reports.length)linkedGroup.clear();
+   }
+  }
   for(const r of reports.filter(p=>!['Draf','Ditolak','Dibatalkan'].includes(p.status))){
    const shortfall=Math.max(0,cents(r.actualAmount??r.amount)-cents(r.advanceAmount??um.amount));
    if(shortfall&&isApproved(r)){
@@ -196,6 +217,12 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
     else warnings.push({id:r.id,reason:'Pelunasan kekurangan belum cocok dengan mutasi bank.'});
    }
    const expected=Math.max(0,cents(r.advanceAmount??um.amount)-cents(r.actualAmount??r.amount));if(!expected)continue;
+   const linked=linkedGroup.get(r.id);
+   if(linked){
+    addSettlement('refund',r,expected,linked.date,linked.reference);
+    usedRefunds.add(linked.id);
+    continue;
+   }
    const allocation=matchedArchives.get(r.id);
    if(allocation?.payments){
     const b=history.rows.find(row=>row.id===allocation.refund);
