@@ -20,3 +20,25 @@ assert.doesNotMatch(review({},[{...debit,project:'RESTO'}]),/Kandidat/);
 assert.doesNotMatch(review({refund:0}),/sesuai UM/);
 assert.doesNotMatch(review({settlements:[settlements[0],settlements[0]]}),/sesuai UM/);
 assert.doesNotMatch(review({underReview:1}),/sesuai UM/);
+
+const url='https://docs.google.com/spreadsheets/d/abcdefghijklmnopqrstuv/edit';
+const parentRow={type:'UM',id:'group',project:'ARC3',amount:135670000,status:'Dicairkan'};
+const child={type:'PJUM',id:'one',parentUmId:'group',project:'ARC3',documentUrl:url,status:'Disetujui',
+ advanceAmount:71860000,actualAmount:71650000,bankAmount:210000,bankStatus:'Cocok',sourceVerifiedReturn:true};
+const sibling={...child,id:'two',documentUrl:url.replace('abc','xyz'),advanceAmount:63810000,
+ actualAmount:63791500,bankAmount:18500,bankDate:'2026-06-02'};
+const credit={id:'2026:53',project:'ARC3',date:'2026-05-20',reference:'99101',debit:0,credit:21000000,evidence:[{url}]};
+function checkDate(rows,extra={},first=child){
+ const data=integrateFinance([parentRow,first,sibling],[],{rows,...extra});
+ const req=data.projects.find(v=>v.id==='ARC3').requests[0];
+ assert.equal(req.refund,22850000);
+ assert.equal(req.settlements.length,2);
+ assert.equal(req.approved,13544150000);
+ return req.settlements.find(x=>x.reportId==='one').date;
+}
+assert.equal(checkDate([credit]),credit.date);
+for(const change of [{project:'RESTO'},{credit:21000001},{dateIssue:true},{date:'2026-02-30'},{evidence:[]},{reference:''}])
+ assert.equal(checkDate([{...credit,...change}]),null);
+assert.equal(checkDate([credit,{...credit,id:'2026:54'}]),null);
+assert.equal(checkDate([credit],{verifiedReturns:[{index:53,pjumId:'different'}]}),null);
+assert.equal(checkDate([credit],{}, {...child,bankDate:'2026-05-21'}),'2026-05-21');
