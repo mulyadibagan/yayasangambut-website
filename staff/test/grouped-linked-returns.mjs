@@ -43,3 +43,15 @@ test('explain archived share mismatch without changing the settlement',()=>{
  assert.match(data.warnings[0].reason,/Nilai UM pada laporan/);
  assert.ok(!JSON.stringify(data.warnings).includes('https://'));
 });
+
+test('reviewed physical IDs accept one indexed row per bank entry, reject split or stale rows',()=>{
+ const rows=[debit,one,two].map(b=>({...b,id:b.id+':0'}));
+ const note={text:['Setoran PJUM gabungan | PPCF | u',...reports.map((r,i)=>
+  [r.id,r.actualAmount,[one,two][i].id,[23000,249500][i],r.documentUrl].join(' | '))].join('\r\n'),
+  bankId:debit.id,by:'mulyadi@yayasangambut.org',signature:bankNoteSignature([rows[0]]),at:'2026-12-14'};
+ const runGroup=bank=>integrateFinance([um,...reports.map(r=>({...r,documentUrl:null}))],[],
+  {rows:bank,groupNotes:[note]}).projects[0].requests[0];
+ assert.equal(runGroup(rows).refund,27250000);
+ for(const b of [debit,one,two])assert.equal(runGroup([...rows,{...b,id:b.id+':1',credit:1,debit:0,evidence:[]}]).refund,0);
+ assert.equal(runGroup([{...rows[0],description:'changed'},...rows.slice(1)]).refund,0);
+});

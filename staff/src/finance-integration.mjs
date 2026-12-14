@@ -1,3 +1,4 @@
+import {bankIdentity} from './finance-monthly-sources.mjs';
 import {bankNoteSignature,archiveMatches,reviewedArchiveLinks} from './pjum-match.mjs';
 import {financeDashboardAccess,financeOwner} from './finance-access.mjs';
 
@@ -138,11 +139,13 @@ function reviewedGroup(um,reports,history,list,project,total,issues){
  const debit=debits[0];
  if(lines.length!==reports.length)return reject('Jumlah baris catatan berbeda dari jumlah laporan.');
  if(!paid||debits.length!==1)return reject('Tanggal dan nominal tidak menunjuk satu debit asal.');
- if(debit.id!==note.bankId||
-    debit.credit!==0||debit.dateIssue||!norm(debit.reference)||note.signature!==bankNoteSignature([debit])||
-    (um.paymentReference&&norm(um.paymentReference)!==norm(debit.reference))||
-    history.rows.filter(b=>b.id.split(':').slice(0,2).join(':')===debit.id).length!==1||
-    history.allocations?.some(n=>n.bankId===debit.id))return reject('Periksa referensi, versi dan alokasi debit asal.');
+ const keyDebit=bankIdentity(debit.id);
+ if(!keyDebit||keyDebit!==note.bankId)return reject('ID debit berbeda dari mutasi yang diberi catatan.');
+ if(debit.credit!==0||debit.dateIssue||!norm(debit.reference))return reject('Periksa arah, tanggal dan referensi debit.');
+ if(note.signature!==bankNoteSignature([debit]))return reject('Versi debit berubah sejak catatan disimpan.');
+ if(um.paymentReference&&norm(um.paymentReference)!==norm(debit.reference))return reject('Referensi pembayaran UM berbeda dari referensi debit.');
+ if(history.rows.filter(b=>bankIdentity(b.id)===keyDebit).length!==1||
+    history.allocations?.some(n=>bankIdentity(n.bankId)===keyDebit))return reject('Debit sudah terbagi atau mempunyai alokasi lain.');
  const result=new Map(),ids=new Set();
  let sum=0;
  for(const line of lines){
@@ -161,7 +164,7 @@ function reviewedGroup(um,reports,history,list,project,total,issues){
   const mapped={...r,documentUrl:url};
   const b=linkedReturn(mapped,history,list.map(x=>x===r?mapped:x),project,amount*100);
   if(!b)return reject('Periksa keunikan bukti, proyek, referensi dan pemakaian mutasi '+key+'.',r);
-  if(b.id!==key||b.date<paid||(r.bankDate&&bankDay(r.bankDate)!==b.date))return reject('ID atau tanggal setoran berbeda dari arsip.',r);
+  if(bankIdentity(b.id)!==key||b.date<paid||(r.bankDate&&bankDay(r.bankDate)!==b.date))return reject('ID atau tanggal setoran berbeda dari arsip.',r);
   result.set(id,b);ids.add(key);sum+=share;
  }
  return sum===total?result:reject('Total realisasi dan setoran berbeda dari nilai debit.');
