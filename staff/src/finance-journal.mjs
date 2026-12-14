@@ -593,6 +593,35 @@ export function refundReview(projects,rows,existing,id){
  return {plan};
 }
 
+// A prior-year residual can be settled without replaying its disbursement or expense.
+// Only a full, unique, documented return against an active opening is eligible.
+export function openingReturn(opening,rows,entries,notes,id){
+ if(!opening?.approvedAt||!opening.id||!id||bankIdentity(id)!==id)return null;
+ const bank=rows.filter(b=>bankIdentity(b.id)===id);
+ if(bank.length!==1)return null;
+ const b=bank[0],year=Number(opening.year),project=financeProject(b.project);
+ if(!Number.isInteger(year)||!id.startsWith(year+':')||!b.date?.startsWith(year+'-')||b.dateIssue||
+    !/^\d{4}-\d\d-\d\d$/.test(b.date)||!Number.isFinite(Date.parse(b.date))||new Date(b.date).toISOString().slice(0,10)!==b.date||
+    b.debit!==0||!Number.isSafeInteger(b.credit)||b.credit<=0||!b.reference||b.reference==='-'||
+    !/\bsisa UM\b/i.test(b.description)||!b.evidence?.some(e=>/^https:\/\/(docs|drive)\.google\.com\//.test(e.url))||
+    !project||rows.filter(x=>x.date?.startsWith(year+'-')&&financeProject(x.project)===project&&x.credit===b.credit).length!==1)return null;
+ const list=notes?.get(id)||[];
+ if(list.some(n=>n.parts)||!list.some(n=>financeOwner({role:'admin',email:n.by})&&n.signature===bankNoteSignature(bank)&&
+   /audit/i.test(n.text)&&/https:\/\/drive\.google\.com\/file\/d\//.test(n.text)))return null;
+ const positions=opening.rows.filter(r=>r.date===year+'-01-01'&&r.code==='117'&&r.d*100===b.credit&&r.c===0);
+ if(positions.length!==1)return null;
+ const pos=positions[0],refs=pos.notes?.match(/\bUM-\d{4}-\d+\b/g)??[];
+ if(refs.length!==1||!refs[0].startsWith('UM-'+(year-1)+'-')||opening.rows.filter(r=>r.code==='117'&&r.notes?.includes(refs[0])).length!==1||
+    !pos.name.toUpperCase().split(/\s+/).includes(project.toUpperCase())||
+    !/setoran/i.test(pos.notes)||!pos.notes.includes(new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(b.date))))return null;
+ const requestId=refs[0];
+ if(entries.some(e=>bankIdentity(e.bankId)===id||e.requestId===requestId||
+   (e.amount===b.credit&&(e.credit==='117 · Uang muka kegiatan'||(e.date===b.date&&e.debit==='1102 · Bank')))))return null;
+ return {kind:'opening-return',source:'JV-UM-AWAL-'+id,stage:'Pengembalian saldo awal · '+pos.name,
+  openingId:opening.id,project,requestId,advance:requestId,date:b.date,amount:b.credit,bankReference:b.reference,bankId:id,
+  debit:'1102 · Bank',credit:'117 · Uang muka kegiatan'};
+}
+
 export function archivedSalary(rows,existing,id){
  if(!id || bankIdentity(id)!==id)return null;
  const matches=rows.filter(r=>bankIdentity(r.id)===id);
@@ -650,6 +679,11 @@ async function postArchiveJournal(env,user,body,reply){
   const notes=await readBankNotes(env),rows=JSON.parse(raw).rows;
   applyDocumentDates(projects,rows,notes,dateWib.format(new Date()));
   plan=refundReview(projects,rows,existing,id)?.plan??[];
+  if(!plan.length&&body.has('openingReturn')&&/^20\d{2}:\d+$/.test(id)){
+   const opening=await repaymentSetting(env,'journal_opening_active:'+id.slice(0,4));
+   const entry=openingReturn(JSON.parse(opening||'null'),rows,existing,notes,id);
+   if(entry)plan=[entry];
+  }
   if(plan.some(e=>e.bankId&&notes.get(e.bankId)?.some(n=>n.parts?.length)))return reply('Periksa alokasi arsip.',409);
  }else plan=archiveJournalPlan(projects,JSON.parse(raw).rows,existing,body.get('archiveBank'));
  if(!plan.length||JSON.stringify(plan)!==body.get('preview'))return reply('Data berubah atau sudah dibukukan. Muat ulang rekonsiliasi.',409);
@@ -845,7 +879,11 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     const signature = bankNoteSignature(row.allocations);
     const history = [...(notes.get(row.id) ?? [])].sort((a,b) => b.at.localeCompare(a.at));
     const plan=owner&&!row.matched&&history.some(n=>n.parts?.length)?archiveJournalPlan(projects,statementRows,entries,row.id):[];
-    const refund=owner&&!row.matched&&row.credit&&!plan.length?refundReview(projects,historyRows,entries,row.id):null;
+    let refund=owner&&!row.matched&&row.credit&&!plan.length?refundReview(projects,historyRows,entries,row.id):null;
+    if(owner&&!row.matched&&row.credit&&!plan.length&&!refund?.plan?.length){
+      const prior=openingReturn(opening,historyRows,entries,notes,row.id);
+      if(prior)refund={plan:[prior]};
+    }
     const blocked=refund?.plan.some(e=>e.bankId&&notes.get(e.bankId)?.some(n=>n.parts?.length)||e.date>cutoff);
     const salary=owner&&!row.matched&&!history.some(n=>n.parts?.length)?archivedSalary(statementRows,entries,row.id):null;
     const preview=plan.length?`<details><summary>Jurnal UM dan PJUM · ${plan.length} baris</summary>
@@ -858,7 +896,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
       ${refund?refund.reason||blocked?`<p>Pengembalian UM · ${escape(refund.reason||'Periksa alokasi arsip dan periode.')}</p>`:
       `<details><summary>Jurnal pengembalian UM · ${refund.plan.length} baris</summary>
       <ul>${refund.plan.map(e=>`<li>${escape(e.date)} · ${escape(e.reports?.[0]?.number||e.advance)} · ${escape(e.stage)} · ${bankMoney(e.amount)}<br>Debit ${escape(e.debit)} · Kredit ${escape(e.credit)}</li>`).join('')}</ul>
-      <form method="post" action="/finance/journal/bank-note">${hidden('refundBank',row.id)}${hidden('preview',JSON.stringify(refund.plan))}
+      <form method="post" action="/finance/journal/bank-note">${hidden('refundBank',row.id)}${refund.plan[0]?.kind==='opening-return'?hidden('openingReturn','yes'):''}${hidden('preview',JSON.stringify(refund.plan))}
       <button type="submit">Bukukan jurnal pengembalian di atas</button></form></details>`:''}
       ${salary?`<details><summary>Bukukan gaji arsip</summary>
       <form method="post" action="/finance/journal/bank-note">${hidden('salaryBank',row.id)}${hidden('signature',signature)}${hidden('preview',JSON.stringify([salary]))}
