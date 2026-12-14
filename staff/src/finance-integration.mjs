@@ -297,6 +297,17 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
     usedRefunds.add('source:'+r.id);
     continue;
    }
+   const prior=(history?.openingReturns||[]).filter(e=>e.requestId===um.id&&e.project===g.id);
+   if(prior.length===1&&reports.length===1&&isApproved(r)&&isPaid(um)&&a-realized===expected){
+    const e=prior[0],banks=history.rows.filter(b=>bankIdentity(b.id)===e.bankId),b=banks[0];
+    if(e.openingId&&e.amount===expected&&e.debit==='1102 · Bank'&&e.credit==='117 · Uang muka kegiatan'&&
+       banks.length===1&&b.credit===expected&&b.debit===0&&!b.dateIssue&&b.date===e.date&&b.reference===e.bankReference&&
+       financeProject(b.project)===g.id&&!usedRefunds.has(b.id)&&!allocatedReturns.has(b.id)){
+     addSettlement('refund',r,expected,b.date,b.reference);
+     usedRefunds.add(b.id);
+     continue;
+    }
+   }
    const links=(history?.verifiedReturns||[]).filter(l=>(l.pjumId===r.id||redirect.get(l.pjumId)===r.id)&&(l.umId===um.id||redirect.get(l.umId)===um.id)&&financeProject(l.project)===g.id);
    let validated=0;
    for(const link of links){
@@ -364,8 +375,9 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
  const sourceMetadata=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_archive_metadata_v1'").first();
  const history=setting?JSON.parse(setting.setting_value):null;
  if(history){
-  const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' AND (json_type(setting_value, '$.parts')='array' OR json_extract(setting_value,'$.text') LIKE 'Setoran PJUM gabungan | %')").first();
+  const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE (setting_key GLOB 'journal_bank_note:*' AND (json_type(setting_value, '$.parts')='array' OR json_extract(setting_value,'$.text') LIKE 'Setoran PJUM gabungan | %')) OR (setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.kind')='opening-return')").first();
   const bankNotes=JSON.parse(notes?.allocations||'[]').map(n=>JSON.parse(n));
+  history.openingReturns=bankNotes.filter(n=>n?.kind==='opening-return'&&n.posted===true);
   history.groupNotes=bankNotes.filter(n=>!n?.parts&&n?.text?.startsWith('Setoran PJUM gabungan | '));
   history.allocations=bankNotes.filter(n=>Array.isArray(n?.parts)&&financeOwner({role:'admin',email:n.by}));
   const config=reconciliation?JSON.parse(reconciliation.setting_value):{};
