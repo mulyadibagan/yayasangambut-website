@@ -52,6 +52,31 @@ export function mergeFinanceMetadata(archive,sources){
 
 // A read model only: identifiers link the existing records; no bank transaction
 // or allocation is created from UM/PJUM amounts or uploaded transfer images.
+
+const reportFile=url=>/^https:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|spreadsheets\/d\/|open\?id=)([\w-]{15,})(?:[/?&#]|$)/.exec(url)?.[1];
+
+// Recover only a missing date on existing grouped refunds. No new settlement or approval.
+function linkedReturn(r,history,list,project,amount){
+ const file=reportFile(r.documentUrl);
+ if(!file||!project||project==='Belum dialokasikan'||financeProject(r.project)!==project||
+    list.filter(x=>x.type==='PJUM'&&reportFile(x.documentUrl)===file).length!==1)return;
+ const rows=history.rows.filter(b=>b.credit>0&&Array.isArray(b.evidence)&&b.evidence.some(e=>reportFile(e.url)===file));
+ const b=rows[0];
+ if(rows.length!==1||b.dateIssue||!b.date||!/^\d{4}-\d{2}-\d{2}$/.test(b.date)||
+    !Number.isFinite(Date.parse(b.date))||new Date(b.date).toISOString().slice(0,10)!==b.date||
+    b.date>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'})||
+    !b.id?.startsWith(b.date.slice(0,4)+':')||b.debit!==0||b.credit!==amount||
+    !norm(b.reference)||financeProject(b.project)!==project||
+    [r.bankReference,r.settlementReference].some(v=>v&&norm(v)!==norm(b.reference)))return;
+ const key=b.id.split(':').slice(0,2).join(':');
+ if(history.rows.filter(x=>x.id?.split(':').slice(0,2).join(':')===key).length!==1||
+    history.allocations?.some(n=>n.parts?.some(p=>p.refund===key))||
+    history.verifiedReturns?.some(l=>'2026:'+l.index===key||l.pjumId===r.id)||
+    list.some(x=>x!==r&&x.type==='PJUM'&&String(x.bankDate||'').slice(0,10)===b.date&&
+     financeProject(x.project)===project&&cents(x.bankAmount)===amount))return;
+ return b;
+}
+
 export function integrateFinance(archive,workflows,history,approvalEvents=[]){
  const approvalDates=new Map(approvalEvents.map(event=>[event.request_id,event.created_at]));
  const records=new Map(archive.map(raw=>{const r=financeRecord(raw);return [r.id,r];})),warnings=[];
@@ -139,7 +164,17 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
     }else warnings.push({id:r.id,reason:'Pengembalian sudah digunakan.'});
     continue;
    }
-   if(r.sourceVerifiedReturn===true&&r.bankStatus==='Cocok'&&cents(r.bankAmount)>0&&cents(r.bankAmount)<=expected&&!usedRefunds.has('source:'+r.id)){addSettlement('refund',r,cents(r.bankAmount),r.bankDate,r.bankReference);usedRefunds.add('source:'+r.id);continue;}
+   if(r.sourceVerifiedReturn===true&&r.bankStatus==='Cocok'&&cents(r.bankAmount)>0&&cents(r.bankAmount)<=expected&&!usedRefunds.has('source:'+r.id)){
+    const amount=cents(r.bankAmount);
+    const row=!r.bankDate&&reports.length>1&&history?.rows&&amount===expected&&
+     linkedReturn(r,history,list,g.id,amount);
+    if(row&&!usedRefunds.has(row.id)&&!allocatedReturns.has(row.id)){
+     addSettlement('refund',r,amount,row.date,row.reference);
+     usedRefunds.add(row.id);
+    }else addSettlement('refund',r,amount,r.bankDate,r.bankReference);
+    usedRefunds.add('source:'+r.id);
+    continue;
+   }
    const links=(history?.verifiedReturns||[]).filter(l=>(l.pjumId===r.id||redirect.get(l.pjumId)===r.id)&&(l.umId===um.id||redirect.get(l.umId)===um.id)&&financeProject(l.project)===g.id);
    let validated=0;
    for(const link of links){
