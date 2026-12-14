@@ -4,7 +4,7 @@ import {bankIdentity, monthlyPayrollPayments, payrollBankEntries, bankFeeEntries
 import {manualJournalForm, readManualJournals} from './finance-manual-journal.mjs';
 import {settlementLines,settlementPanel} from './invoice-settlement.mjs';
 import {financeDashboardAccess,financeOwner} from './finance-access.mjs';
-import {financeProject, readIntegratedFinance} from './finance-integration.mjs';
+import {groupedRefundReview, financeProject, readIntegratedFinance} from './finance-integration.mjs';
 
 const bank = 'Bank';
 const advance = 'Uang muka kegiatan';
@@ -532,6 +532,7 @@ export function refundReview(projects,rows,existing,id){
  const used=(row,key)=>existing.some(e=>bankIdentity(e.bankId)===key||
   (e.date===row.date&&e.amount===(row.credit||row.debit)&&(row.credit?e.debit:e.credit)==='1102 · Bank'));
  if(used(b,id))return hold('Periksa jurnal bank yang sudah ada.');
+ if(r.reports.length>1)return hold(groupedRefundReview(project,r,rows));
  const report=r.reports.find(v=>v.id===item.reportId);
  if(!r.id||!r.paid||!report?.approved||!report.url||r.reports.length!==1||r.underReview||r.draft)
   return hold('Periksa pencairan UM, persetujuan dan dokumen PJUM.');
