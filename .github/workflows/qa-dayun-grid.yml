@@ -1,0 +1,52 @@
+name: Dayun grid QA
+on:
+  push:
+    branches: [finance/dayun-compact-151226]
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: staff/finance-ui
+          persist-credentials: false
+      - run: |
+          cp staff/finance-ui/april-cashflow.tsx "$RUNNER_TEMP/source.tsx"
+          cd "$RUNNER_TEMP"
+          npm install --ignore-scripts playwright-core@1.56.1 react@19 react-dom@19 esbuild@0.25.12
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright-core'
+          import assert from 'node:assert/strict'
+          import fs from 'node:fs'
+          import {buildSync,transformSync} from 'esbuild'
+          const src=fs.readFileSync('source.tsx','utf8')
+          transformSync(src,{loader:'tsx'})
+          const code="import React,{Fragment,useState} from 'react';import {createRoot} from 'react-dom/client';"+src.slice(src.indexOf('const money='),src.indexOf('const date='))+src.slice(src.indexOf('function AprilTimelineBudget'),src.indexOf('export default function AprilCashflow'))+`
+          const budgets=Array.from({length:12},(_,i)=>({code:'1.'+(i+1),name:'Sesi pendampingan dan pelatihan kegiatan',annualBudget:235650000,periodBudget:92700000,legacyUm:0,disbursed:46350000,reportDraft:21378700,reported:0,remaining:46350000}))
+          const timeline=Array.from({length:5},(_,i)=>({budgetCode:'1.2',code:'1.2.'+(i+1),title:'Coaching '+i,months:'Okt 2026 · Terlaksana, Nov 2026',state:'Termin 1'}))
+          createRoot(document.body).render(<AprilTimelineBudget budgets={budgets} timeline={timeline} claim={new Map([['1.2',10000000]])}/>)`
+          const js=buildSync({stdin:{contents:code,loader:'tsx',resolveDir:process.cwd()},bundle:true,write:false}).outputFiles[0].text
+          const b=await chromium.launch({channel:'chrome'})
+          for(const width of [320,390,768,1024,1152,1366]){
+           const p=await b.newPage({viewport:{width,height:720}})
+           p.setDefaultTimeout(3500)
+           await p.setContent('<style>*{box-sizing:border-box}body{margin:0 4%;font:14px system-ui}</style><body></body>')
+           await p.addScriptTag({content:js})
+           await p.locator('.dyBoard').waitFor()
+           assert.equal(await p.locator('.dyRow').count(),12)
+           assert.equal(await p.locator('.dyDetail').count(),0)
+           const dimensions=()=>p.evaluate(()=>[document.documentElement.scrollWidth,Math.ceil(document.querySelector('.dyBoard').getBoundingClientRect().bottom),[...document.querySelectorAll('.dyRow>[role=cell]')].filter(e=>e.offsetWidth&&e.offsetHeight>26).length])
+           console.log('SIZE',width,await dimensions())
+           assert.equal((await dimensions())[0],width)
+           await p.locator('.dyRow button').first().click()
+           assert.equal(await p.locator('.dyActivity').count(),5)
+           await p.locator('.dyschedule').click()
+           assert.equal(await p.locator('.dyDone').count(),1)
+           assert.equal((await dimensions())[0],width)
+           await p.close()
+          }
+          await b.close()
+          JS
