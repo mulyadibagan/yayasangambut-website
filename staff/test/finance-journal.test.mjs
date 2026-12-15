@@ -197,3 +197,19 @@ test('one cheque across two projects records both advances once without recogniz
  assert.equal(db.prepare("SELECT COUNT(*) n FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'").get().n,2);
  db.close();
 });
+
+test('split archive matches bank references and WIB timestamps without admitting conflicting payments',()=>{
+ const date='2026-06-11',id='2026:70',reference='00496150';
+ const rows=['PENABULU','RESTO'].map((project,i)=>({project,date,id:id+':'+i,reference,description:i?'Restorasi':'CK 496150 - UM gabungan',credit:0,debit:i?500000000:5000000000}));
+ const projects=rows.map((a,i)=>({id:a.project,requests:[{id:'u'+i,number:'02',amount:a.debit,paid:true,paymentReference:'496150',paymentDate:i?null:'2026-06-10T18:00:00Z',url:'/finance/advances?id='+i}]}));
+ const plan=()=>splitAdvancePlan(projects,rows,[],id,new Map());
+ assert.equal(plan().length,2);
+ const r=projects[1].requests[0];
+ r.paymentReference='496151';assert.deepEqual(plan(),[]);
+ r.paymentReference=null;assert.deepEqual(plan(),[]);
+ r.url='https://docs.google.com/spreadsheets/d/example-id/edit';
+ rows[1].evidence=[{label:'PUM_PJUM.xlsx',url:r.url}];
+ assert.equal(plan().length,2);
+ r.paymentDate='2026-06-12';assert.deepEqual(plan(),[]);
+ r.paymentDate=date;r.paid=false;assert.deepEqual(plan(),[]);
+});
