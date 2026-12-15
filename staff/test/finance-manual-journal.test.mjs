@@ -45,4 +45,23 @@ test('manual posting validates accounts, preserves evidence, and does not duplic
     const page = await financeJournalRoute(new Request(origin + '/finance/journal?view=' + view), env);
     assert.match(await page.text(), /Talangan pajak/);
   }
+  const row = {year:2026,id:'2026:25:0',date:form.date,project:'Aramco Phase 3',credit:10000,debit:0,reference:'99101'};
+  const register = rows => db.prepare("INSERT OR REPLACE INTO finance_settings VALUES('finance_bank_history_v1',?)")
+    .run(JSON.stringify({rows,coverage:[{year:2026,from:form.date,to:form.date,incoming:rows.reduce((s,r)=>s+r.credit,0),outgoing:rows.reduce((s,r)=>s+r.debit,0),difference:0,ending:10000}]}));
+  const input = {bankId:'2026:25',project:'ARC3',amount:'100',reference:'ARC3-2',debit:'1102 · Bank',credit:'2131 · Pendapatan diterima di muka'};
+  register([row,{...row,id:'2026:25:1'}]);
+  assert.equal((await post(input)).status,409);
+  register([row]);
+  for (const changed of [{project:'YG'},{amount:'101'},{date:'2026-12-09'},{bankId:'2026:24'},
+      {debit:input.credit,credit:input.debit},{reference:form.reference}])
+    assert.equal((await post({...input,...changed})).status,409);
+  const linked = await post(input);
+  assert.equal(linked.status,303);
+  assert.equal((await post(input)).headers.get('Location'),linked.headers.get('Location'));
+  assert.equal((await post({...input,reference:'another'})).status,409);
+  assert.equal((await post({...input,bankId:''})).status,409);
+  const page = await financeJournalRoute(new Request(origin+'/finance/journal?view=rekonsiliasi-bank&mutasi=semua'),env);
+  assert.match(await page.text(),/Cocok dengan jurnal/);
+  register([{...row,id:'2026:26',debit:10000,credit:0}]);
+  assert.equal((await post({...input,bankId:'2026:26',reference:'out',debit:input.credit,credit:input.debit})).status,303);
 });
