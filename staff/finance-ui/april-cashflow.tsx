@@ -365,68 +365,112 @@ function AprilActivityClaim({claim, budget, budgetVersion, activities, onSave}:{
 function AprilTimelineBudget({timeline,budgets,claim}:{
  timeline:TimelineActivity[]|null;budgets:ActivityBudget[];claim:Map<string,number>|null;
 }){
+ const [expanded,setExpanded]=useState<string|null>(null);
+ const [view,setView]=useState('budget');
  const byCode=new Map(budgets.map(row=>[row.code,row]));
- const shown=new Set<string>();
- const budgetRow=(row:ActivityBudget)=>{
-  const claimAmount=claim?.get(row.code)??0;
-  const metrics=[
-   ['Pagu proposal',money(row.annualBudget)],['Pagu termin',money(row.periodBudget)],
-   ['UM cair',money(row.legacyUm+row.disbursed)],['Draf PJUM',money(row.reportDraft??0)],
-   ['PJUM dilaporkan',money(row.reported)],['Nilai klaim',claim?money(claimAmount):'—'],
-   ['Serapan termin',claim?percent(claimAmount,row.periodBudget):'—'],
-   ['Sisa pagu',row.remaining===null?'—':money(row.remaining)]
-  ];
-  return <details className="dayun-budget-position" key={row.code} id={'april-budget-'+row.code}>
-   <summary>RAB {row.code} · Rincian
-    <span className="dayun-budget-values">{metrics.map(([label,value])=>
-     <span key={label}><span className="dayun-budget-label">{label}</span> <strong>{value}</strong></span>
-    )}</span>
-   </summary>
-   <div className="dayun-budget-body">
-    <p><strong>{row.name}</strong> · {row.management?'Dana jasa':'Dana kegiatan'}</p>
-    <p>Serapan termin dihitung dari nilai klaim. Sisa pagu memperhitungkan komitmen UM.</p>
-   </div>
-  </details>;
- };
- const scheduleRows=timeline?.map(item=>{
-  const row=item.budgetCode?byCode.get(item.budgetCode):undefined;
-  const first=!!row&&!shown.has(row.code);
-  if(row)shown.add(row.code);
-  return <Fragment key={item.code}>
-   {item.group&&<h4>{item.group}</h4>}
-   <div className="dayun-schedule-activity">
-    <strong>{item.code} · {item.title}</strong><span>{item.months}</span>
-    <span className="dayun-schedule-source">{row&&!first&&<><a href={'#april-budget-'+row.code}>RAB {row.code}</a> · </>}
-     {item.state==='Pos dengan pagu Termin 1'?'Termin 1':item.state}
-    </span>
-   </div>
-   {first&&row&&budgetRow(row)}
-  </Fragment>;
- });
- const remaining=budgets.filter(row=>!row.management&&!shown.has(row.code));
+ const grouped=new Map<string,TimelineActivity[]>();
+ let group='';
+ for(const item of timeline||[]){
+  if(item.group)group=item.group;
+  const key=item.budgetCode&&byCode.has(item.budgetCode)?item.budgetCode:'unmapped';
+  if(!grouped.has(key))grouped.set(key,[]);
+  grouped.get(key)!.push({...item,group});
+ }
+ for(const row of budgets)if(!row.management&&!grouped.has(row.code))grouped.set(row.code,[]);
+ const months=['Okt','Nov','Des','Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep'];
+ const headings=['Proposal','Termin','UM cair','Draf PJUM','PJUM lapor','Klaim','Serapan','Sisa pagu'];
+ const labels=['Pagu proposal','Pagu termin','UM cair','Draf PJUM','PJUM dilaporkan','Nilai klaim','Serapan termin','Sisa pagu'];
+ const currency=(n:number)=>money(n).replace(/^Rp\s*/,'');
+ const schedule=view==='schedule';
+ const cols=schedule?months:headings;
  return <section className="april-budget-detail">
   <h3>Jadwal dan serapan APRIL Dayun</h3>
-  <p><a href="https://webgisyg.id/dayun.html#perjalanan-program">Timeline WebGIS Dayun</a> · <a href="/finance/advances/dayun">Jadwal dan pemetaan anggaran</a></p>
-  {!timeline&&<p role="status">Timeline WebGIS sementara belum dapat dimuat. Rincian pos RAB tetap tersedia.</p>}
-  <div className="dayun-schedule-budget">
-   {scheduleRows}
-   {!!timeline&&remaining.length>0&&<h4>Pos RAB lainnya</h4>}
-   {remaining.map(budgetRow)}
+  <div className="dyTrack" data-view={view}>
+   <div className="dyTools">
+    <div>{[['budget','Serapan'],['flow','UM & PJUM'],['schedule','Jadwal']].map(([v,label])=>
+     <button key={v} type="button" className={'dyMode dy'+v} aria-pressed={view===v} onClick={()=>{setView(v);setExpanded(null)}}>{label}</button>)}</div>
+    <span>{schedule?'Okt 2026 – Sep 2027':'Dalam rupiah · Pilih pos untuk rincian'}</span>
+   </div>
+   {!timeline&&<p role="status">Timeline WebGIS sementara belum dapat dimuat. Rincian pos RAB tetap tersedia.</p>}
+   {schedule&&<div className="dyKey">● Terlaksana　◐ Berjalan　○ Rencana　◆ Gabungan　• Terjadwal</div>}
+   <div className="dyBoard" role="table" aria-label="Pemantauan APRIL Dayun">
+    <div className="dyLine dyHead" role="row"><span role="columnheader">Pos RAB</span>{cols.map((h,i)=><span key={h} role="columnheader" title={schedule?h:labels[i]}>{h}</span>)}</div>
+    {Array.from(grouped,([code,items])=>{
+     const row=byCode.get(code),amount=claim?.get(code)??0;
+     const values=row?[currency(row.annualBudget),currency(row.periodBudget),currency(row.legacyUm+row.disbursed),currency(row.reportDraft??0),currency(row.reported),claim?currency(amount):'—',claim?percent(amount,row.periodBudget):'—',row.remaining===null?'—':currency(row.remaining)]:labels.map(()=>'—');
+     const name=row?.name||'Belum dipetakan',open=expanded===code;
+     const dates=items.flatMap(item=>item.months.split(', '));
+     const cells=schedule?months.map((m,i)=>{
+      const date=m+' '+(i<3?2026:2027);
+      const states=new Set(dates.filter(d=>d.startsWith(date)).map(d=>d.split(' · ')[1]||'Terjadwal'));
+      return states.size>1?'◆':states.has('Terlaksana')?'●':states.has('Berjalan')?'◐':states.has('Rencana')?'○':states.size?'•':'';
+     }):values;
+     return <Fragment key={code}>
+      <div role="row" className="dyLine dyRow" id={'april-budget-'+code} data-open={open} onClick={()=>setExpanded(open?null:code)}>
+       <div role="rowheader"><button type="button" title={name} aria-expanded={open} aria-label={(row?code+' ':'')+name}><b>{open?'−':'+'} {row?code:'Lain'}</b><span>{name}</span></button></div>
+       {cells.map((v,i)=><span role="cell" key={i} title={schedule?months[i]:labels[i]+' '+v} className={v==='●'?'dyDone':''}>{v}</span>)}
+      </div>
+      {open&&<div className="dyDetail" role="row"><div role="cell">
+       <strong>{name}</strong>{row&&<> · {row.management?'Dana jasa':'Dana kegiatan'}
+        <div className="dyValues">{labels.map((label,i)=><div key={label}>{label}<b>{values[i]}</b></div>)}</div></>}
+       {items.map((item,i)=><div key={item.code}>
+        {item.group!==items[i-1]?.group&&<b>{item.group}</b>}
+        <div className="dyActivity"><strong>{item.code} · {item.title}</strong><span>{item.months}</span><span>{item.state==='Pos dengan pagu Termin 1'?'Termin 1':item.state}</span></div>
+       </div>)}
+      </div></div>}
+     </Fragment>
+    })}
+   </div>
+   <small>Serapan berdasarkan klaim terhadap pagu termin. Sisa pagu memperhitungkan komitmen UM.</small>
+   <p><a href="https://webgisyg.id/dayun.html#perjalanan-program">Timeline WebGIS Dayun</a> · <a href="/finance/advances/dayun">Jadwal dan pemetaan anggaran</a></p>
   </div>
   <style>{`
-   .dayun-schedule-budget{min-width:0;font-size:.875rem}
-   .dayun-schedule-budget h4{margin:1rem 0 .2rem;padding:.25rem .65rem;color:#234437;border-bottom:1px solid #d9e6dd}
-   .dayun-schedule-activity{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) minmax(0,.75fr);gap:.25rem .75rem;padding:.45rem .65rem;border-bottom:1px solid #e1e9e4}
-   .dayun-schedule-budget :is(strong,span){min-width:0;overflow-wrap:anywhere}
-   .dayun-schedule-source,.dayun-budget-label{color:#476457;font-size:.8rem}
-   .dayun-budget-position{min-width:0;padding:.25rem .65rem .35rem;border-bottom:1px solid #e1e9e4;scroll-margin-top:1rem}
-   .dayun-budget-position summary{color:#285943;font-size:.8rem}
-   .dayun-budget-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7.25rem),1fr));gap:.3rem .75rem;margin:.3rem 0}
-   .dayun-budget-values strong{display:block;color:#234437;font-variant-numeric:tabular-nums}
-   .dayun-budget-body{padding:.2rem .65rem .45rem;margin-top:.3rem;background:#f4f8f5;border-radius:.35rem}
-   .dayun-budget-body p{margin:.35rem 0}
-   @media(max-width:650px){.dayun-schedule-activity{grid-template-columns:repeat(2,minmax(0,1fr))}.dayun-schedule-activity>strong{grid-column:1 / -1}}
-   @media(max-width:380px){.dayun-schedule-activity{grid-template-columns:minmax(0,1fr)}}
+   .dyTrack{container-type:inline-size;min-width:0;color:#163f35;font-variant-numeric:tabular-nums}
+   .dyTools,.dyTools>div{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+   .dyTools{justify-content:space-between;margin:6px 0 9px;font-size:12px}
+   .dyTrack button.dyMode{background:#eef5f2;color:#285447;border:0;border-radius:7px;padding:7px 12px;font:bold 13px system-ui;min-height:34px;cursor:pointer}
+   .dyTrack button.dyMode[aria-pressed=true]{background:#07584a;color:white}
+   .dyTrack .dyflow{display:none}
+   .dyBoard{--cols:minmax(0,2fr) repeat(6,minmax(0,1fr)) minmax(0,.73fr) minmax(0,1fr);border:1px solid #d4e2db;border-radius:8px;margin-bottom:6px}
+   .dyLine{display:grid;grid-template-columns:var(--cols);align-items:center;text-align:right;line-height:1.2;font:clamp(11px,1.18cqw,14px)/1.25 system-ui;font-variant-numeric:tabular-nums;min-height:34px}
+   .dyLine>*{min-width:0;padding:3px 4px;overflow-wrap:anywhere}
+   .dyLine>:first-child{text-align:left}
+   .dyHead{position:sticky;top:0;z-index:1;color:white;background:#164e43;border-radius:7px 7px 0 0;font-weight:650}
+   .dyRow{cursor:pointer;border-top:1px solid #dfebe5;scroll-margin-top:45px}
+   .dyRow:nth-child(odd){background:#f5f9f7}
+   .dyRow:hover,.dyRow[data-open=true]{background:#def2e8}
+   .dyTrack .dyRow button{display:flex;align-items:center;gap:6px;width:100%;min-width:0;min-height:28px;text-align:left;font:inherit;color:inherit;padding:0;border:0;background:none;cursor:pointer;box-shadow:none}
+   .dyRow button b{white-space:nowrap;color:#066251}
+   .dyRow button span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+   .dyTrack[data-view]:not([data-view=schedule]) .dyRow>:nth-child(8),.dyDone{font-weight:750;color:#006c50;background:#e3f5ec}
+   .dyDetail{background:#f3f8f5;padding:14px;overflow-wrap:anywhere;font-size:13px}
+   .dyValues{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(115px,100%),1fr));gap:8px;margin:10px 0}
+   .dyValues b{display:block}
+   .dyActivity{display:grid;grid-template-columns:1.4fr 1fr .7fr;gap:8px;padding:8px 0;border-top:1px solid #cdded5}
+   .dyTrack[data-view=schedule] .dyBoard{--cols:minmax(0,4fr) repeat(12,minmax(0,1fr))}
+   .dyTrack[data-view=schedule] .dyLine>:not(:first-child){text-align:center;padding-inline:0}
+   .dyKey,.dyTrack small{font-size:12px;line-height:1.4}
+   @container(max-width:880px){
+    .dyTrack .dyflow{display:inline-block}
+    .dyBoard{--cols:minmax(0,1.5fr) repeat(4,minmax(0,1fr))}
+    .dyTrack[data-view=budget] .dyLine>:is(:nth-child(2),:nth-child(4),:nth-child(5),:nth-child(6)),.dyTrack[data-view=flow] .dyLine>:nth-child(n+6){display:none}
+    .dyLine{font-size:clamp(11px,1.8cqw,14px)}
+    .dyActivity{grid-template-columns:1fr}
+   }
+   @container(max-width:590px){
+    .dyRow button span{display:none}
+    .dyTrack[data-view=schedule] .dyBoard{--cols:48px repeat(12,minmax(0,1fr))}
+    .dyTrack[data-view=schedule] .dyHead{font-size:9px}
+    .dyTrack[data-view=schedule] .dyLine>:first-child{padding-inline:1px}
+    .dyBoard{--cols:52px repeat(4,minmax(0,1fr))}
+    .dyLine>*{padding-inline:2px}
+   }
+   @container(max-width:460px){
+    .dyBoard{--cols:47px repeat(3,minmax(0,1fr))}
+    .dyTrack[data-view=budget] .dyLine>:nth-child(9),.dyTrack[data-view=flow] .dyLine>:nth-child(2){display:none}
+    .dyLine{font-size:clamp(10px,3cqw,12px)}
+    .dyTrack button.dyMode{font-size:12px;padding:6px}
+   }
   `}</style>
  </section>;
 }
