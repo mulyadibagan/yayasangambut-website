@@ -499,14 +499,25 @@ export function splitAdvancePlan(projects,rows,existing,id,notes) {
  if(!Number.isSafeInteger(total)||existing.some(e=>bankIdentity(e.bankId)===id||
    (e.date===date&&e.credit==='1102 · Bank'&&(total===e.amount||parts.some(r=>r.debit===e.amount)))))return [];
  const result=[];
+ const ref=x=>String(x||'').trim().replace(/^0+(?=\d)/,'');
+ const doc=x=>String(x||'').match(/^https:\/\/(?:docs|drive)\.google\.com\/(?:[^?#]*?\/d\/|open\?id=)([a-zA-Z0-9_-]+)/)?.[1];
+ if(!parts.some(p=>/\bUM\b|uang muka/i.test(p.description||'')))return [];
  for(const p of parts){
   const project=financeProject(p.project);
   if(!p.project||p.dateIssue||p.date!==date||p.credit!==0||!Number.isSafeInteger(p.debit)||p.debit<=0||
-     !/\bUM\b|uang muka/i.test(p.description||''))return [];
-  const candidates=projects.find(g=>g.id===project)?.requests.filter(r=>r.paid&&r.amount===p.debit&&
-    r.paymentDate===date)||[];
+     (!/\bUM\b|uang muka/i.test(p.description||'')&&(!ref(reference)||ref(p.reference)!==ref(reference))))return [];
+  const docs=(p.evidence||[]).filter(e=>/\bP?UM(?:[^a-z]|$)/i.test(e.label||'')&&doc(e.url));
+  const candidates=projects.filter(g=>financeProject(g.id)===project).flatMap(g=>g.requests).filter(r=>{
+   if(!r.paid||r.amount!==p.debit)return false;
+   const bankRef=ref(p.reference||reference),requestRef=ref(r.paymentReference);
+   const sameRef=/^\d{6,}$/.test(bankRef)&&requestRef===bankRef;
+   if(/^\d{6,}$/.test(requestRef)&&/^\d{6,}$/.test(bankRef)&&!sameRef)return false;
+   return r.paymentDate?evidenceDate(r.paymentDate)===date:
+    sameRef||docs.some(e=>doc(e.url)===doc(r.url));
+  });
   if(candidates.length!==1)return [];
-  const r=candidates[0];
+  const r={...candidates[0]};
+  if(!r.url&&docs.length===1)r.url=docs[0].url;
   if(!r.id||!r.number||!r.url||!/^https:\/\/(docs|drive)\.google\.com\/|^\/finance\//.test(r.url)||
      existing.some(e=>e.requestId===r.id&&e.stage===umStage)||result.some(e=>e.requestId===r.id))return [];
   result.push({source:'JV-UM-'+id+'-'+r.id,stage:umStage,project,requestId:r.id,advance:r.number,url:r.url,
@@ -928,6 +939,10 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
       <button type="submit">Bukukan seluruh jurnal di atas</button></form></details>`:'';
     return `<details class="bank-notes" ${url.searchParams.get('catatan') === row.id ? ' open' : ''}><summary>Catatan pemeriksaan${history.length ? ' (' + history.length + ')' : ''}</summary>
       ${preview}
+      ${owner&&!row.matched&&!plan.length&&!split.length&&row.allocations.length>1&&row.allocations.every(a=>a.debit>0)?`<details><summary>Periksa pencairan lintas proyek</summary><p>Belum dapat dibukukan. Periksa tanggal, bukti, referensi dan jurnal yang sudah ada.</p><ul>${row.allocations.map(a=>{
+        const candidates=projects.filter(g=>financeProject(g.id)===financeProject(a.project)).flatMap(g=>g.requests).filter(r=>r.amount===a.debit);
+        return '<li>'+escape(a.project)+' · '+bankMoney(a.debit)+' · '+(candidates.map(r=>escape([r.number,r.paid?'Dicairkan':'Belum dicairkan',r.paymentDate||'Tanggal kosong',r.paymentReference||'Tanpa referensi',r.url?'Dokumen tersedia':'Dokumen kosong'].join(' · '))).join('<br>')||'Tidak ada UM dengan nominal yang sama')+'</li>';
+      }).join('')}</ul></details>`:''}
       ${split.length?`<details><summary>Pencairan UM lintas proyek</summary>
       <p>Debit 117 Uang muka kegiatan · Kredit 1102 Bank · ${bankMoney(row.debit)}. Status PJUM tetap.</p>
       <ul>${split.map(e=>`<li>${escape(e.date)} · ${escape(e.project)} · <a href="${escape(e.url)}" target="_blank" rel="noopener">${escape(e.advance)}</a> · ${bankMoney(e.amount)}</li>`).join('')}</ul>
