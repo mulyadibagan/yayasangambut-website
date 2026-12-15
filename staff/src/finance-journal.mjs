@@ -487,6 +487,24 @@ export function archiveJournalPlan(projects,rows,existing,seed){
 }
 
 // Record only cash movements. Expense recognition still requires a separate PJUM.
+// Older restoration requests use the partner as their project. Keep this
+// resolution local to split cash previews, never change PJUM eligibility.
+function splitRequests(projects,project,parts){
+ const fileId=url=>String(url||'').match(/^https:\/\/(?:docs|drive)\.google\.com\/(?:[^?#]*?\/d\/|open\?id=)([a-zA-Z0-9_-]+)/)?.[1];
+ const restorationFiles=parts.flatMap(p=>p.evidence||[]).filter(e=>
+   /^PUM_PJUM_Restorasi Fase 1 dan Fase 2 AK\.xlsx$/i.test(e.label?.trim()||'')&&
+   /^https:\/\/docs\.google\.com\/spreadsheets\/d\//.test(e.url));
+ const urls=[...new Set(restorationFiles.map(e=>e.url))];
+ return projects.flatMap(g=>g.requests.flatMap(r=>{
+  const legacy=project==='RESTO'&&(/^(Aliansi Kolibri|AK|RESTO|Restorasi (Ekosistem )?Hutan Imbo Putui)$/i.test(g.id)||/^UM-\d{4}-RESTORASI-\d+$/.test(r.id)&&!/^CORE|^AK_CORE/.test(g.id))&&
+    /^Monitoring Restorasi Hutan Fase 1 dan Fase 2$/i.test(r.title?.trim()||'')&&urls.length===1;
+  if(legacy&&r.paid&&r.paymentDate&&(!r.url||/^https:\/\/mail\.google\.com\//.test(r.url)||fileId(r.url)&&fileId(r.url)===fileId(urls[0])))
+    return [{...r,url:urls[0],archiveProject:g.id}];
+  if(financeProject(g.id)===project)return [r];
+  return [];
+ }));
+}
+
 export function splitAdvancePlan(projects,rows,existing,id,notes) {
  if(!id || bankIdentity(id)!==id || notes.get(id)?.some(n=>n.parts?.length))return [];
  const parts=rows.filter(r=>bankIdentity(r.id)===id);
@@ -507,7 +525,7 @@ export function splitAdvancePlan(projects,rows,existing,id,notes) {
   if(!p.project||p.dateIssue||p.date!==date||p.credit!==0||!Number.isSafeInteger(p.debit)||p.debit<=0||
      (!/\bUM\b|uang muka/i.test(p.description||'')&&(!ref(reference)||ref(p.reference)!==ref(reference))))return [];
   const docs=(p.evidence||[]).filter(e=>/\bP?UM(?:[^a-z]|$)/i.test(e.label||'')&&doc(e.url));
-  const candidates=projects.filter(g=>financeProject(g.id)===project).flatMap(g=>g.requests).filter(r=>{
+  const candidates=splitRequests(projects,project,parts).filter(r=>{
    if(!r.paid||r.amount!==p.debit)return false;
    const bankRef=ref(p.reference||reference),requestRef=ref(r.paymentReference);
    const sameRef=/^\d{6,}$/.test(bankRef)&&requestRef===bankRef;
@@ -517,10 +535,11 @@ export function splitAdvancePlan(projects,rows,existing,id,notes) {
   });
   if(candidates.length!==1)return [];
   const r={...candidates[0]};
-  if(!r.url&&docs.length===1)r.url=docs[0].url;
+  if((!r.url||/^https:\/\/mail\.google\.com\//.test(r.url))&&docs.length===1)r.url=docs[0].url;
+  if(r.archiveProject&&evidenceDate(r.paymentDate)!==date)return [];
   if(!r.id||!r.number||!r.url||!/^https:\/\/(docs|drive)\.google\.com\/|^\/finance\//.test(r.url)||
      existing.some(e=>e.requestId===r.id&&e.stage===umStage)||result.some(e=>e.requestId===r.id))return [];
-  result.push({source:'JV-UM-'+id+'-'+r.id,stage:umStage,project,requestId:r.id,advance:r.number,url:r.url,
+  result.push({source:'JV-UM-'+id+'-'+r.id,stage:umStage,project,requestId:r.id,advance:r.number,url:r.url,...(r.archiveProject?{archiveProject:r.archiveProject}:{}),
    date,bankId:id,bankReference:p.reference||reference||'',amount:p.debit,splitCount:parts.length,
    debit:'117 · Uang muka kegiatan',credit:'1102 · Bank'});
  }
@@ -940,12 +959,12 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     return `<details class="bank-notes" ${url.searchParams.get('catatan') === row.id ? ' open' : ''}><summary>Catatan pemeriksaan${history.length ? ' (' + history.length + ')' : ''}</summary>
       ${preview}
       ${owner&&!row.matched&&!plan.length&&!split.length&&row.allocations.length>1&&row.allocations.every(a=>a.debit>0)?`<details><summary>Periksa pencairan lintas proyek</summary><p>Belum dapat dibukukan. Periksa tanggal, bukti, referensi dan jurnal yang sudah ada.</p><ul>${row.allocations.map(a=>{
-        const candidates=projects.filter(g=>financeProject(g.id)===financeProject(a.project)).flatMap(g=>g.requests).filter(r=>r.amount===a.debit);
+        const candidates=splitRequests(projects,financeProject(a.project),row.allocations).filter(r=>r.amount===a.debit);
         return '<li>'+escape(a.project)+' · '+bankMoney(a.debit)+' · '+(candidates.map(r=>escape([r.number,r.paid?'Dicairkan':'Belum dicairkan',r.paymentDate||'Tanggal kosong',r.paymentReference||'Tanpa referensi',r.url?'Dokumen tersedia':'Dokumen kosong'].join(' · '))).join('<br>')||'Tidak ada UM dengan nominal yang sama')+'</li>';
       }).join('')}</ul></details>`:''}
       ${split.length?`<details><summary>Pencairan UM lintas proyek</summary>
       <p>Debit 117 Uang muka kegiatan · Kredit 1102 Bank · ${bankMoney(row.debit)}. Status PJUM tetap.</p>
-      <ul>${split.map(e=>`<li>${escape(e.date)} · ${escape(e.project)} · <a href="${escape(e.url)}" target="_blank" rel="noopener">${escape(e.advance)}</a> · ${bankMoney(e.amount)}</li>`).join('')}</ul>
+      <ul>${split.map(e=>`<li>${escape(e.date)} · ${escape(e.project)}${e.archiveProject?' (arsip '+escape(e.archiveProject)+')':''} · <a href="${escape(e.url)}" target="_blank" rel="noopener">${escape(e.advance)}</a> · ${bankMoney(e.amount)}</li>`).join('')}</ul>
       <form method="post" action="/finance/journal/bank-note">${hidden('splitAdvance',row.id)}${hidden('preview',JSON.stringify(split))}
       <label><input type="checkbox" name="confirmed" value="yes" required> Bukti pencairan sesuai dengan seluruh UM di atas</label>
       <button type="submit">Bukukan pencairan lintas proyek</button></form></details>`:''}
@@ -1669,4 +1688,3 @@ ${workspace ? '' : `<form method="get" class="filter"><input type="hidden" name=
 ${journalNav(workspace || (requestedView === 'saldo' ? 'saldo' : 'rekonsiliasi'))}
 ${workspace ? workspaceContent + (!requestedView ? `<div class="archived-view">${projectContent}</div>` : '') : requestedView === 'saldo' ? `<div class="saldo-view">${projectContent}</div>` : projectContent}</main></body></html>`, {headers: {...headers, 'Content-Type': 'text/html; charset=utf-8'}});
 }
-
