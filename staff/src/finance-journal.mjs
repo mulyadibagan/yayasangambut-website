@@ -1094,7 +1094,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
     <label>Sampai tanggal<input type="date" name="sampai" value="${escape(through)}"></label>
     ${isLedger ? '' : select('status','Status',Object.entries(labels),status)}<button type="submit">Tampilkan</button></form>`;
   const postedSource = entry => sourceLink(entry.source, entry.staffBatch
-    ? '/finance/journal?project=Piutang#pelunasan-piutang' : '?view=jurnal&status=posted#'+encodeURIComponent(entry.source), url.origin);
+    ? '/finance/journal?project=Piutang#pelunasan-piutang' : '/finance/journal?view=jurnal&status=posted#'+encodeURIComponent(entry.source), url.origin);
   const heading = isLedger ? 'Buku Besar' : 'Jurnal Umum';
   if (isLedger) {
     const eligible = opened ? selected.filter(inYear) : selected;
