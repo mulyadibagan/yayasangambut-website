@@ -213,3 +213,19 @@ test('split archive matches bank references and WIB timestamps without admitting
  r.paymentDate='2026-06-12';assert.deepEqual(plan(),[]);
  r.paymentDate=date;r.paid=false;assert.deepEqual(plan(),[]);
 });
+
+test('partner archive for forest monitoring needs matching paid UM, date and linked PUM, excluding Core Funding',()=>{
+ const date='2026-06-11',id='2026:70';
+ const rows=['PENABULU','RESTO'].map((project,i)=>({project,date,id:id+':'+i,reference:'00496150',description:'CK 496150 - UM Evolve dan Restorasi',credit:0,debit:i?500000000:5000000000}));
+ const projects=rows.map((p,i)=>({id:i?'Aliansi Kolibri':p.project,requests:[{id:'um'+i,paid:true,number:'02',title:i?'Monitoring Restorasi Hutan Fase 1 dan Fase 2':'Evolve',amount:p.debit,paymentDate:date,url:i?'https://mail.google.com/mail/u/0/#all/example':'/finance/advances?id=p'}]}));
+ const plan=()=>splitAdvancePlan(projects,rows,[],id,new Map());
+ assert.deepEqual(plan(),[]);
+ rows[1].evidence=[{label:'PUM_PJUM_Restorasi Fase 1 dan Fase 2 AK.xlsx',url:'https://docs.google.com/spreadsheets/d/sample/edit'}];
+ assert.equal(plan()[1].project,'RESTO');assert.equal(plan()[1].archiveProject,'Aliansi Kolibri');
+ const r=projects[1].requests[0];
+ for(const changes of [{paid:false},{paymentDate:null},{paymentDate:'2026-06-12'},{title:'Core Funding'},{amount:1},{url:'https://docs.google.com/spreadsheets/d/unrelated/edit'}]){
+   projects[1].requests=[{...r,...changes}];assert.deepEqual(plan(),[]);
+ }
+ projects[1].requests=[r,{...r,id:'second'}];assert.deepEqual(plan(),[]);
+ projects[1].requests=[r];projects[1].id='CORE26';assert.deepEqual(plan(),[]);
+});
