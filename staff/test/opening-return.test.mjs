@@ -31,3 +31,12 @@ test('only reconciled prior-year bank entry clears its exact outstanding UM once
  assert.equal(check([e]).settlements.length,1);
  for(const list of [[],[e,e],[{...e,amount:1}],[{...e,bankId:'2026:8'}]])assert.equal(check(list).outstanding,b.credit);
 });
+
+test('match the complete day and UM number in opening notes',()=>{
+ const early={...b,date:'2026-01-04'};
+ const note={...n,signature:bankNoteSignature([early])};
+ assert.equal(run(opening,[early],[],note),null);
+ const other={...pos,d:12000,notes:'UM-2025-0210'};
+ assert.equal(run({...opening,rows:[pos,other]})?.requestId,'UM-2025-021');
+ assert.equal(run({...opening,rows:[pos,{...other,notes:'UM-2025-021'}]}),null);
+});
