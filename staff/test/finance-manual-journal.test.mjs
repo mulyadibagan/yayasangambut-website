@@ -48,7 +48,7 @@ test('manual posting validates accounts, preserves evidence, and does not duplic
   const row = {year:2026,id:'2026:25:0',date:form.date,project:'Aramco Phase 3',credit:10000,debit:0,reference:'99101'};
   const register = rows => db.prepare("INSERT OR REPLACE INTO finance_settings VALUES('finance_bank_history_v1',?)")
     .run(JSON.stringify({rows,coverage:[{year:2026,from:form.date,to:form.date,incoming:rows.reduce((s,r)=>s+r.credit,0),outgoing:rows.reduce((s,r)=>s+r.debit,0),difference:0,ending:10000}]}));
-  const input = {bankId:'2026:25',project:'ARC3',amount:'100',reference:'ARC3-2',debit:'1102 · Bank',credit:'2131 · Pendapatan diterima di muka'};
+  const input = {bankId:'2026:25',project:'ARC3',amount:'100',reference:'ARC3-2',debit:'1102 · Bank',credit:'4211 · Hibah / donasi dengan pembatasan'};
   register([row,{...row,id:'2026:25:1'}]);
   assert.equal((await post(input)).status,409);
   register([row]);
