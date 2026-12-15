@@ -611,9 +611,9 @@ export function openingReturn(opening,rows,entries,notes,id){
  const positions=opening.rows.filter(r=>r.date===year+'-01-01'&&r.code==='117'&&r.d*100===b.credit&&r.c===0);
  if(positions.length!==1)return null;
  const pos=positions[0],refs=pos.notes?.match(/\bUM-\d{4}-\d+\b/g)??[];
- if(refs.length!==1||!refs[0].startsWith('UM-'+(year-1)+'-')||opening.rows.filter(r=>r.code==='117'&&r.notes?.includes(refs[0])).length!==1||
+ if(refs.length!==1||!refs[0].startsWith('UM-'+(year-1)+'-')||opening.rows.filter(r=>r.code==='117'&&r.notes?.match(/\bUM-\d{4}-\d+\b/g)?.includes(refs[0])).length!==1||
     !pos.name.toUpperCase().split(/\s+/).includes(project.toUpperCase())||
-    !/setoran/i.test(pos.notes)||!pos.notes.includes(new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(b.date))))return null;
+    !/setoran/i.test(pos.notes)||!pos.notes.match(/\b\d{1,2} [A-Za-z]+ \d{4}\b/g)?.includes(new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(b.date))))return null;
  const requestId=refs[0];
  if(entries.some(e=>bankIdentity(e.bankId)===id||e.requestId===requestId||
    (e.amount===b.credit&&(e.credit==='117 · Uang muka kegiatan'||(e.date===b.date&&e.debit==='1102 · Bank')))))return null;
