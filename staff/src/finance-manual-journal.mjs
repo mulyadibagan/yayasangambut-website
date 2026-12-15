@@ -4,6 +4,7 @@ import {financeProject, readIntegratedFinance} from './finance-integration.mjs';
 const prefix = 'journal_manual:';
 const accounts = [
   '1102 · Bank',
+  '1121 · Piutang lain-lain',
   '1141 · Beban dibayar di muka',
   '117 · Uang muka kegiatan',
   '2121 · Beban yang masih harus dibayar',
@@ -13,6 +14,7 @@ const accounts = [
   '4311 · Pendapatan bunga bank',
   '511 · Beban gaji',
   '5201 · Beban kegiatan program',
+  '522 · Beban jasa profesional',
   '6101 · Biaya administrasi bank',
   'Deposit pajak',
   'Utang PPh 21',

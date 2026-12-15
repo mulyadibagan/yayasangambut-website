@@ -172,3 +172,28 @@ test('Mandiri notes record both Finance roles, reject stale mutations, and dedup
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'").get().n, 0);
   db.close();
 });
+
+import {splitAdvancePlan,writeArchiveJournal} from '../src/finance-journal.mjs';
+test('one cheque across two projects records both advances once without recognizing PJUM',async()=>{
+ const id='2026:70',date='2026-06-11';
+ const rows=['PENABULU','RESTO'].map((project,i)=>({id:id+':'+i,date,project,credit:0,debit:i?500000000:5000000000,description:'CK 496150 - UM gabungan'}));
+ const projects=rows.map((p,i)=>({id:p.project,requests:[{id:'um-'+i,paid:true,number:'02',amount:p.debit,paymentDate:date,url:'https://docs.google.com/spreadsheets/d/example'+i}]}));
+ const make=(r=rows,existing=[],notes=new Map())=>splitAdvancePlan(projects,r,existing,id,notes);
+ const plan=make();
+ assert.equal(plan.length,2);
+ assert.equal(plan.reduce((s,e)=>s+e.amount,0),5500000000);
+ assert.ok(plan.every(e=>e.credit==='1102 · Bank'&&e.debit==='117 · Uang muka kegiatan'&&e.splitCount===2));
+ for(const change of [{project:'RESTO'},{dateIssue:true},{debit:111},{credit:200},{date:'2026-06-12'}])
+   assert.deepEqual(make([{...rows[0],...change},rows[1]]),[]);
+ assert.deepEqual(make(rows,plan),[]);
+ assert.deepEqual(make(rows,[],new Map([[id,[{parts:[{}]}]]])),[]);
+ const db=new DatabaseSync(':memory:');
+ db.exec('CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT)');
+ const raw=JSON.stringify({rows});
+ db.prepare('INSERT INTO finance_settings VALUES(?,?)').run('finance_bank_history_v1',raw);
+ const env={DB:{prepare:sql=>({bind:(...args)=>({run:()=>({meta:db.prepare(sql).run(...args)})})})}};
+ assert.equal(await writeArchiveJournal(env,plan,raw,0,'test@example.org'),true);
+ assert.equal(await writeArchiveJournal(env,plan,raw,0,'test@example.org'),false);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'").get().n,2);
+ db.close();
+});
