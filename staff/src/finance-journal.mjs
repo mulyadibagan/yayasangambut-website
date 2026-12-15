@@ -486,6 +486,36 @@ export function archiveJournalPlan(projects,rows,existing,seed){
  return entries.sort((a,b)=>a.date.localeCompare(b.date)||a.source.localeCompare(b.source));
 }
 
+// Record only cash movements. Expense recognition still requires a separate PJUM.
+export function splitAdvancePlan(projects,rows,existing,id,notes) {
+ if(!id || bankIdentity(id)!==id || notes.get(id)?.some(n=>n.parts?.length))return [];
+ const parts=rows.filter(r=>bankIdentity(r.id)===id);
+ if(parts.length<2||new Set(parts.map(r=>r.id)).size!==parts.length||
+    new Set(parts.map(r=>financeProject(r.project))).size!==parts.length)return [];
+ const {date,reference}=parts[0];
+ if(!date||!date.startsWith(id.slice(0,4)+'-')||!/^20\d\d-\d\d-\d\d$/.test(date)||
+    !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return [];
+ const total=parts.reduce((n,r)=>n+r.debit,0);
+ if(!Number.isSafeInteger(total)||existing.some(e=>bankIdentity(e.bankId)===id||
+   (e.date===date&&e.credit==='1102 · Bank'&&(total===e.amount||parts.some(r=>r.debit===e.amount)))))return [];
+ const result=[];
+ for(const p of parts){
+  const project=financeProject(p.project);
+  if(!p.project||p.dateIssue||p.date!==date||p.credit!==0||!Number.isSafeInteger(p.debit)||p.debit<=0||
+     !/\bUM\b|uang muka/i.test(p.description||''))return [];
+  const candidates=projects.find(g=>g.id===project)?.requests.filter(r=>r.paid&&r.amount===p.debit&&
+    r.paymentDate===date)||[];
+  if(candidates.length!==1)return [];
+  const r=candidates[0];
+  if(!r.id||!r.number||!r.url||!/^https:\/\/(docs|drive)\.google\.com\/|^\/finance\//.test(r.url)||
+     existing.some(e=>e.requestId===r.id&&e.stage===umStage)||result.some(e=>e.requestId===r.id))return [];
+  result.push({source:'JV-UM-'+id+'-'+r.id,stage:umStage,project,requestId:r.id,advance:r.number,url:r.url,
+   date,bankId:id,bankReference:p.reference||reference||'',amount:p.debit,splitCount:parts.length,
+   debit:'117 · Uang muka kegiatan',credit:'1102 · Bank'});
+ }
+ return result;
+}
+
 export async function writeArchiveJournal(env,plan,bankRaw,version,email){
  if(!plan.length)return false;
  const seen=new Set(),at=new Date().toISOString();
@@ -674,7 +704,10 @@ async function postArchiveJournal(env,user,body,reply){
   }
   return reply('Muat ulang pratinjau.',409);
  }
- if(body.has('refundBank')){
+ if(body.has('splitAdvance')){
+  if(body.get('confirmed')!=='yes')return reply('Periksa rincian pencairan.',400);
+  plan=splitAdvancePlan(projects,JSON.parse(raw).rows,existing,body.get('splitAdvance'),await readBankNotes(env));
+ }else if(body.has('refundBank')){
   const id=body.get('refundBank');
   const notes=await readBankNotes(env),rows=JSON.parse(raw).rows;
   applyDocumentDates(projects,rows,notes,dateWib.format(new Date()));
@@ -698,7 +731,7 @@ export async function postBankNote(req, env, user) {
   if (!financeDashboardAccess(user) || req.headers.get('Origin') !== new URL(req.url).origin) return reply('Akses ditolak.', 403);
   if (!req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return reply('Formulir tidak valid.', 400);
   const body = new URLSearchParams(await req.text());
-  if(body.has('archiveBank')||body.has('salaryBank')||body.has('refundBank'))return postArchiveJournal(env,user,body,reply);
+  if(body.has('splitAdvance')||body.has('archiveBank')||body.has('salaryBank')||body.has('refundBank'))return postArchiveJournal(env,user,body,reply);
   const bankId = body.get('bankId');
   const token = body.get('token') ?? '';
   const text = body.get('note')?.trim();
@@ -879,6 +912,8 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     const signature = bankNoteSignature(row.allocations);
     const history = [...(notes.get(row.id) ?? [])].sort((a,b) => b.at.localeCompare(a.at));
     const plan=owner&&!row.matched&&history.some(n=>n.parts?.length)?archiveJournalPlan(projects,statementRows,entries,row.id):[];
+    const split=owner&&!row.matched&&!plan.length&&row.allocations.length>1
+      ?splitAdvancePlan(projects,historyRows,entries,row.id,notes):[];
     let refund=owner&&!row.matched&&row.credit&&!plan.length?refundReview(projects,historyRows,entries,row.id):null;
     if(owner&&!row.matched&&row.credit&&!plan.length&&!refund?.plan?.length){
       const prior=openingReturn(opening,historyRows,entries,notes,row.id);
@@ -893,6 +928,12 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
       <button type="submit">Bukukan seluruh jurnal di atas</button></form></details>`:'';
     return `<details class="bank-notes" ${url.searchParams.get('catatan') === row.id ? ' open' : ''}><summary>Catatan pemeriksaan${history.length ? ' (' + history.length + ')' : ''}</summary>
       ${preview}
+      ${split.length?`<details><summary>Pencairan UM lintas proyek</summary>
+      <p>Debit 117 Uang muka kegiatan · Kredit 1102 Bank · ${bankMoney(row.debit)}. Status PJUM tetap.</p>
+      <ul>${split.map(e=>`<li>${escape(e.date)} · ${escape(e.project)} · <a href="${escape(e.url)}" target="_blank" rel="noopener">${escape(e.advance)}</a> · ${bankMoney(e.amount)}</li>`).join('')}</ul>
+      <form method="post" action="/finance/journal/bank-note">${hidden('splitAdvance',row.id)}${hidden('preview',JSON.stringify(split))}
+      <label><input type="checkbox" name="confirmed" value="yes" required> Bukti pencairan sesuai dengan seluruh UM di atas</label>
+      <button type="submit">Bukukan pencairan lintas proyek</button></form></details>`:''}
       ${refund?refund.reason||blocked?`<p>Pengembalian UM · ${escape(refund.reason||'Periksa alokasi arsip dan periode.')}</p>`:
       `<details><summary>Jurnal pengembalian UM · ${refund.plan.length} baris</summary>
       <ul>${refund.plan.map(e=>`<li>${escape(e.date)} · ${escape(e.reports?.[0]?.number||e.advance)} · ${escape(e.stage)} · ${bankMoney(e.amount)}<br>Debit ${escape(e.debit)} · Kredit ${escape(e.credit)}</li>`).join('')}</ul>
