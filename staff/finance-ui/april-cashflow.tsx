@@ -474,6 +474,31 @@ function AprilTimelineBudget({timeline,budgets,claim}:{
   `}</style>
  </section>;
 }
+function NovemberAllocation({receipts,activities,claim}:{receipts:AprilBankRow[];activities:ActivityBudget[];claim:ActivityClaim|null}){
+ const credits=receipts.filter(r=>r.credit>0&&!r.dateIssue&&r.date?.startsWith('2026-11'));
+ const received=credits.reduce((sum,r)=>sum+r.credit,0)/100;
+ const coaching=activities.find(a=>a.code==='1.2');
+ const claimed=claim?.items.reduce((sum,x)=>sum+x.amount,0)??0;
+ const expected=['1.1','2.1','2.2','3.4'];
+ const matches=claim&&claim.items.length===expected.length&&expected.every(code=>claim.items.some(x=>x.code===code&&x.amount>0));
+ const ready=credits.length===3&&received===75000000&&matches&&coaching&&
+   coaching.legacyUm+coaching.disbursed===46350000&&coaching.reported+coaching.reportDraft===21378700;
+ const used=claimed+(coaching?.reported??0)+(coaching?.reportDraft??0);
+ return <section className="april-budget-detail" aria-label="Pemantauan dana November">
+  <h3>Dana kegiatan November 2026 · Coaching 1 dan klaim</h3>
+  {ready&&claim&&coaching?<><div className="april-mobile-fit"><table>
+   <thead><tr><th scope="col">Penggunaan dana</th><th scope="col" className="amount">Nilai</th></tr></thead>
+   <tbody>
+    <tr><th scope="row">Penerimaan kegiatan · {credits.length} transfer</th><td className="amount">{money(received)}</td></tr>
+    <tr><th scope="row">1.2.1 · Coaching 1 {coaching.reportDraft>0?'(termasuk draf PJUM)':'(PJUM)'}</th><td className="amount">{money(coaching.reported+coaching.reportDraft)}</td></tr>
+    <tr><th scope="row">Klaim {claim.period} · {claimStatuses[claim.status]}</th><td className="amount">{money(claimed)}</td></tr>
+    <tr><th scope="row">Total sementara · {new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:2}).format(used/received)}</th><td className="amount">{money(used)}</td></tr>
+    <tr><th scope="row">Sisa setelah Coaching 1 dan klaim</th><td className="amount"><strong>{money(received-used)}</strong></td></tr>
+   </tbody></table></div>
+   <small>Proyeksi di luar pengeluaran lain. UM Coaching tidak dikurangkan lagi. Saldo bank dan jurnal tetap mengikuti transaksi aktual.</small></>
+   :<p role="status">Perlu pencocokan tiga penerimaan November, PJUM Coaching 1 dan klaim 1.1, 2.1, 2.2, 3.4 sebelum sisa ditampilkan.</p>}
+ </section>;
+}
 export default function AprilCashflow(){
  const [budget,setBudget]=useState<any>(null),[error,setError]=useState('');
  useEffect(()=>{const c=new AbortController();fetch('/finance/advances/api/project?id=APRIL&timeline=1',{cache:'no-store',signal:c.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Anggaran belum dapat dimuat.');setBudget(b);}).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>c.abort();},[]);
@@ -533,6 +558,7 @@ export default function AprilCashflow(){
    <div><dt>Kegiatan · termin berjalan</dt><dd>{money(s.periodTotal)}</dd><small>{date(s.periodStart)} – {date(s.periodEnd)}</small></div>
   </dl>
  </section>}
+ {s&&<NovemberAllocation receipts={fundingGroups.find(g=>g.key==='activities')?.transactions??[]} activities={activities} claim={claim}/>}
  {s&&<AprilActivityClaim claim={claim} budget={s} budgetVersion={budget.claimBudgetVersion} activities={activities}
   onSave={activityClaim=>setBudget((previous:any)=>({...previous,activityClaim}))} />}
  <AprilAdvances />
