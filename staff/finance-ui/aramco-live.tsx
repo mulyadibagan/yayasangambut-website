@@ -4,7 +4,7 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {archiveReceipts,combineReceipts,allocationBreakdown} from './aramco-policy';
 
 type Row={id:string;date:string;description:string;amount:number;grant:boolean;isReturn:boolean};
-type Register={pjum?:Recap|null;salary?:{value:number;date:string;items:{name:string;amount:number}[]}|null;revision?:string|null;asOf:string;opening:number;incoming:number;outgoing:number;balance:number;internal:number;closeout:number;rows:Row[]};
+type Register={closedAt?:string;pjum?:Recap|null;salary?:{value:number;date:string;items:{name:string;amount:number}[]}|null;revision?:string|null;asOf:string;opening:number;incoming:number;outgoing:number;balance:number;internal:number;closeout:number;rows:Row[]};
 type Receipt={label:string;date:string;amount:number;usd:number|null;links:{href:string;label:string}[]};
 type Report=Register & {allocations:{label:string;value:number}[];receipts:Receipt[];total:number;usd:number|null;contract?:number;final:boolean};
 const format=new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -74,7 +74,7 @@ export default function AramcoLive({selection}:{selection:ReactNode}){
   return ()=>observer.disconnect();
  },[active,data]);
  return <><div hidden ref={marker}/>{active&&<>
-  {data&&timeline&&createPortal(<a href="#arc-mutations" onClick={()=>{const detail=document.querySelector<HTMLDetailsElement>('#arc-mutations');if(detail)detail.open=true;}}>Saldo {date(data.asOf)} · {rp(data.balance)} ↗</a>,timeline)}
+  {data&&timeline&&createPortal(<a href="#arc-mutations" onClick={()=>{const detail=document.querySelector<HTMLDetailsElement>('#arc-mutations');if(detail)detail.open=true;}}>Saldo {date(data.closedAt||data.asOf)} · {rp(data.balance)} ↗</a>,timeline)}
   {message&&<p role="alert">{message} <a href="/finance/bank">Lembar Kas</a></p>}
   {data?<LiveReport data={data}/>:!message&&<p role="status">Memuat Lembar Kas Aramco…</p>}
  </>}</>;
@@ -244,9 +244,9 @@ function LiveReport({data:d}:{data:Report}){
  const debits=d.rows.reduce((n,r)=>n+Math.max(0,-r.amount),0);
  let running=d.opening;
  return <section className="arc-register" aria-label="Arus kas Aramco Phase 3">
-  <div className="arc-head"><div><b>Aramco Phase 3</b><br/>{d.closeout&&d.balance===0?'Ditutup · saldo':'Saldo register'} per {date(d.asOf)}</div><strong>{rp(d.balance)}</strong></div>
+  <div className="arc-head"><div><b>Aramco Phase 3</b><br/>{d.closeout&&d.balance===0?'Ditutup · saldo':'Saldo register'} per {date(d.closedAt||d.asOf)}</div><strong>{rp(d.balance)}</strong></div>
   <div className="arc-metrics">{metrics.map(([label,v])=><div key={label}>{label}<b>{rp(v)}</b></div>)}</div>
-  <p>Saldo register mencakup alokasi internal. Angka donor di bawah mencakup 2025 dan 2026. <a href="/finance/bank">Lembar Kas ↗</a></p>
+  <p>Mutasi bank sampai {date(d.asOf)}. Saldo mencakup alokasi internal. Angka donor di bawah mencakup 2025 dan 2026. <a href="/finance/bank">Lembar Kas ↗</a></p>
   <h3>Histori pencairan donor · Aramco Phase 3</h3>
   <p>{d.receipts.length} pencairan{d.final?' · Termin final diterima':''}</p>
   <div className="arc-scroll"><table><thead><tr><th>Termin</th><th>Tanggal masuk</th><th>Nilai invoice</th><th>Kurs efektif</th><th>Rupiah diterima</th><th>Bukti</th></tr></thead>

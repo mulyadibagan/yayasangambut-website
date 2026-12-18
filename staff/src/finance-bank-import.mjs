@@ -180,7 +180,8 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const [report,pjum]=await Promise.all([readAramco(env.DB,closing),
     readIntegratedFinance(env,undefined,{reconcileAdvances:false}).then(data=>arcPjum(data,financeOwner(user))).catch(()=>null)]);
    const allocation=closing.transfers.find(t=>t.id===arcSalaryId);
-   return response({...report,pjum,salary:allocation?{items:allocation.items,value:allocation.value,date:allocation.date}:null,
+   const closed=closing.liveTransfers?.find(t=>t.from==='ARC3'&&t.to==='YG');
+   return response({...report,pjum,closedAt:closed?.date,salary:allocation?{items:allocation.items,value:allocation.value,date:allocation.date}:null,
     revision:financeOwner(user)&&!allocation?await sha(rawHistory):null});
   }
   if(view==='control')return response(await controlReport(env,user,history,rawHistory));
