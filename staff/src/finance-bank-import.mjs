@@ -4,7 +4,7 @@ import {controlReport,writeContract} from './finance-control.mjs';
 import {parseRestoration,restorationBank} from './restoration.mjs';
 const restorationKey='finance_restoration_v1';
 import {journalSheet,postSheet} from './finance-sheet-journal.mjs';
-import {planTransfer,planArcSalary,arcSalaryId} from './finance-project-transfer.mjs';
+import {planTransfer,planArcSalary,arcSalaryId,applyTransfer,reserveId} from './finance-project-transfer.mjs';
 import {financeOwner,financeDashboardAccess} from './finance-access.mjs';
 import {penabuluReceipts} from './penabulu-receipts.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
@@ -170,6 +170,11 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    return response(projectRegister(history));
   }
+  if(view==='salary-reserve'){
+   if(!financeOwner(user))return response({owner:false});
+   const move=closing.transfers.find(t=>t.id===reserveId);
+   return response({owner:true,value:closing.asOf.startsWith("2026")?28606500:null,revision:await sha(rawHistory),saved:!!move,amount:move?.value,date:move?.date});
+  }
   if(view==='arc3'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    const [report,pjum]=await Promise.all([readAramco(env.DB,closing),
@@ -206,6 +211,23 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const data=await payload(req);
+ if(data?.action==='salary-reserve'){
+  if(!financeOwner(user))fail(403,'Hanya Direktur.');
+  if(data.revision!==await sha(rawHistory)||data.value!==28606500)fail(409,'Muat ulang posisi gaji.');
+  const report=await payrollReport(env,user);
+  const staff=report.staff.filter(s=>s.id==='staff:riena-rachmatillah');
+  if(!history.closing.asOf.startsWith('2026')||report.sourceAsOf!==history.closing.asOf||
+    report.bankBalance!==history.closing.bankClosing||staff.length!==1||staff[0].position!==-6606500||
+    staff[0].monthlySalary!==5500000||!(report.generalSaving>=data.value))fail(409,'Posisi gaji atau kas berubah. Periksa kembali.');
+  const now=new Date();
+  applyTransfer(history.closing,{id:reserveId,from:'YG',to:'STAFF',actor:user.email,createdAt:now.toISOString(),
+    date:now.toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),cutoff:history.closing.transactionCount,
+    value:data.value,items:[{name:'Riena Rachmatillah',amount:data.value}],
+    reason:'Saving Umum YG · Penyelesaian talangan dan cadangan gaji empat bulan'});
+  const result=await q(env,'UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?',JSON.stringify(history),historyKey,rawHistory).run();
+  if(result.meta.changes!==1)fail(409,'Register berubah. Periksa kembali.');
+  return response({saved:true});
+ }
  if(data?.action==='approve-archive'){
   if(!financeOwner(user))fail(403,'Hanya Direktur dapat menyetujui arsip.');
   const snapshot=await readIntegratedFinance(env,undefined,{reconcileAdvances:false});
