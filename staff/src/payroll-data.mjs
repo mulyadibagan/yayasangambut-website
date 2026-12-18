@@ -32,7 +32,7 @@ export async function payrollSource(env,u,period=today().slice(0,7)){
    for(const item of move.items){
     const savingId=move.id+':'+staffKey(item.name);
     if(data.rows.some(r=>r.savingId===savingId))continue;
-    data.rows.push({savingId,year:2026,expenseDate:move.date,project:move.reason,staff:item.name,
+    data.rows.push({savingId,year:2026,expenseDate:move.date,postedInternal:true,project:move.reason,staff:item.name,
      claimAmount:item.amount,carryForward:0,paidAmount:0,usageAmount:0,status:'AVAILABLE',currency:'IDR',sourceDescription:move.reason});
     added+=item.amount;
    }
@@ -44,7 +44,7 @@ export async function payrollSource(env,u,period=today().slice(0,7)){
 function baseStaff(source){
  const result=new Map();for(const [name,p] of Object.entries(source.policy))result.set(staffKey(name),{id:staffKey(name),name:displayStaffName(name),active:p.active,monthlySalary:p.monthlySalary,effectiveMonth:p.effectiveMonth,fundingSource:p.fundingSource,fundingStatus:p.fundingStatus,notes:p.notes,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]});
  const sourceYear=Number(source.asOf.slice(0,4));
- for(const r of source.rows){if(Number(r.year)!==sourceYear||dateKey(r.expenseDate)>source.asOf)continue;const id=staffKey(r.staff),s=result.get(id)||{id,name:displayStaffName(r.staff),active:false,monthlySalary:null,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]};s.opening+=Number(r.carryForward||0);s.allocation+=Number(r.claimAmount||0);s.paid+=Number(r.paidAmount||0);s.usage+=Number(r.usageAmount||0);if(r.claimAmount||r.carryForward)s.sources.push({id:r.savingId,program:r.project,amount:Number(r.claimAmount||r.carryForward),url:r.sourceUrl||''});result.set(id,s);}
+ for(const r of source.rows){if(Number(r.year)!==sourceYear||(!r.postedInternal&&dateKey(r.expenseDate)>source.asOf))continue;const id=staffKey(r.staff),s=result.get(id)||{id,name:displayStaffName(r.staff),active:false,monthlySalary:null,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]};s.opening+=Number(r.carryForward||0);s.allocation+=Number(r.claimAmount||0);s.paid+=Number(r.paidAmount||0);s.usage+=Number(r.usageAmount||0);if(r.claimAmount||r.carryForward)s.sources.push({id:r.savingId,program:r.project,amount:Number(r.claimAmount||r.carryForward),url:r.sourceUrl||''});result.set(id,s);}
  for(const r of result.values())r.position=r.opening+r.allocation-r.paid-r.usage;return result;
 }
 export const bankId=(source,e)=>'bank:'+source.asOf.slice(0,4)+':'+e.index;
