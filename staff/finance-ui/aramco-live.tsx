@@ -244,11 +244,12 @@ function LiveReport({data:d}:{data:Report}){
  const debits=d.rows.reduce((n,r)=>n+Math.max(0,-r.amount),0);
  let running=d.opening;
  return <section className="arc-register" aria-label="Arus kas Aramco Phase 3">
-  <div className="arc-head"><div><b>Aramco Phase 3</b><br/>{d.closeout&&d.balance===0?'Ditutup · saldo':'Saldo register'} per {date(d.closedAt||d.asOf)}</div><strong>{rp(d.balance)}</strong></div>
+  <div className="arc-head yg-balance"><div><h3>Aramco Phase 3 {d.closeout>0&&d.balance===0&&<em>Ditutup</em>}</h3>Per {date(d.closedAt||d.asOf)}</div><div><small>Saldo proyek</small><strong>{rp(d.balance)}</strong></div></div>
+  <div className="yg-totals"><div>Penerimaan donor 2025–2026<b>{rp(d.total)}</b></div><div>PJUM disetujui<b>{d.pjum?rp(d.pjum.approved):'—'}</b></div><div>Transfer ke Saving Umum<b>{rp(d.closeout)}</b></div></div>
+  <details><summary>Rincian saldo dan mutasi {d.asOf.slice(0,4)}</summary>
   <div className="arc-metrics">{metrics.map(([label,v])=><div key={label}>{label}<b>{rp(v)}</b></div>)}</div>
-  <p>Mutasi bank sampai {date(d.asOf)}. Saldo mencakup alokasi internal. Angka donor di bawah mencakup 2025 dan 2026. <a href="/finance/bank">Lembar Kas ↗</a></p>
-  <h3>Histori pencairan donor · Aramco Phase 3</h3>
-  <p>{d.receipts.length} pencairan{d.final?' · Termin final diterima':''}</p>
+  <p>Mutasi bank sampai {date(d.asOf)}. Saldo mencakup alokasi internal. <a href="/finance/bank">Lembar Kas ↗</a></p></details>
+  <details><summary>Penerimaan donor · {d.receipts.length} pencairan{d.final?' · Termin final diterima':''}</summary>
   <div className="arc-scroll"><table><thead><tr><th>Termin</th><th>Tanggal masuk</th><th>Nilai invoice</th><th>Kurs efektif</th><th>Rupiah diterima</th><th>Bukti</th></tr></thead>
    <tbody>{d.receipts.map((r,i)=><tr key={i}><th>{r.label}</th><td data-label="Tanggal">{date(r.date)}</td><td data-label="Invoice">{usd(r.usd)}</td><td data-label="Kurs">{r.usd?rp(r.amount*100/r.usd):'—'}</td><td data-label="Diterima">{rp(r.amount)}</td>
     <td>{r.links.map((link,j)=><a key={j} href={link.href} target="_blank" rel="noreferrer">{link.label} </a>)}{!r.links.length&&<a href="/finance/bank">Lembar Kas ↗</a>}</td></tr>)}</tbody>
@@ -256,7 +257,7 @@ function LiveReport({data:d}:{data:Report}){
   </table></div>
   {d.contract&&d.usd!==null&&<p>Nilai kontrak {usd(d.contract)} · Selisih terhadap pagu {usd(d.contract-d.usd)}</p>}
   {d.usd===null&&<p>Nilai USD menunggu pencocokan invoice di jurnal.</p>}
-  <ReportStatus recap={d.pjum}/><StaffAllocation d={d}/><details><summary>Rekonsiliasi penerimaan lintas tahun</summary><Reconciliation d={d}/></details>
+  </details><ReportStatus recap={d.pjum}/><details><summary>Alokasi gaji dan rekonsiliasi biaya</summary><StaffAllocation d={d}/></details><details><summary>Rekonsiliasi penerimaan lintas tahun</summary><Reconciliation d={d}/></details>
   <details id="arc-mutations"><summary>Riwayat mutasi dan alokasi dana · {d.rows.length} transaksi</summary>
    <div className="arc-scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Masuk</th><th>Keluar</th><th>Saldo sebelum alokasi</th></tr></thead>
     <tbody>{d.rows.map(row=>{

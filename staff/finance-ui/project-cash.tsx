@@ -64,15 +64,15 @@ export function ProjectCash({state}:{state:State}){
  if(p.internal)metrics.push(['Alokasi internal bersih',p.internal]);
  if(p.closeout)metrics.push(['Dipindahkan ke saving umum',-p.closeout]);
  return <section className={'cash-register '+(archive||p.key==='APRIL'?'':'cash-current')} aria-label={'Lembar Kas '+name}>
-  <div className="cash-title"><div><h3>{name}</h3>Saldo per {date(asOf)}</div><strong>{money(p.balance)}</strong></div>
+  {p.key==='APRIL'?<div className="cash-title yg-balance"><div><h3>{name}</h3>Per {date(asOf)}</div><div><small>Saldo proyek</small><strong>{money(p.balance)}</strong></div></div>:<div className="cash-title"><div><h3>{name}</h3>Saldo per {date(asOf)}</div><strong>{money(p.balance)}</strong></div>}
   {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
-  <div className="cash-metrics">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
+  <div className={p.key==='APRIL'?'cash-metrics yg-totals':'cash-metrics'}>{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
   {!p.matched&&<p role="alert">Total alokasi transaksi berbeda dari register. Periksa pembagian mutasi di Lembar Kas.</p>}
   <h4>Riwayat penerimaan {asOf.slice(0,4)}</h4>
   {!incoming.length&&<p>Belum ada dana masuk pada periode ini.</p>}
   {['Penerimaan proyek','Pengembalian UM','Kredit lain'].map(kind=>{
    const group=incoming.filter(r=>r.kind===kind);
-   return group.length?<details key={kind} open={kind==='Penerimaan proyek'}>
+   return group.length?<details key={kind} open={p.key!=='APRIL'&&kind==='Penerimaan proyek'}>
     <summary>{kind} · {group.length} transaksi · {money(group.reduce((n,r)=>n+r.amount,0))}</summary>
     <Lines rows={group}/>
    </details>:null;
