@@ -404,10 +404,9 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
  const events=includeApprovalEvents?(await env.DB.prepare("SELECT request_id, created_at FROM yg_advance_events WHERE action='report_approve' ORDER BY version").all()).results:[];
  const decisions=new Map();
  if(combined.length){
-  const rows=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'archive_director_approval:*'").all();
-  for(const row of rows.results||[]){
-   if(!row.setting_value)continue;
-   const d=JSON.parse(row.setting_value);
+  const rows=await env.DB.prepare("SELECT json_group_array(setting_value) AS decisions FROM finance_settings WHERE setting_key GLOB 'archive_director_approval:*'").first();
+  for(const raw of JSON.parse(rows?.decisions||'[]')){
+   const d=JSON.parse(raw);
    if(d?.report&&d.actor&&d.at)decisions.set(d.report,d);
   }
  }
