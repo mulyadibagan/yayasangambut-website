@@ -1,5 +1,5 @@
 import {installRestoration} from './finance-restoration.mjs';
-import {applyProjectClose} from './finance-project-close.mjs';
+import {applyProjectClose,closeProjects} from './finance-project-close.mjs';
 import {donationDocumentsQuery,receiptEvidence} from '../src/donation-bank-documents.mjs';
 import {applyDonationSalary} from './finance-donation-salary.mjs';
 import {workflowArchiveRows,applyLiveFinanceIntegration} from './finance-live-integration.mjs';
@@ -122,7 +122,17 @@ if(reconciliationUpdates[0].results.length){
  reconciliationUpdates[0].results[0].setting_value=JSON.stringify(config);
  await applyPrivateReconciliationUpdates(root,config);
 }
+const archiveFile=resolve(root,'app/closing-august-2026.json');
+const archiveBase=JSON.parse(await readFile(archiveFile,'utf8'));
 await applyProjectClose(root,query);
+const liveClosing=JSON.parse(await readFile(archiveFile,'utf8'));
+const archiveCutoff=closeProjects(archiveBase);
+const {applyTransfer:applyDatedTransfer}=await import('../src/finance-project-transfer.mjs');
+for(const move of liveClosing.liveTransfers||[]){
+ if(move.date<=archiveCutoff.asOf)applyDatedTransfer(archiveCutoff,move);
+}
+const archiveAsOf=JSON.stringify(archiveCutoff);
+await writeFile(archiveFile,archiveAsOf);
 await applyAvailableCashDisplay(root);
 await applyAdvanceBreakdown(root,reconciliationUpdates[0].results.length?JSON.parse(reconciliationUpdates[0].results[0].setting_value):{staffAllocations:[]});
 await applyUmReturnIntegration(root,reconciliationUpdates[0].results.length?JSON.parse(reconciliationUpdates[0].results[0].setting_value):{});
@@ -181,21 +191,11 @@ await applyReviewDisplay(root,documentLinks[0].results.length?JSON.parse(documen
 await (await import('./finance-email-telemetry.mjs')).applyEmailTelemetry(root);
 await applyFinancePresentation(root);
 await applyDonationSalary(root);
+await writeFile(archiveFile,JSON.stringify(liveClosing));
 await applyLiveFinanceIntegration(root,query);
-// The historical project table resolves every transfer source against the
-// project catalog. General reserves are not projects. Keep the complete
-// ledger in the live register and render those movements under Payroll.
-{
- const file=resolve(root,'app/closing-august-2026.json');
- const c=JSON.parse(await readFile(file,'utf8'));
- const rows=c.transfers.filter(t=>t.from==='YG'&&t.to==='STAFF'&&t.id?.startsWith('YG:reserve:'));
- if(rows.length){
-  if(!rows.every(t=>c.liveTransfers.some(m=>m.id===t.id&&m.value===t.value)))throw Error('Reserve ledger mismatch');
-  c.generalReserveTransfers=rows;
-  c.transfers=c.transfers.filter(t=>!rows.includes(t));
-  await writeFile(file,JSON.stringify(c));
- }
-}
+// Restore the as-of snapshot for the historical renderer only. The live
+// register includes later internal postings and is read by the dashboard.
+await writeFile(archiveFile,archiveAsOf);
 await applySpmJointAdvance(root);
 const penabuluDossierPath=resolve(root,'app/project-dossier.tsx');
 const penabuluDossier=await readFile(penabuluDossierPath,'utf8');
