@@ -4,7 +4,7 @@ import {controlReport,writeContract} from './finance-control.mjs';
 import {parseRestoration,restorationBank} from './restoration.mjs';
 const restorationKey='finance_restoration_v1';
 import {journalSheet,postSheet} from './finance-sheet-journal.mjs';
-import {planTransfer} from './finance-project-transfer.mjs';
+import {planTransfer,planArcSalary,arcSalaryId} from './finance-project-transfer.mjs';
 import {financeOwner,financeDashboardAccess} from './finance-access.mjs';
 import {penabuluReceipts} from './penabulu-receipts.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
@@ -136,7 +136,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   }
   if(view==='arc3'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
-   return response(await readAramco(env.DB,closing));
+   const report=await readAramco(env.DB,closing);
+   const allocation=closing.transfers.find(t=>t.id===arcSalaryId);
+   return response({...report,salary:allocation?{items:allocation.items,value:allocation.value,date:allocation.date}:null,
+    revision:financeOwner(user)&&!allocation?await sha(rawHistory):null});
   }
   if(view==='control')return response(await controlReport(env,user,history,rawHistory));
   if(view==='sheet')return response({...await journalSheet(env,user,history,rawHistory),labels:{...Object.fromEntries(closing.projects.map(p=>[p.key,p.name||p.label||p.key])),...labels,DONATION_APRIL:'Donasi Gaji APRIL',STAFF:'Saving gaji',UNSPLIT:'Periksa rincian alokasi'}});
@@ -182,6 +185,17 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  }
 
  if(data?.action==='journal')return response(await postSheet(env,user,history,rawHistory,data));
+ if(data?.action==='arc-salary'){
+  if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
+  if(data.revision!==await sha(rawHistory))fail(409,'Data berubah. Muat ulang halaman.');
+  const report=await readAramco(env.DB,history.closing);
+  if(!report.rows.some(r=>r.date==='2026-12-18'&&r.grant&&r.amount===19090383875&&r.invoice?.number==='12/YG-GEC/26'&&r.invoice.final))
+   fail(409,'Invoice final belum cocok.');
+  const next=planArcSalary(history,user,data);
+  const result=await q(env,"UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?",JSON.stringify(next),historyKey,rawHistory).run();
+  if(result.meta.changes!==1)fail(409,'Register berubah. Periksa kembali.');
+  return response({saved:true});
+ }
  if(data?.action==='closeout'){
   if(data.revision!==await sha(rawHistory))fail(409,'Data berubah. Muat ulang halaman.');
   const next=planTransfer(history,user,data);

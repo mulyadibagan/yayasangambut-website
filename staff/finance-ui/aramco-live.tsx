@@ -4,7 +4,7 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {archiveReceipts,combineReceipts,allocationBreakdown} from './aramco-policy';
 
 type Row={id:string;date:string;description:string;amount:number;grant:boolean;isReturn:boolean};
-type Register={asOf:string;opening:number;incoming:number;outgoing:number;balance:number;internal:number;closeout:number;rows:Row[]};
+type Register={salary?:{value:number;date:string;items:{name:string;amount:number}[]}|null;revision?:string|null;asOf:string;opening:number;incoming:number;outgoing:number;balance:number;internal:number;closeout:number;rows:Row[]};
 type Receipt={label:string;date:string;amount:number;usd:number|null;links:{href:string;label:string}[]};
 type Report=Register & {allocations:{label:string;value:number}[];receipts:Receipt[];total:number;usd:number|null;contract?:number;final:boolean};
 const format=new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -38,7 +38,7 @@ export default function AramcoLive({selection}:{selection:ReactNode}){
     const root=marker.current?.closest('.project-dossier');
     if(controller.signal.aborted||!root)return;
     const archive=archiveReceipts(root);
-    setData({...register,allocations:allocationBreakdown(root,register.internal+register.closeout),...combineReceipts(archive,register.rows)});
+    setData({...register,allocations:allocationBreakdown(root,register.internal+register.closeout+(register.salary?.value||0)*100),...combineReceipts(archive,register.rows)});
     setMessage('');
    }catch{
     if(!controller.signal.aborted)setMessage('Sinkronisasi gagal. Periksa tanggal data atau buka Lembar Kas.');
@@ -50,6 +50,27 @@ export default function AramcoLive({selection}:{selection:ReactNode}){
   document.addEventListener('visibilitychange',refresh);
   return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
  },[active]);
+ useEffect(()=>{
+  const root=marker.current?.closest('.project-dossier');
+  if(!root||!active||!data?.final)return;
+  const values:Record<string,string>={'337.500.000':'336.000.000','1.674.750.000':'1.673.250.000','77.250.000':data.salary?'0':'75.750.000'};
+  if(data.salary)Object.assign(values,{'75.750.000':'0','260.250.000':'336.000.000','1.596.306.092':'1.672.056.092'});
+  function sync(){
+   root?.querySelectorAll('.aramco-review-summary,.aramco-review-flags,.aramco-activity-card,.aramco-reconcile-strip').forEach(box=>{
+    if(box.matches('.aramco-activity-card')&&!box.textContent?.includes('Project Staff'))return;
+    const walker=document.createTreeWalker(box,NodeFilter.SHOW_TEXT);
+    let node:Node|null;
+    while((node=walker.nextNode())){
+     const old=node.nodeValue||'';
+     const next=old.replace(/Rp(\s*)([\d.]+)/g,(all,space,num)=>values[num]!==undefined?'Rp'+space+values[num]:all);
+     if(old!==next)node.nodeValue=next;
+    }
+   });
+  }
+  sync();
+  const observer=new MutationObserver(sync);observer.observe(root,{subtree:true,childList:true,characterData:true});
+  return ()=>observer.disconnect();
+ },[active,data]);
  return <><div hidden ref={marker}/>{active&&<>
   {data&&timeline&&createPortal(<a href="#arc-mutations" onClick={()=>{const detail=document.querySelector<HTMLDetailsElement>('#arc-mutations');if(detail)detail.open=true;}}>Saldo {date(data.asOf)} · {rp(data.balance)} ↗</a>,timeline)}
   {message&&<p role="alert">{message} <a href="/finance/bank">Lembar Kas</a></p>}
@@ -96,10 +117,45 @@ function Reconciliation({d}:{d:Report}){
  </section>;
 }
 
+function StaffAllocation({d}:{d:Report}){
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
+ if(!d.final||d.usd!==10450365)return null;
+ const net=d.total-167205609200;
+ const diff=d.balance-(d.salary?0:7575000000)-net;
+ return <section>
+ <h3>5.1 · Gaji tim proyek</h3>
+ <p>Pagu dan realisasi laporan final USD 21.000 × Rp16.000 = <b>Rp336.000.000</b>. Alokasi sampai Juni 2026 Rp260.250.000.</p>
+ {d.salary?<><p><strong>Sudah dibukukan ke Saving Gaji · {date(d.salary.date)}</strong> · Juli–Desember 2026 · {rp(d.salary.value*100)}</p>
+ <ul>{d.salary.items.map(i=><li key={i.name}>{i.name} · {rp(i.amount*100)}</li>)}</ul><p>Sisa pagu gaji Rp0</p></>:<>
+ <p>Belum dibukukan ke Saving Gaji · Rp75.750.000</p>
+ {d.revision&&<details><summary>Alokasikan gaji Juli–Desember 2026</summary>
+ <form onSubmit={async e=>{
+ e.preventDefault();if(busy)return;
+ const amounts=new FormData(e.currentTarget).getAll('amount').map(Number);
+ if(amounts.reduce((n,v)=>n+v,0)!==75750000){setError('Total harus Rp75.750.000.');return;}
+ setBusy(true);
+ try{
+ const result=await fetch('/finance/bank/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'arc-salary',revision:d.revision,amounts})});
+ const body=await result.json();
+ if(!result.ok||!body.saved)throw Error(body.error||body.message||'Periksa register.');
+ window.location.reload();
+ }catch(err){setError(String(err));setBusy(false);}
+ }}>
+ <p>18 Desember 2026 · 12/YG-GEC/26 · Alokasi internal tanpa mutasi bank.</p>
+ {['Mulyadi','Riena Rachmatillah','Riandra Hamdani'].map(name=><label style={{display:'block',marginBottom:8}} key={name}>{name} (Rp) <input name="amount" type="number" min="1" step="1" required/></label>)}
+ <button type="submit" disabled={busy}>Bukukan ke Saving Gaji</button>
+ <p role="alert">{error}</p></form></details>}</>}
+ <h3>Rekonsiliasi saldo setelah alokasi gaji</h3>
+ <p>Penerimaan donor {rp(d.total)} dikurangi biaya kegiatan Rp1.336.056.092 dan gaji Rp336.000.000 menyisakan selisih kurs terhadap laporan {rp(net)}.</p>
+ {diff===31000000?<p>Pengembalian UM Kelapa Pati I Rp310.000 pada 6 Januari 2026 menjelaskan selisih. Talangan 2025 Rp50.934.567 dikurangi pengembalian menjadi Rp50.624.567. Register juga mencatat kredit Rp310.000. Periksa jurnal penutupan sebelum mengalokasikan selisih.</p>:<p>Selisih register terhadap laporan {rp(diff)}. Periksa penyesuaian setelah termin final.</p>}
+ </section>;
+}
 function LiveReport({data:d}:{data:Report}){
 
  const metrics:[string,number][]=[['Saldo awal',d.opening],['Dana masuk '+d.asOf.slice(0,4),d.incoming],['Dana keluar '+d.asOf.slice(0,4),-d.outgoing]];
  for(const item of d.allocations)metrics.push([item.label,item.value]);
+ if(d.salary)metrics.push(['Saving gaji Juli–Desember 2026',-d.salary.value*100]);
  if(d.closeout)metrics.push(['Pemindahan ke saving umum',-d.closeout]);
  const credits=d.rows.reduce((n,r)=>n+Math.max(0,r.amount),0);
  const debits=d.rows.reduce((n,r)=>n+Math.max(0,-r.amount),0);
@@ -117,7 +173,7 @@ function LiveReport({data:d}:{data:Report}){
   </table></div>
   {d.contract&&d.usd!==null&&<p>Nilai kontrak {usd(d.contract)} · Selisih terhadap pagu {usd(d.contract-d.usd)}</p>}
   {d.usd===null&&<p>Nilai USD menunggu pencocokan invoice di jurnal.</p>}
-  <Reconciliation d={d}/>
+  <StaffAllocation d={d}/><Reconciliation d={d}/>
   <details id="arc-mutations"><summary>Riwayat mutasi dan alokasi dana · {d.rows.length} transaksi</summary>
    <div className="arc-scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Masuk</th><th>Keluar</th><th>Saldo berjalan</th></tr></thead>
     <tbody>{d.rows.map(row=>{

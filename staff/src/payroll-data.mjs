@@ -24,6 +24,20 @@ export async function payrollSource(env,u,period=today().slice(0,7)){
  const live=bank?JSON.parse(bank):null;
  if(Array.isArray(live?.entries)&&live.asOf>=data.asOf&&(live.entries.length>data.entries.length||(live.liveTransfers?.length&&live.entries.length===data.entries.length))&&live.asOf.slice(0,4)===data.asOf.slice(0,4)){
   data.entries=live.entries;data.asOf=live.asOf;data.bank.closing=live.bankClosing;data.generalSaving=live.ygCash;
+  for(const move of live.liveTransfers||[]){
+   if(move.to!=='STAFF'||move.id!=='ARC3:5.1:2026-H2')continue;
+   const reserve=()=>[...baseStaff(data).values()].reduce((n,r)=>n+Math.max(0,r.position),0);
+   const before=reserve();
+   let added=0;
+   for(const item of move.items){
+    const savingId=move.id+':'+staffKey(item.name);
+    if(data.rows.some(r=>r.savingId===savingId))continue;
+    data.rows.push({savingId,year:2026,expenseDate:move.date,project:move.reason,staff:item.name,
+     claimAmount:item.amount,carryForward:0,paidAmount:0,usageAmount:0,status:'AVAILABLE',currency:'IDR',sourceDescription:move.reason});
+    added+=item.amount;
+   }
+   if(added)data.generalSaving+=added-(reserve()-before)-move.recovered;
+  }
  }
  return applyStaffTerms(data,await staffTerms(env),period);
 }
