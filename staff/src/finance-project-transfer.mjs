@@ -48,7 +48,28 @@ export function planArcSalary(history,user,data){
   items:staffNames.map((name,i)=>({name,amount:data.amounts[i]}))});
  return next;
 }
+export const reserveId='YG:reserve:2026:four-months:riena';
+function applyReserve(c,t){
+ const failReserve=()=>fail(409,'Periksa cadangan staf dan saldo Saving Umum.');
+ const rows=c.staff.filter(s=>s.name===staffNames[1]);
+ if(t.from!=='YG'||t.to!=='STAFF'||t.items?.length!==1||t.items[0].name!==staffNames[1]||
+    t.value!==28606500||t.items[0].amount!==t.value||rows.length!==1||c.transfers.some(x=>x.id===reserveId)||
+    cents(c.difference)!==0||cents(c.ygCash)<cents(t.value))failReserve();
+ const r=rows[0],old=cents(r.cash),value=cents(t.value);
+ r.claim=(cents(r.claim)+value)/100;
+ r.position=(cents(r.position)+value)/100;
+ r.net=r.position;r.cash=Math.max(0,r.position);
+ r.newAdvance=Math.max(0,-r.position-(r.oldAdvance||0));
+ const delta=cents(r.cash)-old;
+ if(delta<0||delta>value)failReserve();
+ c.staffCash=(cents(c.staffCash)+delta)/100;
+ c.ygCash=(cents(c.ygCash)-delta)/100;
+ const move={...t,recovered:(value-delta)/100};
+ c.transfers.push(move);
+ (c.liveTransfers??=[]).push(move);
+}
 export function applyTransfer(c,t){
+ if(t.id===reserveId)return applyReserve(c,t);
  if(t.id===arcSalaryId)return applySalary(c,t);
  const projects=c.projects.filter(p=>p.key===t.from);
  if(projects.length!==1||t.to!=='YG'||!t.id||c.transfers.some(x=>x.id===t.id)||!Number.isInteger(t.cutoff)||t.cutoff>c.entries.length||t.cutoff<1)fail(409,'Pemindahan tidak dapat diterapkan.');
