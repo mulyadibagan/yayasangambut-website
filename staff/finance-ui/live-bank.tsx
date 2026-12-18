@@ -11,28 +11,38 @@ type BankEntry={index:number;date:string;description?:string;reference:string;de
 type Preview={rows:Line[];projects:{key:string;label:string}[];revision:string};
 type History={rows:unknown[];coverage:unknown[];to:string};
 
-export function useLiveBank(){
- const [closing,setClosing]=useState<Closing|null>(null);
+function useRegisterFeed<T>(url:string,initial:T,closingOnly=false):T{
+ const [value,setValue]=useState(initial);
  useEffect(()=>{
   const controller=new AbortController();
-  fetch(endpoint,{cache:'no-store',signal:controller.signal}).then(async response=>{
-   if(response.ok)setClosing((await response.json()).closing);
-  }).catch(()=>{});
-  return ()=>controller.abort();
- },[]);
- return closing;
+  let busy=false;
+  async function refresh(){
+   if(document.hidden||busy)return;
+   busy=true;
+   try{
+    const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+    if(response.ok){
+     const payload=await response.json();
+     if(!controller.signal.aborted)setValue(closingOnly?payload.closing:payload);
+    }
+   }catch{ /* Keep the last successful snapshot until the next refresh. */ }
+   finally{busy=false;}
+  }
+  refresh();
+  const timer=window.setInterval(refresh,60000);
+  window.addEventListener('focus',refresh);
+  document.addEventListener('visibilitychange',refresh);
+  return ()=>{controller.abort();window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+ },[url,closingOnly]);
+ return value;
+}
+
+export function useLiveBank(){
+ return useRegisterFeed<Closing|null>(endpoint,null,true);
 }
 
 export function useLiveBankHistory<T extends History>(baseline:T):T{
- const [history,setHistory]=useState(baseline);
- useEffect(()=>{
-  const controller=new AbortController();
-  fetch(endpoint+'?view=history',{cache:'no-store',signal:controller.signal}).then(async response=>{
-   if(response.ok)setHistory(await response.json());
-  }).catch(()=>{});
-  return ()=>controller.abort();
- },[]);
- return history;
+ return useRegisterFeed<T>(endpoint+'?view=history',baseline);
 }
 
 export default function BankImport(){
