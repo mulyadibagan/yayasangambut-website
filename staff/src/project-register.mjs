@@ -1,0 +1,55 @@
+import {sheetReport} from './finance-sheet.mjs';
+
+function cents(value){
+ const result=Math.round(value*100);
+ if(!Number.isFinite(value)||!Number.isSafeInteger(result))throw Error('Invalid project amount');
+ return result;
+}
+
+function kind(amount,description){
+ if(amount<0)return 'Pengeluaran';
+ if(/\b(?:p?jum|pum|um)\b|uang muka/i.test(description)&&/sisa|kembali|kelebihan|setor|refund/i.test(description))return 'Pengembalian UM';
+ if(/refund|donasi|donat|bunga|reversal|koreksi|internal|pinjaman|pengembalian|setor kembali/i.test(description))return 'Kredit lain';
+ if(/\b(?:grant|hibah|pencairan|termin|invoice|payment|gec|pembayaran)\b|global environment cent|aliansi kolibri|yayasan pena\s*bulu|penerimaan (?:dana|program)|riau andalan pulp|madame express/i.test(description))return 'Penerimaan proyek';
+ return 'Kredit lain';
+}
+
+// Use the same register revision for the summary, allocated movements and evidence.
+export function projectRegister({closing,rows=[]}){
+ const projects=new Map();
+ for(const p of closing.projects){
+  if(['STAFF','STAFF_PENDING','YG'].includes(p.key))continue;
+  if(projects.has(p.key))throw Error('Duplicate project');
+  const opening=cents(p.opening??0),incoming=cents(p.incoming),outgoing=cents(p.outgoing),balance=cents(p.balance);
+  const closeout=cents(p.closeoutToYG??0);
+  projects.set(p.key,{key:p.key,opening,incoming,outgoing,balance,closeout,
+   internal:balance-opening-incoming+outgoing+closeout,rows:[]});
+ }
+ const evidence=new Map();
+ for(const row of rows){
+  if(!row.evidence?.length)continue;
+  const id=row.id.split(':').slice(0,2).join(':');
+  const links=evidence.get(id)??new Map();
+  for(const e of row.evidence)if(/^https:\/\/(drive|docs)\.google\.com\//.test(e.url))links.set(e.url,{label:e.label||'Bukti',url:e.url});
+  evidence.set(id,links);
+ }
+ const seen=new Set();
+ for(const row of sheetReport(closing).rows){
+  const id=row.date.slice(0,4)+':'+row.index;
+  if(seen.has(id))throw Error('Duplicate bank identity');
+  seen.add(id);
+  const amounts=new Map();
+  for(const {key,amount} of row.parts)amounts.set(key,(amounts.get(key)||0)+amount);
+  for(const [key,amount] of amounts){
+   const project=projects.get(key);
+   if(!project||!amount)continue;
+   project.rows.push({id,date:row.date,description:row.description,amount,kind:kind(amount,row.description),
+    links:[...(evidence.get(id)?.values()??[])]});
+  }
+ }
+ for(const p of projects.values()){
+  const sum=sign=>p.rows.reduce((total,r)=>total+Math.max(0,sign*r.amount),0);
+  p.matched=sum(1)===p.incoming&&sum(-1)===p.outgoing;
+ }
+ return {asOf:closing.asOf,projects:[...projects.values()]};
+}

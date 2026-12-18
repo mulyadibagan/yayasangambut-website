@@ -15,11 +15,12 @@ const date=(s:string)=>new Date(s+'T12:00:00Z').toLocaleDateString('id-ID',{day:
 export default function AramcoLive({selection}:{selection:ReactNode}){
  const marker=useRef<HTMLDivElement>(null);
  const [timeline,setTimeline]=useState<Element|null>(null);
- const active=!!timeline;
+ const [active,setActive]=useState(false);
  const [data,setData]=useState<Report|null>(null);
  const [message,setMessage]=useState('');
  useEffect(()=>{
   const root=marker.current?.closest('.project-dossier');
+  setActive(root?.querySelector<HTMLSelectElement>('.dossier-selector select')?.value==='ARC3'&&/Proyek\s+2026/i.test(root?.querySelector('.dossier-topbar')?.textContent||''));
   const heading=root?.querySelector('.aramco-plan-heading.cash');
   setTimeline(heading&&/Proyek\s+2026/i.test(root?.querySelector('.dossier-topbar')?.textContent||'')?heading:null);
  },[selection]);
