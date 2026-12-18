@@ -12,7 +12,7 @@ import {payrollReport} from './payroll-data.mjs';
 import {fail, sha} from './core.mjs';
 import {compileHistory, isoDate} from '../scripts/finance-history-policy.mjs';
 import {reconcileBankUpdates} from './finance-bank-reconcile.mjs';
-import {integrateFinance} from './finance-integration.mjs';
+import {integrateFinance,readIntegratedFinance} from './finance-integration.mjs';
 import {bankPaymentReference, reconcileAdvanceDisbursements} from './advances.mjs';
 import {savedDonations} from './donation-ledger.mjs';
 
@@ -114,6 +114,37 @@ export function appendLiveBank(history,rows,choices,actor){
  return {history:result,updates};
 }
 
+// Keep the same paired requests, approvals and units as the UM/PJUM recap.
+export function arcPjum(data){
+ const project=data.projects.find(p=>p.id==='ARC3');
+ if(!project?.requests.length)return null;
+ const records=new Map(data.records.map(r=>[r.id,r]));
+ const requests=project.requests.filter(r=>r.paid||r.reports.length).map(r=>{
+  const code=String(records.get(r.id)?.code||'');
+  const keys=new Set();
+  const add=value=>{
+   for(const key of String(value||'').toLowerCase().split(/[,;&+]/).map(s=>s.trim())){
+    if(/^(1\.1\.[abc]|1\.2\.[ab]|1\.3|1\.4\.[ab]|2\.[123]|3|4\.[12])$/.test(key))keys.add(key);
+    if(key==='1.1.3')keys.add('1.3');
+    if(key==='1.1.4a')keys.add('1.4.a');
+   }
+  };
+  add(code);add(r.number);
+  if(/^project sites monitoring and evaluation$/i.test(String(r.title||'').trim()))keys.add('4.2');
+  if(!keys.size)for(const report of r.reports)add(records.get(report.id)?.code);
+  if(!keys.size){
+   const names=[[/project sites monitoring and evaluation/i,'4.2'],[/community.based protection/i,'4.1'],[/capacity building tanjung kuras/i,'2.3'],[/kelapa pati.*termin/i,'1.1.b'],[/mangrove.*sepahat/i,'1.1.c'],[/cross.border/i,'3'],[/wave breaker/i,'1.2.a']];
+   for(const [pattern,key] of names)if(pattern.test(r.title||'')){keys.add(key);break;}
+  }
+  const archived=String(r.number||'').toUpperCase();
+  if(!keys.size&&/^ARC3-/.test(archived))keys.add(archived);
+  const ok=r.reports.some(p=>p.approved)&&!r.underReview&&!r.draft&&r.reportingStatus.startsWith('PJUM disetujui');
+  return {keys:[...keys],number:r.number,title:r.title,approved:r.approved,pending:r.underReview,draft:r.draft,
+   status:r.reportingStatus,ok,open:r.outstanding,url:r.url?.startsWith('/finance/advances?id=')?r.url:null};
+ });
+ return {requests,review:project.pjumUnderReview,draft:project.pjumDraft,approved:project.pjumApproved,open:project.outstanding};
+}
+
 export async function bankImportRoute(req,env,user,payload,ctx){
  const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
  const entries=(await q(env,'SELECT setting_key,setting_value FROM finance_settings WHERE setting_key IN (?,?)',historyKey,updatesKey).all()).results;
@@ -136,9 +167,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   }
   if(view==='arc3'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
-   const report=await readAramco(env.DB,closing);
+   const [report,pjum]=await Promise.all([readAramco(env.DB,closing),
+    readIntegratedFinance(env,undefined,{reconcileAdvances:false}).then(arcPjum).catch(()=>null)]);
    const allocation=closing.transfers.find(t=>t.id===arcSalaryId);
-   return response({...report,salary:allocation?{items:allocation.items,value:allocation.value,date:allocation.date}:null,
+   return response({...report,pjum,salary:allocation?{items:allocation.items,value:allocation.value,date:allocation.date}:null,
     revision:financeOwner(user)&&!allocation?await sha(rawHistory):null});
   }
   if(view==='control')return response(await controlReport(env,user,history,rawHistory));
