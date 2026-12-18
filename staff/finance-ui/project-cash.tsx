@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
 type Project={key:string;opening:number;incoming:number;outgoing:number;internal:number;closeout:number;balance:number;matched:boolean;rows:Entry[]};
@@ -14,7 +14,7 @@ export function useProjectCash(selection:ReactNode,april:boolean){
  const [selected,setSelected]=useState({key:'',name:'',mutations:false,year:''});
  const [report,setReport]=useState<Report|null>(null);
  const [error,setError]=useState(false);
- useEffect(()=>{
+ useLayoutEffect(()=>{
   const select=root.current?.querySelector<HTMLSelectElement>('.dossier-selector select');
   const year=root.current?.querySelector('.dossier-topbar')?.textContent?.match(/Proyek\s+(20\d\d)/i)?.[1]||'';
   const tab=root.current?.querySelector('nav[aria-label="Rincian proyek"] [aria-pressed="true"]');
@@ -58,30 +58,34 @@ function Lines({rows}:{rows:Entry[]}){
 export function ProjectCash({state}:{state:State}){
  const {project:p,asOf,name,error}=state;
  const [archive,setArchive]=useState(false);
- if(!p||p.key==='ARC3')return error?<p role="alert">Lembar Kas belum dapat dimuat. Periksa tanggal arsip.</p>:null;
+ if(state.key==='ARC3')return null;
+ if(!p)return error?<p role="alert">Lembar Kas belum dapat dimuat. Periksa tanggal arsip. Informasi di bawah berasal dari arsip.</p>:!asOf?<p className="yg-cash-loading" role="status">Memuat saldo dari Lembar Kas…</p>:<p role="status">Arsip proyek · Saldo terkini tidak tersedia untuk periode ini.</p>;
+ const difference=p.opening+p.incoming-p.outgoing+(p.internal||0)-(p.closeout||0)-p.balance;
  const incoming=p.rows.filter(r=>r.amount>0);
  const metrics:[string,number][]=[['Saldo awal',p.opening],['Dana masuk',p.incoming],['Dana keluar',-p.outgoing]];
  if(p.internal)metrics.push(['Alokasi internal bersih',p.internal]);
  if(p.closeout)metrics.push(['Dipindahkan ke saving umum',-p.closeout]);
- return <section className={'cash-register '+(archive||p.key==='APRIL'?'':'cash-current')} aria-label={'Lembar Kas '+name}>
-  {p.key==='APRIL'?<div className="cash-title yg-balance"><div><h3>{name}</h3>Per {date(asOf)}</div><div><small>Saldo proyek</small><strong>{money(p.balance)}</strong></div></div>:<div className="cash-title"><div><h3>{name}</h3>Saldo per {date(asOf)}</div><strong>{money(p.balance)}</strong></div>}
+ return <section data-source="register" className={'cash-register '+(archive||p.key==='APRIL'?'':'cash-current')} aria-label={'Lembar Kas '+name}>
+  <div className="cash-title yg-balance"><div><h3>{name}{p.closeout>0&&p.balance===0&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>Saldo proyek</small><strong>{money(p.balance)}</strong></div></div>
   {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
-  <div className={p.key==='APRIL'?'cash-metrics yg-totals':'cash-metrics'}>{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
+  <div className="cash-metrics yg-totals">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
+  {difference!==0&&<p role="alert">Selisih antara perhitungan mutasi dan saldo register {money(difference)}. Periksa Lembar Kas.</p>}
   {!p.matched&&<p role="alert">Total alokasi transaksi berbeda dari register. Periksa pembagian mutasi di Lembar Kas.</p>}
-  <h4>Riwayat penerimaan {asOf.slice(0,4)}</h4>
+  <details><summary>Rincian dana masuk · {incoming.length} transaksi</summary>
   {!incoming.length&&<p>Belum ada dana masuk pada periode ini.</p>}
   {['Penerimaan proyek','Pengembalian UM','Kredit lain'].map(kind=>{
    const group=incoming.filter(r=>r.kind===kind);
-   return group.length?<details key={kind} open={p.key!=='APRIL'&&kind==='Penerimaan proyek'}>
+   return group.length?<details key={kind}>
     <summary>{kind} · {group.length} transaksi · {money(group.reduce((n,r)=>n+r.amount,0))}</summary>
     <Lines rows={group}/>
    </details>:null;
   })}
+  </details>
   {!state.mutations&&<details><summary>Seluruh mutasi · {p.rows.length} transaksi</summary><Lines rows={p.rows}/></details>}
   <div className="cash-links"><a href="/finance/bank">Lembar Kas ↗</a>
-   {p.key!=='APRIL'&&<button type="button" aria-expanded={archive} onClick={()=>setArchive(!archive)}>{archive?'Tutup arsip':'Lihat ringkasan arsip dan proyeksi'}</button>}
+   {p.key!=='APRIL'&&<button type="button" aria-expanded={archive} onClick={()=>setArchive(!archive)}>{archive?'Tutup arsip':'Arsip, rencana kerja dan proyeksi'}</button>}
   </div>
-  {archive&&<p>Ringkasan arsip berikut mengikuti tanggal laporan masing-masing.</p>}
+  {archive&&<p>Arsip dan proyeksi · Angka berikut mengikuti tanggal masing-masing laporan.</p>}
  </section>;
 }
 

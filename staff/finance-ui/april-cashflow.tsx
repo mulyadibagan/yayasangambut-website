@@ -44,7 +44,7 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   return p.children?cloneElement(el,{},controls(p.children)):el;
  });}
  function tabs(node:ReactNode):ReactNode{return Children.map(node,child=>{if(!isValidElement(child))return child;const el=child as ReactElement<any>;return cloneElement(el,el.props.role==='tab'?{'aria-selected':active?false:el.props['aria-selected'],onClick:(e:any)=>{setActive(false);el.props.onClick?.(e);}}:{},el.props.children);});}
- return <section ref={cashView.root} className={active||cashView.key==='ARC3'?'project-dossier yg-cash-view':'project-dossier'}><CashStyles/><style>{`.project-dossier.yg-cash-view{--ink:#153e36;--edge:#dbe7e3;--teal:#086551;font-variant-numeric:tabular-nums;min-width:0}
+ return <section ref={cashView.root} className="project-dossier yg-cash-view" data-project={cashView.key} data-period={cashView.year}><CashStyles/><style>{`.project-dossier.yg-cash-view{--ink:#153e36;--edge:#dbe7e3;--teal:#086551;font-variant-numeric:tabular-nums;min-width:0}
 .yg-cash-view>.dossier-project-rail{display:flex!important;flex-wrap:wrap!important;gap:5px!important;margin:6px 0 14px!important;padding:0!important;min-height:0!important}
 .yg-cash-view>.dossier-project-rail button[role=tab]{min-height:34px!important;width:auto!important;min-width:0!important;flex:0 1 auto!important;padding:7px 12px!important;border-radius:18px!important;line-height:1.3!important}
 .yg-cash-view>.dossier-project-rail button small{display:none}
@@ -93,7 +93,26 @@ export function AprilProjectShell({children}:{children:ReactNode}){
  .yg-cash-view .cash-lines>div{align-items:flex-start;gap:6px}
  .yg-cash-view .cash-lines b{margin-left:0}
  .yg-cash-view .april-budget-detail,.yg-cash-view .yg-fold{max-width:100%;overflow-wrap:anywhere}
-}`}</style>{Children.map(children,child=>{
+}
+.project-dossier.yg-cash-view>.yg-cash-loading~:is(header,.dossier-rollforward,.linked-project-status,.funding-history),
+.project-dossier.yg-cash-view>.cash-current~:is(header,.funding-history,.penabulu-linked,.spm-workplan,.ppcf-overall,.ip-ledger,.core25-settlement),
+.project-dossier.yg-cash-view>.cash-current~section:not([class]):has(~nav[aria-label="Rincian proyek"]){display:none!important}
+.project-dossier[data-project="ARC3"][data-period="2026"]:not(:has(>.arc-register))>:is(header,.dossier-rollforward,.linked-project-status,.funding-history,.aramco-review-summary,.aramco-review-flags,.aramco-activity-review,.aramco-cash-timeline){display:none!important}
+.yg-cash-view>.cash-register[data-source] .cash-links{border-top:1px solid var(--edge);padding:10px 0 0;margin-top:6px;font-size:13px}
+.yg-cash-view>.cash-register[data-source] details details{padding-left:12px;border-left:2px solid #bad8cb}
+.yg-cash-view .cash-lines>div{font-size:13px;line-height:1.5;padding:11px 4px}
+.yg-cash-view .cash-lines>div:hover{background:#f2f8f5}
+.yg-cash-view .cash-lines b{white-space:nowrap}
+.yg-cash-view>.cash-register[data-source] .yg-totals{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+.yg-cash-view .yg-totals>div{min-width:0;overflow-wrap:anywhere}
+.yg-cash-view>.dossier-year-filter,.yg-cash-view>.dossier-um-summary{border-radius:10px;background:#f4f8f7;color:#173d34;gap:8px;flex-wrap:wrap}
+.yg-cash-view>.dossier-period-result{font-size:13px;line-height:1.5;margin:8px 0 14px}
+.yg-cash-view :is(.activity-cashflow-heading,.spm-workplan-heading) h3{font-size:17px;line-height:1.4}
+.yg-cash-view>.dossier-transaction-list summary,.yg-cash-view>details>summary{cursor:pointer;font-size:14px;line-height:1.45;font-weight:650;color:#145547}
+.yg-cash-view>details:not(.yg-fold,.april-budget-detail){border-top:1px solid var(--edge);padding:12px 0}
+.yg-cash-view .cash-register [role=alert]{border-left:3px solid #bb6900;padding:10px;background:#fff6e3;color:#764608}
+@media(max-width:760px){.yg-cash-view>.cash-register[data-source] .yg-totals{grid-template-columns:1fr!important}.yg-cash-view>.cash-register .cash-lines b{white-space:normal}.yg-cash-view>.dossier-um-summary{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))!important}}
+`}</style>{Children.map(children,child=>{
   if(!isValidElement(child))return active?null:child;const el=child as ReactElement<any>;
   if(el.props.className==='dossier-topbar')return controls(el);
   if(el.props.className==='dossier-project-rail')return <Fragment>{cloneElement(el,{},orderedProjects([tabs(el.props.children),<button key="APRIL" type="button" role="tab" aria-selected={active} onClick={()=>setActive(true)}><b>APRIL Dayun</b><small>2026–2027</small></button>]))}<ProjectCash key={cashView.key} state={cashView}/>{active?<AprilCashflow />:<AramcoLive selection={children}/>}</Fragment>;
@@ -615,10 +634,10 @@ export default function AprilCashflow(){
  {s&&<details className="yg-fold"><summary>Alokasi dana November</summary><NovemberAllocation receipts={fundingGroups.find(g=>g.key==='activities')?.transactions??[]} activities={activities} claim={claim}/></details>}
  {s&&<AprilActivityClaim claim={claim} budget={s} budgetVersion={budget.claimBudgetVersion} activities={activities}
   onSave={activityClaim=>setBudget((previous:any)=>({...previous,activityClaim}))} />}
- <AprilAdvances />
+ <details className="yg-fold"><summary>Uang muka kegiatan</summary><AprilAdvances /></details>
  <AprilMobileTableStyles />
 
- {s&&<><AprilTimelineBudget timeline={budget.timeline} budgets={rows} claim={claim?claimByActivity:null}/>
+ {s&&<><details className="yg-fold"><summary>Rencana kerja dan anggaran per kegiatan</summary><AprilTimelineBudget timeline={budget.timeline} budgets={rows} claim={claim?claimByActivity:null}/></details>
 
  {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={contractServices} transactions={cash.rows} onViewMutations={viewMutations}/>}
  <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{contractServices.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
