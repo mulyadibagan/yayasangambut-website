@@ -1,4 +1,5 @@
 'use client';
+import AramcoLive from './aramco-live';
 import {Children,cloneElement,isValidElement,useEffect,useRef,useState,Fragment} from 'react';
 import type {ReactNode,ReactElement,FormEvent} from 'react';
 import baselineHistory from './finance-history.json';
@@ -44,7 +45,7 @@ export function AprilProjectShell({children}:{children:ReactNode}){
  return <section className="project-dossier">{Children.map(children,child=>{
   if(!isValidElement(child))return active?null:child;const el=child as ReactElement<any>;
   if(el.props.className==='dossier-topbar')return controls(el);
-  if(el.props.className==='dossier-project-rail')return <Fragment>{cloneElement(el,{},orderedProjects([tabs(el.props.children),<button key="APRIL" type="button" role="tab" aria-selected={active} onClick={()=>setActive(true)}><b>APRIL Dayun</b><small>2026–2027</small></button>]))}{active&&<AprilCashflow />}</Fragment>;
+  if(el.props.className==='dossier-project-rail')return <Fragment>{cloneElement(el,{},orderedProjects([tabs(el.props.children),<button key="APRIL" type="button" role="tab" aria-selected={active} onClick={()=>setActive(true)}><b>APRIL Dayun</b><small>2026–2027</small></button>]))}{active?<AprilCashflow />:<AramcoLive selection={children}/>}</Fragment>;
   if(el.type==='style')return el;
   return active?null:el;
  })}{!active&&<FinanceControl/>}<style>{'.dossier-rollforward .april-metric-value{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.april-budget-detail{margin:16px 0;border-top:1px solid #dbe3de;padding-top:16px}.april-budget-detail summary{cursor:pointer;font-weight:700}.april-budget-detail table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:12px}.april-budget-detail th,.april-budget-detail td{padding:10px 12px;border-bottom:1px solid #e3e9e5;text-align:left}.april-budget-detail .amount{text-align:right;white-space:nowrap}.april-budget-detail .scroll{overflow:auto}@media(max-width:640px){.april-budget-detail th,.april-budget-detail td{padding:8px}}'}</style></section>;

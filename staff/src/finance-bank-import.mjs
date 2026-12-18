@@ -1,9 +1,10 @@
+import {readAramco} from './aramco-register.mjs';
 import {controlReport,writeContract} from './finance-control.mjs';
 import {parseRestoration,restorationBank} from './restoration.mjs';
 const restorationKey='finance_restoration_v1';
 import {journalSheet,postSheet} from './finance-sheet-journal.mjs';
 import {planTransfer} from './finance-project-transfer.mjs';
-import {financeOwner} from './finance-access.mjs';
+import {financeOwner,financeDashboardAccess} from './finance-access.mjs';
 import {penabuluReceipts} from './penabulu-receipts.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
 import {payrollReport} from './payroll-data.mjs';
@@ -128,6 +129,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method==='GET'){
   const closing=history.closing;
   const view=new URL(req.url).searchParams.get('view');
+  if(view==='arc3'){
+   if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
+   return response(await readAramco(env.DB,closing));
+  }
   if(view==='control')return response(await controlReport(env,user,history,rawHistory));
   if(view==='sheet')return response({...await journalSheet(env,user,history,rawHistory),labels:{...Object.fromEntries(closing.projects.map(p=>[p.key,p.name||p.label||p.key])),...labels,DONATION_APRIL:'Donasi Gaji APRIL',STAFF:'Saving gaji',UNSPLIT:'Periksa rincian alokasi'}});
   if(view==='closeouts'){

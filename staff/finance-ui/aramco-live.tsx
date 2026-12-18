@@ -1,0 +1,109 @@
+'use client';
+import {createPortal} from 'react-dom';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {archiveReceipts,combineReceipts,allocationBreakdown} from './aramco-policy';
+
+type Row={id:string;date:string;description:string;amount:number;grant:boolean;isReturn:boolean};
+type Register={asOf:string;opening:number;incoming:number;outgoing:number;balance:number;internal:number;closeout:number;rows:Row[]};
+type Receipt={label:string;date:string;amount:number;usd:number|null;links:{href:string;label:string}[]};
+type Report=Register & {allocations:{label:string;value:number}[];receipts:Receipt[];total:number;usd:number|null;contract?:number;final:boolean};
+const format=new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
+const rp=(v:number)=>(v<0?'−':'')+'Rp'+format.format(Math.abs(v)/100);
+const usd=(v:number|null)=>v===null?'Belum lengkap':'USD '+format.format(v/100);
+const date=(s:string)=>new Date(s+'T12:00:00Z').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+
+export default function AramcoLive({selection}:{selection:ReactNode}){
+ const marker=useRef<HTMLDivElement>(null);
+ const [timeline,setTimeline]=useState<Element|null>(null);
+ const active=!!timeline;
+ const [data,setData]=useState<Report|null>(null);
+ const [message,setMessage]=useState('');
+ useEffect(()=>{
+  const root=marker.current?.closest('.project-dossier');
+  const heading=root?.querySelector('.aramco-plan-heading.cash');
+  setTimeline(heading&&/Proyek\s+2026/i.test(root?.querySelector('.dossier-topbar')?.textContent||'')?heading:null);
+ },[selection]);
+ useEffect(()=>{
+  if(!active){setData(null);setMessage('');return;}
+  const controller=new AbortController();
+  let busy=false;
+  async function refresh(){
+   if(busy||document.hidden)return;
+   busy=true;
+   try{
+    const response=await fetch('/finance/bank/api?view=arc3',{cache:'no-store',signal:controller.signal});
+    if(!response.ok)throw Error();
+    const register:Register=await response.json();
+    const root=marker.current?.closest('.project-dossier');
+    if(controller.signal.aborted||!root)return;
+    const archive=archiveReceipts(root);
+    setData({...register,allocations:allocationBreakdown(root,register.internal+register.closeout),...combineReceipts(archive,register.rows)});
+    setMessage('');
+   }catch{
+    if(!controller.signal.aborted)setMessage('Sinkronisasi gagal. Periksa tanggal data atau buka Lembar Kas.');
+   }finally{busy=false;}
+  }
+  refresh();
+  const timer=window.setInterval(refresh,60000);
+  window.addEventListener('focus',refresh);
+  document.addEventListener('visibilitychange',refresh);
+  return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+ },[active]);
+ return <><div hidden ref={marker}/>{active&&<>
+  {data&&timeline&&createPortal(<a href="#arc-mutations" onClick={()=>{const detail=document.querySelector<HTMLDetailsElement>('#arc-mutations');if(detail)detail.open=true;}}>Saldo {date(data.asOf)} · {rp(data.balance)} ↗</a>,timeline)}
+  {message&&<p role="alert">{message} <a href="/finance/bank">Lembar Kas</a></p>}
+  {data?<LiveReport data={data}/>:!message&&<p role="status">Memuat Lembar Kas Aramco…</p>}
+ </>}</>;
+}
+
+function LiveReport({data:d}:{data:Report}){
+
+ const metrics:[string,number][]=[['Saldo awal',d.opening],['Dana masuk',d.incoming],['Dana keluar',-d.outgoing]];
+ for(const item of d.allocations)metrics.push([item.label,item.value]);
+ if(d.closeout)metrics.push(['Pemindahan ke saving umum',-d.closeout]);
+ const credits=d.rows.reduce((n,r)=>n+Math.max(0,r.amount),0);
+ const debits=d.rows.reduce((n,r)=>n+Math.max(0,-r.amount),0);
+ let running=d.opening;
+ return <section className="arc-register" aria-label="Arus kas Aramco Phase 3">
+  <div className="arc-head"><div><b>Aramco Phase 3</b><br/>Saldo per {date(d.asOf)}</div><strong>{rp(d.balance)}</strong></div>
+  <div className="arc-metrics">{metrics.map(([label,v])=><div key={label}>{label}<b>{rp(v)}</b></div>)}</div>
+  <p>Alokasi internal mencakup pemulihan talangan dan alokasi gaji yang sudah dicatat. <a href="/finance/bank">Lembar Kas ↗</a></p>
+  <h3>Histori pencairan donor · Aramco Phase 3</h3>
+  <p>{d.receipts.length} pencairan{d.final?' · Termin final diterima':''}</p>
+  <div className="arc-scroll"><table><thead><tr><th>Termin</th><th>Tanggal masuk</th><th>Nilai invoice</th><th>Kurs efektif</th><th>Rupiah diterima</th><th>Bukti</th></tr></thead>
+   <tbody>{d.receipts.map((r,i)=><tr key={i}><th>{r.label}</th><td>{date(r.date)}</td><td>{usd(r.usd)}</td><td>{r.usd?rp(r.amount*100/r.usd):'—'}</td><td>{rp(r.amount)}</td>
+    <td>{r.links.map((link,j)=><a key={j} href={link.href} target="_blank" rel="noreferrer">{link.label} </a>)}{!r.links.length&&<a href="/finance/bank">Lembar Kas ↗</a>}</td></tr>)}</tbody>
+   <tfoot><tr><th colSpan={2}>Total diterima</th><td>{usd(d.usd)}</td><td>{d.usd?rp(d.total*100/d.usd):'—'}</td><td>{rp(d.total)}</td><td/></tr></tfoot>
+  </table></div>
+  {d.contract&&d.usd!==null&&<p>Nilai kontrak {usd(d.contract)} · Selisih terhadap kontrak {usd(d.contract-d.usd)}</p>}
+  {d.usd===null&&<p>Nilai USD menunggu pencocokan invoice di jurnal.</p>}
+  <p>Selisih penerimaan donor dan saldo proyek <b>{rp(d.total-d.balance)}</b></p>
+  <details id="arc-mutations"><summary>Riwayat mutasi dan alokasi dana · {d.rows.length} transaksi</summary>
+   <div className="arc-scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Masuk</th><th>Keluar</th><th>Saldo berjalan</th></tr></thead>
+    <tbody>{d.rows.map(row=>{
+     running+=row.amount;
+     return <tr key={row.id}><td>{date(row.date)}</td><td>{row.isReturn?'Pengembalian UM · ':''}{row.description}</td><td>{row.amount>0?rp(row.amount):'—'}</td><td>{row.amount<0?rp(-row.amount):'—'}</td><td>{rp(running)}</td></tr>;
+    })}</tbody>
+    <tfoot><tr><th colSpan={2}>Alokasi internal termasuk pemindahan</th><td>{d.internal>0?rp(d.internal):'—'}</td><td>{d.internal<0?rp(-d.internal):'—'}</td><td>{rp(d.balance)}</td></tr></tfoot>
+   </table></div>
+   {(credits!==d.incoming||debits!==d.outgoing)&&<p role="alert">Rincian alokasi mutasi berbeda dari total register. Periksa Lembar Kas.</p>}
+  </details>
+  <style>{`
+   .project-dossier>.arc-register~header,.project-dossier>.arc-register~.dossier-rollforward,
+   .project-dossier>.arc-register~.linked-project-status,.project-dossier>.arc-register~.funding-history,
+   .project-dossier>.arc-register~.aramco-cash-timeline .aramco-cash-timeline-heading>span,
+   .project-dossier>.arc-register~.aramco-cash-timeline .aramco-contract-controls>.payment,
+   .project-dossier>.arc-register~.aramco-cash-timeline>.aramco-plan-heading.cash~:not(.aramco-cash-rule){display:none!important}
+   .arc-register{min-width:0;max-width:100%;background:white;border:1px solid #d4e3dd;border-radius:14px;padding:16px;color:#183f36;box-sizing:border-box}
+   .arc-register a{color:#07634c;display:inline-block;margin-right:.5em}
+   .arc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px;background:#e4f5ec;border-radius:10px}
+   .arc-head strong{font-size:clamp(16px,3vw,24px)}
+   .arc-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;margin:16px 0}
+   .arc-metrics b{display:block}.arc-register summary{cursor:pointer;font-weight:700;margin:16px 0}
+   .arc-scroll{overflow:auto;max-width:100%}.arc-register table{width:100%;border-collapse:collapse;font-size:14px}
+   .arc-register td,.arc-register th{border-bottom:1px solid #dce5e1;padding:10px;text-align:left;white-space:nowrap}
+   .arc-register details td:nth-child(2){white-space:normal;min-width:180px;overflow-wrap:anywhere}
+   .arc-register tfoot,.arc-register thead{background:#edf6f1;font-weight:700}
+  `}</style>
+ </section>;
+}
