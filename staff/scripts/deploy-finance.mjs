@@ -182,6 +182,20 @@ await (await import('./finance-email-telemetry.mjs')).applyEmailTelemetry(root);
 await applyFinancePresentation(root);
 await applyDonationSalary(root);
 await applyLiveFinanceIntegration(root,query);
+// The historical project table resolves every transfer source against the
+// project catalog. General reserves are not projects. Keep the complete
+// ledger in the live register and render those movements under Payroll.
+{
+ const file=resolve(root,'app/closing-august-2026.json');
+ const c=JSON.parse(await readFile(file,'utf8'));
+ const rows=c.transfers.filter(t=>t.from==='YG'&&t.to==='STAFF'&&t.id?.startsWith('YG:reserve:'));
+ if(rows.length){
+  if(!rows.every(t=>c.liveTransfers.some(m=>m.id===t.id&&m.value===t.value)))throw Error('Reserve ledger mismatch');
+  c.generalReserveTransfers=rows;
+  c.transfers=c.transfers.filter(t=>!rows.includes(t));
+  await writeFile(file,JSON.stringify(c));
+ }
+}
 await applySpmJointAdvance(root);
 const penabuluDossierPath=resolve(root,'app/project-dossier.tsx');
 const penabuluDossier=await readFile(penabuluDossierPath,'utf8');
