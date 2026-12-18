@@ -124,7 +124,7 @@ function StaffAllocation({d}:{d:Report}){
  const [error,setError]=useState('');
  if(!d.final||d.usd!==10450365)return null;
  const net=d.total-167205609200;
- const diff=d.balance-(d.salary?0:7575000000)-net;
+ const diff=d.balance+d.closeout-(d.salary?0:7575000000)-net;
  return <section>
  <h3>5.1 · Gaji tim proyek</h3>
  <p>Pagu dan realisasi laporan final USD 21.000 × Rp16.000 = <b>Rp336.000.000</b>. Alokasi sampai Juni 2026 Rp260.250.000.</p>
@@ -150,7 +150,7 @@ function StaffAllocation({d}:{d:Report}){
  <p role="alert">{error}</p></form></details>}</>}
  <h3>Rekonsiliasi saldo setelah alokasi gaji</h3>
  <p>Penerimaan donor {rp(d.total)} dikurangi biaya kegiatan Rp1.336.056.092 dan gaji Rp336.000.000 menyisakan {rp(net)} dari perbedaan kurs dan pembulatan. Laporan memakai Rp16.000 per USD.</p>
- {diff===31000000?<p>Selisih Rp310.000 sesuai dengan pengembalian UM Kelapa Pati I pada 6 Januari 2026. Talangan 2025 berdasarkan arus kas Rp50.934.567, sedangkan pemulihan tercatat Rp50.624.567. Kredit Rp310.000 juga masuk ke register 2026. Periksa jurnal penutupan untuk memastikan pengembalian hanya diperhitungkan sekali.</p>:<p>Selisih register terhadap laporan {rp(diff)}. Periksa penyesuaian setelah termin final.</p>}
+ {diff===31000000?<p className="arc-note">Selisih Rp310.000 sesuai dengan pengembalian UM Kelapa Pati I pada 6 Januari 2026. Talangan 2025 berdasarkan arus kas Rp50.934.567, sedangkan pemulihan tercatat Rp50.624.567. Kredit Rp310.000 juga masuk ke register 2026. Periksa jurnal penutupan untuk memastikan pengembalian hanya diperhitungkan sekali.</p>:<p>Selisih register terhadap laporan {rp(diff)}. Periksa penyesuaian setelah termin final.</p>}
  </section>;
 }
 type Paired={approval?:{amount:number;advance:number;refund:number}|null;approvedAt?:string;keys:string[];number:string;title:string;status:string;ok:boolean;pending:number;approved:number;draft:number;open:number;url:string|null};
@@ -231,32 +231,37 @@ function ReportStatus({recap}:{recap?:Recap|null}){
 }
 function LiveReport({data:d}:{data:Report}){
 
- const metrics:[string,number][]=[['Saldo awal',d.opening],['Dana masuk '+d.asOf.slice(0,4),d.incoming],['Dana keluar '+d.asOf.slice(0,4),-d.outgoing]];
- for(const item of d.allocations)metrics.push([item.label,item.value]);
+ const metrics:[string,number][]=[['Saldo awal '+d.asOf.slice(0,4),d.opening],['Penerimaan donor '+d.asOf.slice(0,4),d.rows.filter(r=>r.grant).reduce((n,r)=>n+r.amount,0)],['Pengembalian UM',d.rows.filter(r=>r.isReturn).reduce((n,r)=>n+r.amount,0)],['Dana keluar '+d.asOf.slice(0,4),-d.outgoing]];
+ const extra=d.incoming-metrics[1][1]-metrics[2][1];
+ if(extra)metrics.push(['Penerimaan lain',extra]);
+ const other=d.internal+d.closeout+(d.salary?.value||0)*100;
+ if(other===-16512456700){
+  metrics.push(['Gaji Januari–Juni 2026',-11450000000],['Pemulihan talangan YG',-5062456700]);
+ }else for(const item of d.allocations)metrics.push([item.label,item.value]);
  if(d.salary)metrics.push(['Saving gaji Juli–Desember 2026',-d.salary.value*100]);
  if(d.closeout)metrics.push(['Pemindahan ke saving umum',-d.closeout]);
  const credits=d.rows.reduce((n,r)=>n+Math.max(0,r.amount),0);
  const debits=d.rows.reduce((n,r)=>n+Math.max(0,-r.amount),0);
  let running=d.opening;
  return <section className="arc-register" aria-label="Arus kas Aramco Phase 3">
-  <div className="arc-head"><div><b>Aramco Phase 3</b><br/>Saldo per {date(d.asOf)}</div><strong>{rp(d.balance)}</strong></div>
+  <div className="arc-head"><div><b>Aramco Phase 3</b><br/>{d.closeout&&d.balance===0?'Ditutup · saldo':'Saldo register'} per {date(d.asOf)}</div><strong>{rp(d.balance)}</strong></div>
   <div className="arc-metrics">{metrics.map(([label,v])=><div key={label}>{label}<b>{rp(v)}</b></div>)}</div>
-  <p>Alokasi internal mencakup pemulihan talangan dan alokasi gaji yang sudah dicatat. <a href="/finance/bank">Lembar Kas ↗</a></p>
+  <p>Saldo register mencakup alokasi internal. Angka donor di bawah mencakup 2025 dan 2026. <a href="/finance/bank">Lembar Kas ↗</a></p>
   <h3>Histori pencairan donor · Aramco Phase 3</h3>
   <p>{d.receipts.length} pencairan{d.final?' · Termin final diterima':''}</p>
   <div className="arc-scroll"><table><thead><tr><th>Termin</th><th>Tanggal masuk</th><th>Nilai invoice</th><th>Kurs efektif</th><th>Rupiah diterima</th><th>Bukti</th></tr></thead>
-   <tbody>{d.receipts.map((r,i)=><tr key={i}><th>{r.label}</th><td>{date(r.date)}</td><td>{usd(r.usd)}</td><td>{r.usd?rp(r.amount*100/r.usd):'—'}</td><td>{rp(r.amount)}</td>
+   <tbody>{d.receipts.map((r,i)=><tr key={i}><th>{r.label}</th><td data-label="Tanggal">{date(r.date)}</td><td data-label="Invoice">{usd(r.usd)}</td><td data-label="Kurs">{r.usd?rp(r.amount*100/r.usd):'—'}</td><td data-label="Diterima">{rp(r.amount)}</td>
     <td>{r.links.map((link,j)=><a key={j} href={link.href} target="_blank" rel="noreferrer">{link.label} </a>)}{!r.links.length&&<a href="/finance/bank">Lembar Kas ↗</a>}</td></tr>)}</tbody>
-   <tfoot><tr><th colSpan={2}>Total diterima</th><td>{usd(d.usd)}</td><td>{d.usd?rp(d.total*100/d.usd):'—'}</td><td>{rp(d.total)}</td><td/></tr></tfoot>
+   <tfoot><tr><th colSpan={2}>Total diterima</th><td data-label="Total USD">{usd(d.usd)}</td><td data-label="Kurs rata-rata">{d.usd?rp(d.total*100/d.usd):'—'}</td><td data-label="Total rupiah">{rp(d.total)}</td><td/></tr></tfoot>
   </table></div>
   {d.contract&&d.usd!==null&&<p>Nilai kontrak {usd(d.contract)} · Selisih terhadap pagu {usd(d.contract-d.usd)}</p>}
   {d.usd===null&&<p>Nilai USD menunggu pencocokan invoice di jurnal.</p>}
-  <ReportStatus recap={d.pjum}/><StaffAllocation d={d}/><Reconciliation d={d}/>
+  <ReportStatus recap={d.pjum}/><StaffAllocation d={d}/><details><summary>Rekonsiliasi penerimaan lintas tahun</summary><Reconciliation d={d}/></details>
   <details id="arc-mutations"><summary>Riwayat mutasi dan alokasi dana · {d.rows.length} transaksi</summary>
-   <div className="arc-scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Masuk</th><th>Keluar</th><th>Saldo berjalan</th></tr></thead>
+   <div className="arc-scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Masuk</th><th>Keluar</th><th>Saldo sebelum alokasi</th></tr></thead>
     <tbody>{d.rows.map(row=>{
      running+=row.amount;
-     return <tr key={row.id}><td>{date(row.date)}</td><td>{row.isReturn?'Pengembalian UM · ':''}{row.description}</td><td>{row.amount>0?rp(row.amount):'—'}</td><td>{row.amount<0?rp(-row.amount):'—'}</td><td>{rp(running)}</td></tr>;
+     return <tr key={row.id}><td>{date(row.date)}</td><td>{row.isReturn?'Pengembalian UM · ':''}{row.description}</td><td data-label="Masuk">{row.amount>0?rp(row.amount):'—'}</td><td data-label="Keluar">{row.amount<0?rp(-row.amount):'—'}</td><td data-label="Saldo sebelum alokasi">{rp(running)}</td></tr>;
     })}</tbody>
     <tfoot><tr><th colSpan={2}>Alokasi internal termasuk pemindahan</th><td>{d.internal>0?rp(d.internal):'—'}</td><td>{d.internal<0?rp(-d.internal):'—'}</td><td>{rp(d.balance)}</td></tr></tfoot>
    </table></div>
@@ -273,7 +278,22 @@ function LiveReport({data:d}:{data:Report}){
    .arc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px;background:#e4f5ec;border-radius:10px}
    .arc-head strong{font-size:clamp(16px,3vw,24px)}
    .arc-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;margin:16px 0}
-   .arc-metrics b{display:block}.arc-register summary{cursor:pointer;font-weight:700;margin:16px 0}
+   .arc-register .arc-metrics{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px}
+   .arc-metrics>div{background:#f5f8f7;padding:12px;border-radius:10px;font-size:13px;color:#45645c}
+   .arc-register .arc-metrics b{display:block;font-size:16px;color:#163c34;margin-top:5px;font-variant-numeric:tabular-nums}
+   .arc-register h3{font-size:17px;margin:22px 0 8px}
+   .arc-register p,.arc-register li{line-height:1.55;overflow-wrap:anywhere}
+   .arc-register .arc-scroll td:nth-last-child(2),.arc-register .arc-scroll td:nth-child(3),.arc-register .arc-scroll td:nth-child(4){text-align:right;font-variant-numeric:tabular-nums}
+   .arc-register .arc-note{background:#fff6df;padding:12px;border-radius:8px;color:#69470f}
+   @media(max-width:640px){
+    .arc-register{padding:10px}
+    .arc-register .arc-scroll table,.arc-register .arc-scroll tbody,.arc-register .arc-scroll tfoot{display:block;min-width:0}
+    .arc-register .arc-scroll thead{display:none}
+    .arc-register .arc-scroll tr{display:block;padding:8px;border-bottom:1px solid #dce5e1}
+    .arc-register .arc-scroll tr>*{display:block;text-align:left!important;min-width:0!important;white-space:normal;overflow-wrap:anywhere;border:none;padding:4px}
+    .arc-register .arc-scroll td[data-label]::before{content:attr(data-label);display:block;color:#526f65;font-size:12px}
+   }
+   .arc-register summary{cursor:pointer;font-weight:700;margin:16px 0}
    .arc-scroll{overflow:auto;max-width:100%}.arc-register table{width:100%;border-collapse:collapse;font-size:14px}
    .arc-register td,.arc-register th{border-bottom:1px solid #dce5e1;padding:10px;text-align:left;white-space:nowrap}
    .arc-register details td:nth-child(2){white-space:normal;min-width:180px;overflow-wrap:anywhere}
