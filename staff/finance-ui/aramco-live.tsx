@@ -4,7 +4,7 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {archiveReceipts,combineReceipts,allocationBreakdown} from './aramco-policy';
 
 type Row={id:string;date:string;description:string;amount:number;grant:boolean;isReturn:boolean};
-type Register={salary?:{value:number;date:string;items:{name:string;amount:number}[]}|null;revision?:string|null;asOf:string;opening:number;incoming:number;outgoing:number;balance:number;internal:number;closeout:number;rows:Row[]};
+type Register={pjum?:Recap|null;salary?:{value:number;date:string;items:{name:string;amount:number}[]}|null;revision?:string|null;asOf:string;opening:number;incoming:number;outgoing:number;balance:number;internal:number;closeout:number;rows:Row[]};
 type Receipt={label:string;date:string;amount:number;usd:number|null;links:{href:string;label:string}[]};
 type Report=Register & {allocations:{label:string;value:number}[];receipts:Receipt[];total:number;usd:number|null;contract?:number;final:boolean};
 const format=new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -52,10 +52,12 @@ export default function AramcoLive({selection}:{selection:ReactNode}){
  },[active]);
  useEffect(()=>{
   const root=marker.current?.closest('.project-dossier');
-  if(!root||!active||!data?.final)return;
+  if(!root||!active||!data)return;
   const values:Record<string,string>={'337.500.000':'336.000.000','1.674.750.000':'1.673.250.000','77.250.000':data.salary?'0':'75.750.000'};
   if(data.salary)Object.assign(values,{'75.750.000':'0','260.250.000':'336.000.000','1.596.306.092':'1.672.056.092'});
   function sync(){
+   if(root&&data?.pjum)syncPjum(root,data.pjum);
+   if(!data?.final)return;
    root?.querySelectorAll('.aramco-review-summary,.aramco-review-flags,.aramco-activity-total,.aramco-activity-card,.aramco-reconcile-strip').forEach(box=>{
     if(box.matches('.aramco-activity-card')&&!box.textContent?.includes('Project Staff'))return;
     const walker=document.createTreeWalker(box,NodeFilter.SHOW_TEXT);
@@ -151,6 +153,52 @@ function StaffAllocation({d}:{d:Report}){
  {diff===31000000?<p>Selisih Rp310.000 sesuai dengan pengembalian UM Kelapa Pati I pada 6 Januari 2026. Talangan 2025 berdasarkan arus kas Rp50.934.567, sedangkan pemulihan tercatat Rp50.624.567. Kredit Rp310.000 juga masuk ke register 2026. Periksa jurnal penutupan untuk memastikan pengembalian hanya diperhitungkan sekali.</p>:<p>Selisih register terhadap laporan {rp(diff)}. Periksa penyesuaian setelah termin final.</p>}
  </section>;
 }
+type Paired={keys:string[];number:string;title:string;status:string;ok:boolean;pending:number;approved:number;draft:number;open:number;url:string|null};
+type Recap={requests:Paired[];review:number;draft:number;approved:number;open:number};
+function syncPjum(root:Element,recap:Recap){
+ const put=(el:Element|null|undefined,value:string)=>{if(el&&el.textContent!==value)el.textContent=value;};
+ const money=(v:number)=>rp(v).replace(/,00$/,'');
+ const find=(code:string)=>recap.requests.filter(r=>r.keys.includes(code));
+ const done=(items:Paired[])=>items.length>0&&items.every(r=>r.ok&&!r.open);
+ const label=(items:Paired[])=>done(items)?'PJUM disetujui':items.find(r=>!r.ok)?.status||'PJUM disetujui · cek penyelesaian';
+ for(const card of Array.from(root.querySelectorAll('.aramco-activity-card'))){
+  const code=card.querySelector('code')?.textContent?.trim()||'';
+  if(code==='5.1')continue;
+  const aliases=Array.from(card.querySelectorAll('.aramco-package small')).map(s=>s.textContent?.replace(/^Kode arsip:\s*/,'').trim()).filter(s=>s?.startsWith('ARC3-'));
+  const rows=recap.requests.filter(r=>r.keys.includes(code)||aliases.some(a=>a&&r.keys.includes(a)));
+  if(!rows.length)continue;
+  const badge=card.querySelector('.activity-report-status');
+  put(badge,label(rows));
+  badge?.classList.toggle('good',done(rows));badge?.classList.toggle('warn',!done(rows));
+  const note=card.querySelector('[data-label^="Realisasi"] small');
+  if(note&&(/PJUM sementara/.test(note.textContent||'')||note.hasAttribute('data-arc-live'))){
+   note.setAttribute('data-arc-live','');
+   const pending=rows.reduce((sum,r)=>sum+r.pending+r.draft,0);
+   put(note,pending?'Dalam proses '+money(pending):'');
+  }
+ }
+ const flag=Array.from(root.querySelectorAll('.aramco-review-flags span')).find(e=>/PJUM sementara|PJUM dalam proses/.test(e.textContent||''));
+ if(flag){
+  put(flag.querySelector('small'),'PJUM dalam proses · draf dan pemeriksaan');
+  put(flag.querySelector('b'),money(recap.review+recap.draft));
+  flag.classList.toggle('attention',recap.review+recap.draft>0);
+ }
+ for(const row of Array.from(root.querySelectorAll('.aramco-plan-row'))){
+  const codes=row.querySelector('code')?.textContent?.split('+').map(k=>k.trim())||[];
+  if(!codes.includes('4.2'))continue;
+  const badge=row.querySelector('.aramco-plan-status');
+  const complete=codes.every(c=>done(find(c)));
+  put(badge,complete?'PJUM disetujui':'Lihat status PJUM');
+  put(row.querySelector('p'),codes.map(c=>c+' · '+(find(c).length?label(find(c)):'Periksa rekap UM')).join(' | '));
+ }
+}
+function ReportStatus({recap}:{recap?:Recap|null}){
+ if(!recap)return <p role="alert">Status PJUM belum tersinkron. <a href="/finance/um-pjum">Periksa rekap UM &amp; PJUM</a></p>;
+ return <details><summary>Status UM &amp; PJUM · {recap.requests.length} pengajuan</summary>
+ <p>Disetujui {rp(recap.approved)} · Dalam pemeriksaan {rp(recap.review)} · Draf {rp(recap.draft)}</p>
+ <ul>{recap.requests.map((r,i)=><li key={i}><a href={r.url||'/finance/um-pjum'}>{r.number} · {r.title}</a> · <strong>{r.status}</strong> · Disetujui {rp(r.approved)}{r.pending>0?' · Dalam pemeriksaan '+rp(r.pending):''}{r.draft>0?' · Draf '+rp(r.draft):''}</li>)}</ul>
+ </details>;
+}
 function LiveReport({data:d}:{data:Report}){
 
  const metrics:[string,number][]=[['Saldo awal',d.opening],['Dana masuk '+d.asOf.slice(0,4),d.incoming],['Dana keluar '+d.asOf.slice(0,4),-d.outgoing]];
@@ -173,7 +221,7 @@ function LiveReport({data:d}:{data:Report}){
   </table></div>
   {d.contract&&d.usd!==null&&<p>Nilai kontrak {usd(d.contract)} · Selisih terhadap pagu {usd(d.contract-d.usd)}</p>}
   {d.usd===null&&<p>Nilai USD menunggu pencocokan invoice di jurnal.</p>}
-  <StaffAllocation d={d}/><Reconciliation d={d}/>
+  <ReportStatus recap={d.pjum}/><StaffAllocation d={d}/><Reconciliation d={d}/>
   <details id="arc-mutations"><summary>Riwayat mutasi dan alokasi dana · {d.rows.length} transaksi</summary>
    <div className="arc-scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Masuk</th><th>Keluar</th><th>Saldo berjalan</th></tr></thead>
     <tbody>{d.rows.map(row=>{
