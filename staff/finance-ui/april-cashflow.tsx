@@ -44,7 +44,56 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   return p.children?cloneElement(el,{},controls(p.children)):el;
  });}
  function tabs(node:ReactNode):ReactNode{return Children.map(node,child=>{if(!isValidElement(child))return child;const el=child as ReactElement<any>;return cloneElement(el,el.props.role==='tab'?{'aria-selected':active?false:el.props['aria-selected'],onClick:(e:any)=>{setActive(false);el.props.onClick?.(e);}}:{},el.props.children);});}
- return <section ref={cashView.root} className="project-dossier"><CashStyles/>{Children.map(children,child=>{
+ return <section ref={cashView.root} className={active||cashView.key==='ARC3'?'project-dossier yg-cash-view':'project-dossier'}><CashStyles/><style>{`.project-dossier.yg-cash-view{--ink:#153e36;--edge:#dbe7e3;--teal:#086551;font-variant-numeric:tabular-nums;min-width:0}
+.yg-cash-view>.dossier-project-rail{display:flex!important;flex-wrap:wrap!important;gap:5px!important;margin:6px 0 14px!important;padding:0!important;min-height:0!important}
+.yg-cash-view>.dossier-project-rail button[role=tab]{min-height:34px!important;width:auto!important;min-width:0!important;flex:0 1 auto!important;padding:7px 12px!important;border-radius:18px!important;line-height:1.3!important}
+.yg-cash-view>.dossier-project-rail button small{display:none}
+.yg-cash-view>.dossier-project-rail button b{font-size:12px!important}
+.yg-cash-view>.dossier-project-rail button[aria-selected=true]{background:#14594b!important;color:white!important}
+.project-dossier.yg-cash-view>:is(.arc-register,.cash-register){padding:0 18px 12px;border-radius:16px;border:1px solid var(--edge);margin:0 0 16px;background:#fff;overflow-wrap:anywhere;font-size:14px}
+.yg-cash-view :is(.arc-register,.cash-register)>.yg-balance{margin:0 -18px 12px;padding:21px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-radius:15px 15px 0 0;background:linear-gradient(115deg,#103d36,#126551);color:#e0f3ed;font-size:13px}
+.yg-cash-view .yg-balance h3{font-size:21px!important;color:white!important;margin:0 0 5px!important;line-height:1.25}
+.yg-cash-view .yg-balance strong{display:block;color:#fff;font-size:clamp(21px,2vw,29px);line-height:1.3;letter-spacing:-.025em}
+.yg-cash-view .yg-balance>div:last-child{text-align:right}
+.yg-cash-view .yg-balance em{display:inline-block;margin-left:8px;vertical-align:middle;font:600 11px system-ui;letter-spacing:.04em;padding:4px 9px;border-radius:14px;background:#cff0d9;color:#134a35}
+.yg-cash-view .yg-balance small{font-size:12px;color:#d7f2e9}
+.yg-cash-view :is(.arc-register,.cash-register)>.yg-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.yg-cash-view .yg-totals>div{background:#f2f7f5;border-radius:9px;padding:12px;color:#47635b;font-size:13px}
+.yg-cash-view .yg-totals b{color:var(--ink);display:block;font-size:clamp(14px,1.25vw,18px);margin-top:5px}
+.yg-cash-view :is(.arc-register,.cash-register)>details,.yg-cash-view>details.yg-fold{margin:0;border-top:1px solid var(--edge)}
+.yg-cash-view :is(.arc-register,.cash-register)>details>summary,.yg-cash-view>details.yg-fold>summary{font-size:14px;color:var(--ink);font-weight:650;cursor:pointer;padding:13px 2px;margin:0;line-height:1.4}
+.yg-cash-view summary::marker{color:var(--teal)}
+.yg-cash-view summary:hover,.yg-cash-view summary:focus-visible{color:var(--teal);background:#f5faf8}
+.yg-cash-view .yg-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:#526b64;margin:8px 0 0}
+.yg-cash-view>nav[aria-label]{display:flex!important;gap:7px!important;flex-wrap:wrap!important;min-height:0!important;margin:10px 0!important;padding:6px!important;background:#eef5f2;border-radius:10px}
+.yg-cash-view>nav[aria-label]>:is(a,button){flex:1 1 auto!important;min-height:38px!important;padding:9px 12px!important;font-size:13px!important;line-height:1.35!important;text-align:center;border-radius:7px!important}
+.yg-cash-view>nav button[aria-pressed=true]{background:#14594b!important;color:white!important}
+.yg-cash-view>.yg-fold,.yg-cash-view>.april-budget-detail,.yg-cash-view>.dossier-rollforward{box-sizing:border-box;background:white;border:1px solid var(--edge);border-radius:12px;padding:14px;margin:12px 0;min-width:0}
+.yg-cash-view>details.yg-fold{padding:0 14px;margin:9px 0}
+.yg-cash-view>details.yg-fold[open]{padding-bottom:12px}
+.yg-cash-view .yg-fold>.april-budget-detail{margin:0;padding:0;border:none}
+.yg-cash-view .yg-fold>.april-budget-detail>h3:first-child{font-size:15px;margin:6px 0 10px}
+.yg-cash-view>.yg-funds dl{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important}
+.yg-cash-view>.yg-funds dl>div:nth-child(3n+1){background:#e5f5ec;border-left:3px solid #1b856a}
+.yg-cash-view .yg-funds .april-metric-value{text-decoration-style:dotted;text-underline-offset:4px}
+.yg-cash-view .aramco-cash-timeline-heading small,.yg-cash-view .aramco-cash-timeline-heading p,.yg-cash-view .aramco-plan-heading>div>small{display:none}
+.yg-cash-view .aramco-review-summary article,.yg-cash-view .aramco-review-flags span{min-width:0;overflow-wrap:anywhere}
+.yg-cash-view .aramco-review-summary article:not(.primary) strong,.yg-cash-view .aramco-review-flags b{font-size:clamp(13px,1.1vw,16px)}
+@media(max-width:760px){
+ .project-dossier.yg-cash-view>.dossier-project-rail{display:none!important}
+ .yg-cash-view>.dossier-topbar .dossier-selector,.yg-cash-view>.dossier-topbar select{display:block!important;width:100%!important;max-width:100%}
+ .yg-cash-view>.dossier-topbar{display:grid!important;grid-template-columns:1fr!important;gap:8px!important}
+ .yg-cash-view :is(.arc-register,.cash-register)>.yg-balance{display:block;padding:16px}
+ .yg-cash-view .yg-balance>div:last-child{text-align:left;margin-top:12px}
+ .yg-cash-view :is(.arc-register,.cash-register)>.yg-totals,.yg-cash-view .arc-register .arc-metrics,.yg-cash-view>.yg-funds dl{grid-template-columns:1fr!important;gap:4px!important}
+ .yg-cash-view .yg-totals>div,.yg-cash-view .arc-register .arc-metrics>div,.yg-cash-view>.yg-funds dl>div{display:flex!important;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:9px!important;gap:4px}
+ .yg-cash-view .yg-totals b,.yg-cash-view .arc-register .arc-metrics b,.yg-cash-view>.yg-funds dd{font-size:14px!important;margin:0!important}
+ .yg-cash-view>nav[aria-label]>*{max-width:100%;white-space:normal!important}
+ .yg-cash-view .aramco-review-summary,.yg-cash-view .aramco-review-flags{grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr))!important}
+ .yg-cash-view .cash-lines>div{align-items:flex-start;gap:6px}
+ .yg-cash-view .cash-lines b{margin-left:0}
+ .yg-cash-view .april-budget-detail,.yg-cash-view .yg-fold{max-width:100%;overflow-wrap:anywhere}
+}`}</style>{Children.map(children,child=>{
   if(!isValidElement(child))return active?null:child;const el=child as ReactElement<any>;
   if(el.props.className==='dossier-topbar')return controls(el);
   if(el.props.className==='dossier-project-rail')return <Fragment>{cloneElement(el,{},orderedProjects([tabs(el.props.children),<button key="APRIL" type="button" role="tab" aria-selected={active} onClick={()=>setActive(true)}><b>APRIL Dayun</b><small>2026–2027</small></button>]))}<ProjectCash key={cashView.key} state={cashView}/>{active?<AprilCashflow />:<AramcoLive selection={children}/>}</Fragment>;
@@ -544,8 +593,9 @@ export default function AprilCashflow(){
  ]);
  const detail=metrics.find(metric=>metric.label===selected);
  return <>
- <header aria-label="Arus kas APRIL Dayun"><div><span className="dossier-project-status">APRIL Group</span><h2>APRIL Dayun</h2><p>{s?'Periode kontrak proyek: '+date(s.contractStart)+' – '+date(s.contractEnd):'Program agroforestri Dayun'}</p></div></header>
- <section className="dossier-rollforward"><div className="dossier-rollforward-head"><h3>Saldo dan mutasi per dana</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
+ <p className="yg-meta">{s?'Periode kontrak '+date(s.contractStart)+' – '+date(s.contractEnd):'APRIL Dayun'}</p>
+ <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Ringkasan kas proyek</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
+ <section className="dossier-rollforward yg-funds"><div className="dossier-rollforward-head"><h3>Saldo dan mutasi per dana</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
  <div key={metric.label}><dt>{metric.label}</dt><dd><button className="april-metric-value" type="button" aria-label={`Rincian ${metric.label}`} aria-expanded={selected===metric.label} onClick={()=>setSelected(selected===metric.label?null:metric.label)}>
  {money(metric.amount/100)}</button></dd></div>
  )}</dl>
@@ -562,12 +612,12 @@ export default function AprilCashflow(){
    <div><dt>Kegiatan · termin berjalan</dt><dd>{money(s.periodTotal)}</dd><small>{date(s.periodStart)} – {date(s.periodEnd)}</small></div>
   </dl>
  </section>}
- {s&&<NovemberAllocation receipts={fundingGroups.find(g=>g.key==='activities')?.transactions??[]} activities={activities} claim={claim}/>}
+ {s&&<details className="yg-fold"><summary>Alokasi dana November</summary><NovemberAllocation receipts={fundingGroups.find(g=>g.key==='activities')?.transactions??[]} activities={activities} claim={claim}/></details>}
  {s&&<AprilActivityClaim claim={claim} budget={s} budgetVersion={budget.claimBudgetVersion} activities={activities}
   onSave={activityClaim=>setBudget((previous:any)=>({...previous,activityClaim}))} />}
  <AprilAdvances />
  <AprilMobileTableStyles />
- <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Ringkasan kas proyek</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
+
  {s&&<><AprilTimelineBudget timeline={budget.timeline} budgets={rows} claim={claim?claimByActivity:null}/>
 
  {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={contractServices} transactions={cash.rows} onViewMutations={viewMutations}/>}
