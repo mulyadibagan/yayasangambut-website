@@ -206,7 +206,7 @@ function syncPjum(root:Element,recap:Recap){
 function ArchiveApproval({r}:{r:Paired}){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
- if(r.approvedAt)return <small> · Persetujuan Direktur {new Date(r.approvedAt).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta'})}</small>;
+ if(r.approvedAt)return <small>Persetujuan Direktur {new Date(r.approvedAt).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta'})}</small>;
  const approval=r.approval;
  if(!approval)return null;
  return <details><summary>Persetujuan arsip {r.number}</summary>
@@ -225,12 +225,19 @@ function ArchiveApproval({r}:{r:Paired}){
 function ReportStatus({recap}:{recap?:Recap|null}){
  if(!recap)return <p role="alert">Status PJUM belum tersinkron. <a href="/finance/um-pjum">Periksa rekap UM &amp; PJUM</a></p>;
  return <details><summary>Status UM &amp; PJUM · {recap.requests.length} pengajuan</summary>
- <p>Disetujui {rp(recap.approved)} · Dalam pemeriksaan {rp(recap.review)} · Draf {rp(recap.draft)}</p>
- <ul>{recap.requests.map((r,i)=><li key={i}><a href={r.url||'/finance/um-pjum'}>{r.number} · {r.title}</a> · <strong>{r.status}</strong> · Disetujui {rp(r.approved)}{r.pending>0?' · Dalam pemeriksaan '+rp(r.pending):''}{r.draft>0?' · Draf '+rp(r.draft):''}<ArchiveApproval r={r}/></li>)}</ul>
+ <div className="yg-totals arc-status-sums"><div>Disetujui<b>{rp(recap.approved)}</b></div><div>Dalam pemeriksaan<b>{rp(recap.review)}</b></div><div>Draf<b>{rp(recap.draft)}</b></div></div>
+ <div className="arc-requests">
+ <div className="arc-request arc-columns" aria-hidden="true"><span>Nomor UM</span><span>Kegiatan</span><span>Status</span><span>Nilai disetujui</span></div>
+ {recap.requests.map((r,i)=><article className="arc-request" key={r.number+'-'+i}>
+ <a href={r.url||'/finance/um-pjum'}>{r.number}</a><span>{r.title}</span>
+ <span><b className={r.ok?'arc-done':'arc-wait'}>{r.status}</b></span>
+ <div className="arc-value">{rp(r.approved)}{r.pending>0&&<small>Dalam pemeriksaan {rp(r.pending)}</small>}{r.draft>0&&<small>Draf {rp(r.draft)}</small>}</div>
+ <div className="arc-sign"><ArchiveApproval r={r}/></div></article>)}</div>
  </details>;
 }
 function LiveReport({data:d}:{data:Report}){
 
+ const [panel,setPanel]=useState('summary');
  const metrics:[string,number][]=[['Saldo awal '+d.asOf.slice(0,4),d.opening],['Penerimaan donor '+d.asOf.slice(0,4),d.rows.filter(r=>r.grant).reduce((n,r)=>n+r.amount,0)],['Pengembalian UM',d.rows.filter(r=>r.isReturn).reduce((n,r)=>n+r.amount,0)],['Dana keluar '+d.asOf.slice(0,4),-d.outgoing]];
  const extra=d.incoming-metrics[1][1]-metrics[2][1];
  if(extra)metrics.push(['Penerimaan lain',extra]);
@@ -243,7 +250,7 @@ function LiveReport({data:d}:{data:Report}){
  const credits=d.rows.reduce((n,r)=>n+Math.max(0,r.amount),0);
  const debits=d.rows.reduce((n,r)=>n+Math.max(0,-r.amount),0);
  let running=d.opening;
- return <section className="arc-register" aria-label="Arus kas Aramco Phase 3">
+ return <><section className="arc-register" aria-label="Arus kas Aramco Phase 3">
   <div className="arc-head yg-balance"><div><h3>Aramco Phase 3 {d.closeout>0&&d.balance===0&&<em>Ditutup</em>}</h3>Per {date(d.closedAt||d.asOf)}</div><div><small>Saldo proyek</small><strong>{rp(d.balance)}</strong></div></div>
   <div className="yg-totals"><div>Penerimaan donor 2025–2026<b>{rp(d.total)}</b></div><div>PJUM disetujui<b>{d.pjum?rp(d.pjum.approved):'—'}</b></div><div>Transfer ke Saving Umum<b>{rp(d.closeout)}</b></div></div>
   <details><summary>Rincian saldo dan mutasi {d.asOf.slice(0,4)}</summary>
@@ -299,6 +306,47 @@ function LiveReport({data:d}:{data:Report}){
    .arc-register td,.arc-register th{border-bottom:1px solid #dce5e1;padding:10px;text-align:left;white-space:nowrap}
    .arc-register details td:nth-child(2){white-space:normal;min-width:180px;overflow-wrap:anywhere}
    .arc-register tfoot,.arc-register thead{background:#edf6f1;font-weight:700}
+
+.arc-register .arc-requests{border:1px solid #d8e6e0;border-radius:10px;overflow:hidden;margin:12px 0 18px}
+.arc-register .arc-request{display:grid;grid-template-columns:minmax(110px,1fr) minmax(160px,2.6fr) minmax(130px,1.2fr) minmax(155px,1.3fr);align-items:center;gap:4px 14px;padding:12px 15px;font-size:14px;line-height:1.4;color:#183d35;background:white;border-bottom:1px solid #e1ebe6;overflow-wrap:anywhere}
+.arc-register article.arc-request:hover{background:#f5faf8}
+.arc-request a{color:#096650;font-weight:700;text-underline-offset:3px}
+.arc-request .arc-value,.arc-columns span:last-child{text-align:right;font-weight:700}
+.arc-value small{display:block;font-weight:500}
+.arc-register .arc-columns{background:#edf5f2;color:#42635a;font-size:12px;font-weight:700}
+.arc-sign{grid-column:2/-1;color:#527067}
+.arc-sign:empty{display:none}
+.arc-done,.arc-wait{display:inline-block;font-size:12px;line-height:1.4;padding:4px 9px;border-radius:12px;color:#085941;background:#def5ea}
+.arc-wait{color:#794509;background:#fff1d6}
+.yg-cash-view .arc-register>details[open]>summary{color:#075b48;background:#edf7f2;padding-inline:10px;border-radius:7px}
+.arc-panels{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 8px}
+.arc-panels button{border:1px solid #ccdcd6;border-radius:8px;background:white;color:#215949;font-family:inherit;font-weight:600;font-size:14px;padding:10px 16px;cursor:pointer}
+.arc-panels button[aria-pressed=true]{background:#105949;color:white}
+.project-dossier:has(>.arc-panels:not([data-panel=activity]))>.aramco-activity-review,
+.project-dossier:has(>.arc-panels:not([data-panel=plan]))>.aramco-cash-timeline,
+.project-dossier:has(>.arc-panels[data-panel=plan])>:is(.aramco-period-filter,.dossier-period-result,.aramco-review-summary,.aramco-review-flags){display:none!important}
+.yg-cash-view>.aramco-review-summary,.yg-cash-view>.aramco-review-flags{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;margin:10px 0!important}
+.yg-cash-view>.aramco-review-flags{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+.yg-cash-view>.aramco-review-summary article,.yg-cash-view>.aramco-review-flags span{border:1px solid #dce8e2!important;background:#f6faf8!important;color:#184a3f!important;padding:12px!important;border-radius:9px!important;display:flex!important;flex-direction:column;justify-content:space-between;gap:5px}
+.yg-cash-view :is(.aramco-review-summary,.aramco-review-flags) small{font-size:13px!important;line-height:1.4;color:#44635b!important}
+.yg-cash-view :is(.aramco-review-summary strong,.aramco-review-flags b){font-size:17px!important;color:#123e34!important}
+.yg-cash-view .aramco-activity-card,.yg-cash-view article.aramco-plan-row{border:0!important;border-bottom:1px solid #dce8e2!important;border-radius:0!important;box-shadow:none!important;margin:0!important;padding-block:12px!important;line-height:1.45}
+.yg-cash-view :is(.aramco-activity-card,.aramco-plan-row):hover{background:#f2f8f5}
+.yg-cash-view .aramco-activity-main code,.yg-cash-view .aramco-plan-row code{color:#135b4c;background:#e5f2ec;border-radius:5px;padding:2px 5px}
+.yg-cash-view .aramco-document-review>summary{font-size:12px;cursor:pointer;line-height:1.4}
+@media(max-width:900px){
+.arc-register .arc-columns{display:none}
+.arc-register article.arc-request{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px;padding:12px}
+.arc-request>span:nth-child(2){grid-column:1/-1;grid-row:2;font-weight:600}
+.arc-request>span:nth-child(3){grid-column:2;grid-row:1;text-align:right}
+.arc-request .arc-value,.arc-sign{grid-column:1/-1;text-align:left}
+.arc-request .arc-value:before{content:'Disetujui ';font-weight:400;color:#527067}
+.yg-cash-view>.aramco-review-summary,.yg-cash-view>.aramco-review-flags{grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr))!important}
+.arc-panels button{flex:1 1 auto;padding:9px;font-size:13px}
+}
   `}</style>
- </section>;
+ </section>
+ <div className="arc-panels" role="group" aria-label="Tampilan pelaksanaan" data-panel={panel}>
+ {Object.entries({summary:'Ringkasan',activity:'Rincian kegiatan',plan:'Jadwal dan tindak lanjut'}).map(([id,title])=><button key={id} type="button" aria-pressed={panel===id} onClick={()=>setPanel(id)}>{title}</button>)}
+ </div></>;
 }
