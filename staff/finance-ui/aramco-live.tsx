@@ -56,7 +56,7 @@ export default function AramcoLive({selection}:{selection:ReactNode}){
   const values:Record<string,string>={'337.500.000':'336.000.000','1.674.750.000':'1.673.250.000','77.250.000':data.salary?'0':'75.750.000'};
   if(data.salary)Object.assign(values,{'75.750.000':'0','260.250.000':'336.000.000','1.596.306.092':'1.672.056.092'});
   function sync(){
-   root?.querySelectorAll('.aramco-review-summary,.aramco-review-flags,.aramco-activity-card,.aramco-reconcile-strip').forEach(box=>{
+   root?.querySelectorAll('.aramco-review-summary,.aramco-review-flags,.aramco-activity-total,.aramco-activity-card,.aramco-reconcile-strip').forEach(box=>{
     if(box.matches('.aramco-activity-card')&&!box.textContent?.includes('Project Staff'))return;
     const walker=document.createTreeWalker(box,NodeFilter.SHOW_TEXT);
     let node:Node|null;
@@ -147,8 +147,8 @@ function StaffAllocation({d}:{d:Report}){
  <button type="submit" disabled={busy}>Bukukan ke Saving Gaji</button>
  <p role="alert">{error}</p></form></details>}</>}
  <h3>Rekonsiliasi saldo setelah alokasi gaji</h3>
- <p>Penerimaan donor {rp(d.total)} dikurangi biaya kegiatan Rp1.336.056.092 dan gaji Rp336.000.000 menyisakan selisih kurs terhadap laporan {rp(net)}.</p>
- {diff===31000000?<p>Pengembalian UM Kelapa Pati I Rp310.000 pada 6 Januari 2026 menjelaskan selisih. Talangan 2025 Rp50.934.567 dikurangi pengembalian menjadi Rp50.624.567. Register juga mencatat kredit Rp310.000. Periksa jurnal penutupan sebelum mengalokasikan selisih.</p>:<p>Selisih register terhadap laporan {rp(diff)}. Periksa penyesuaian setelah termin final.</p>}
+ <p>Penerimaan donor {rp(d.total)} dikurangi biaya kegiatan Rp1.336.056.092 dan gaji Rp336.000.000 menyisakan {rp(net)} dari perbedaan kurs dan pembulatan. Laporan memakai Rp16.000 per USD.</p>
+ {diff===31000000?<p>Selisih Rp310.000 sesuai dengan pengembalian UM Kelapa Pati I pada 6 Januari 2026. Talangan 2025 berdasarkan arus kas Rp50.934.567, sedangkan pemulihan tercatat Rp50.624.567. Kredit Rp310.000 juga masuk ke register 2026. Periksa jurnal penutupan untuk memastikan pengembalian hanya diperhitungkan sekali.</p>:<p>Selisih register terhadap laporan {rp(diff)}. Periksa penyesuaian setelah termin final.</p>}
  </section>;
 }
 function LiveReport({data:d}:{data:Report}){
