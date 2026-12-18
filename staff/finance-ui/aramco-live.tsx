@@ -158,7 +158,16 @@ type Recap={requests:Paired[];review:number;draft:number;approved:number;open:nu
 function syncPjum(root:Element,recap:Recap){
  const put=(el:Element|null|undefined,value:string)=>{if(el&&el.textContent!==value)el.textContent=value;};
  const money=(v:number)=>rp(v).replace(/,00$/,'');
- const find=(code:string)=>recap.requests.filter(r=>r.keys.includes(code));
+ const matched=new Map<string,Paired[]>();
+ const find=(code:string)=>matched.get(code)||recap.requests.filter(r=>r.keys.includes(code));
+ for(const cell of Array.from(root.querySelectorAll('.aramco-review-summary article'))){
+  const key=cell.querySelector('small');
+  if(/^Realisasi PJUM terverifikasi|^PJUM disetujui · semua periode/.test(key?.textContent||'')){
+   put(key,'PJUM disetujui · semua periode');
+   put(cell.querySelector('strong'),money(recap.approved));
+  }
+  if(key?.textContent==='Total pelaksanaan terkonfirmasi')put(key,'Total pelaksanaan dilaporkan');
+ }
  const done=(items:Paired[])=>items.length>0&&items.every(r=>r.ok&&!r.open);
  const label=(items:Paired[])=>done(items)?'PJUM disetujui':items.find(r=>!r.ok)?.status||'PJUM disetujui · cek penyelesaian';
  for(const card of Array.from(root.querySelectorAll('.aramco-activity-card'))){
@@ -167,6 +176,7 @@ function syncPjum(root:Element,recap:Recap){
   const aliases=Array.from(card.querySelectorAll('.aramco-package small')).map(s=>s.textContent?.replace(/^Kode arsip:\s*/,'').trim()).filter(s=>s?.startsWith('ARC3-'));
   const rows=recap.requests.filter(r=>r.keys.includes(code)||aliases.some(a=>a&&r.keys.includes(a)));
   if(!rows.length)continue;
+  matched.set(code,rows);
   const badge=card.querySelector('.activity-report-status');
   put(badge,label(rows));
   badge?.classList.toggle('good',done(rows));badge?.classList.toggle('warn',!done(rows));
@@ -185,10 +195,11 @@ function syncPjum(root:Element,recap:Recap){
  }
  for(const row of Array.from(root.querySelectorAll('.aramco-plan-row'))){
   const codes=row.querySelector('code')?.textContent?.split('+').map(k=>k.trim())||[];
-  if(!codes.includes('4.2'))continue;
+  if(!codes.length||codes.some(c=>!find(c).length))continue;
   const badge=row.querySelector('.aramco-plan-status');
   const complete=codes.every(c=>done(find(c)));
-  put(badge,complete?'PJUM disetujui':'Lihat status PJUM');
+  put(badge,complete?'PJUM disetujui':label(codes.flatMap(find)));
+  if(!codes.includes('4.2'))continue;
   put(row.querySelector('p'),codes.map(c=>c+' · '+(find(c).length?label(find(c)):'Periksa rekap UM')).join(' | '));
  }
 }
