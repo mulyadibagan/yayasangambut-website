@@ -115,7 +115,7 @@ export function appendLiveBank(history,rows,choices,actor){
 }
 
 // Keep the same paired requests, approvals and units as the UM/PJUM recap.
-export function arcPjum(data){
+export function arcPjum(data,owner=false){
  const project=data.projects.find(p=>p.id==='ARC3');
  if(!project?.requests.length)return null;
  const records=new Map(data.records.map(r=>[r.id,r]));
@@ -139,7 +139,12 @@ export function arcPjum(data){
   const archived=String(r.number||'').toUpperCase();
   if(!keys.size&&/^ARC3-/.test(archived))keys.add(archived);
   const ok=r.reports.some(p=>p.approved)&&!r.underReview&&!r.draft&&r.reportingStatus.startsWith('PJUM disetujui');
-  return {keys:[...keys],number:r.number,title:r.title,approved:r.approved,pending:r.underReview,draft:r.draft,
+  const report=r.reports.length===1?records.get(r.reports[0].id):null;
+  const eligible=owner&&report&&r.paid&&!report.workflowId&&!records.get(r.id)?.workflowId&&
+   r.reportingStatus==='Dalam pemeriksaan'&&r.underReview>0&&!r.draft&&!r.approved&&!r.reimbursement&&
+   r.underReview+r.refund===r.amount;
+  const approval=eligible?{um:r.id,report:report.id,advance:r.amount,amount:r.underReview,refund:r.refund,previous:report.status,title:r.title,project:'ARC3',number:r.number}:null;
+  return {approval,approvedAt:report?.directorApproval?.at,keys:[...keys],number:r.number,title:r.title,approved:r.approved,pending:r.underReview,draft:r.draft,
    status:r.reportingStatus,ok,open:r.outstanding,url:r.url?.startsWith('/finance/advances?id=')?r.url:null};
  });
  return {requests,review:project.pjumUnderReview,draft:project.pjumDraft,approved:project.pjumApproved,open:project.outstanding};
@@ -168,7 +173,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   if(view==='arc3'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    const [report,pjum]=await Promise.all([readAramco(env.DB,closing),
-    readIntegratedFinance(env,undefined,{reconcileAdvances:false}).then(arcPjum).catch(()=>null)]);
+    readIntegratedFinance(env,undefined,{reconcileAdvances:false}).then(data=>arcPjum(data,financeOwner(user))).catch(()=>null)]);
    const allocation=closing.transfers.find(t=>t.id===arcSalaryId);
    return response({...report,pjum,salary:allocation?{items:allocation.items,value:allocation.value,date:allocation.date}:null,
     revision:financeOwner(user)&&!allocation?await sha(rawHistory):null});
@@ -201,6 +206,20 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const data=await payload(req);
+ if(data?.action==='approve-archive'){
+  if(!financeOwner(user))fail(403,'Hanya Direktur dapat menyetujui arsip.');
+  const snapshot=await readIntegratedFinance(env,undefined,{reconcileAdvances:false});
+  const candidates=arcPjum(snapshot,true)?.requests.filter(r=>r.approval&&r.approval.report===data.approval?.report)||[];
+  const item=candidates[0]?.approval;
+  if(candidates.length!==1||!item||Object.keys(item).some(k=>item[k]!==data.approval[k]))fail(409,'Status atau nilai arsip berubah. Muat ulang rekap.');
+  const decision={...item,actor:user.email,at:new Date().toISOString()};
+  const result=await env.DB.batch([
+   q(env,"INSERT OR IGNORE INTO finance_settings(setting_key,setting_value) VALUES(?,?)",'archive_director_approval:'+item.report,JSON.stringify(decision)),
+   q(env,"INSERT INTO audit(actor,action,target,created_at) SELECT ?, 'archive_pjum_approve', ?, CURRENT_TIMESTAMP WHERE changes()=1",user.id,item.report)
+  ]);
+  if(result[0].meta.changes!==1)fail(409,'Keputusan sudah tercatat. Muat ulang rekap.');
+  return response({saved:true});
+ }
  if(data?.action==='contract')return response(await writeContract(env,user,data,history.closing));
  if(data?.action==='restoration'){
   if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');

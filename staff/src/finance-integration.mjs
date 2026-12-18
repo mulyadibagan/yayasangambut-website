@@ -170,7 +170,7 @@ function reviewedGroup(um,reports,history,list,project,total,issues){
  return sum===total?result:reject('Total realisasi dan setoran berbeda dari nilai debit.');
 }
 
-export function integrateFinance(archive,workflows,history,approvalEvents=[]){
+export function integrateFinance(archive,workflows,history,approvalEvents=[],decisions=new Map()){
  const approvalDates=new Map(approvalEvents.map(event=>[event.request_id,event.created_at]));
  const records=new Map(archive.map(raw=>{const r=financeRecord(raw);return [r.id,r];})),warnings=[];
  const official=new Map(),redirect=new Map(),linkedSources=new Set(workflows.map(r=>r.legacy_id).filter(Boolean));
@@ -326,7 +326,17 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[]){
    else warnings.push({id:r.id,reason:issues.get(r.id)||issues.get(um.id)||(issues.size?[...issues.values()][0]:'Pengembalian sisa UM belum cocok dengan mutasi bank.')});
   }
   const candidate=review.length===1&&review[0];
-  const auto=candidate&&matchedArchives.get(candidate.id);
+  const decision=candidate&&decisions.get(candidate.id);
+  if(decision&&decision.project===g.id&&decision.um===um.id&&decision.report===candidate.id&&
+     !candidate.workflowId&&!um.workflowId&&reports.length===1&&decision.amount===pending&&
+     decision.advance===a&&decision.refund===refund&&pending+refund===a&&!reimbursement&&
+     decision.previous===candidate.status&&decision.title===um.title){
+   candidate.status='Disetujui';
+   candidate.approvalDate=decision.at;
+   candidate.directorApproval=decision;
+   approved=[candidate];review=[];realized=pending;pending=0;
+  }
+  const auto=candidate&&!candidate.directorApproval&&matchedArchives.get(candidate.id);
   if(auto&&(auto.payments||isPaid(um))&&!reimbursement&&pending+refund===a&&
      !warnings.some(w=>w.id===candidate.id||w.id===um.id)){
    if(auto.payments)candidate.documentUrl=auto.reportUrl;
@@ -392,7 +402,16 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
  if(history)history.refundAliases=await refundAliases(combined,history.rows||[]);
  if(history?.allocations.length)history.reviewedLinks=await reviewedArchiveLinks(combined,financeProject);
  const events=includeApprovalEvents?(await env.DB.prepare("SELECT request_id, created_at FROM yg_advance_events WHERE action='report_approve' ORDER BY version").all()).results:[];
- return {...integrateFinance(combined,workflows,history,events),asOf:new Date().toISOString()};
+ const decisions=new Map();
+ if(combined.length){
+  const rows=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'archive_director_approval:*'").all();
+  for(const row of rows.results||[]){
+   if(!row.setting_value)continue;
+   const d=JSON.parse(row.setting_value);
+   if(d?.report&&d.actor&&d.at)decisions.set(d.report,d);
+  }
+ }
+ return {...integrateFinance(combined,workflows,history,events,decisions),asOf:new Date().toISOString()};
 }
 export async function financeIntegrationRoute(req,env,user){
  if(!financeDashboardAccess(user))return new Response('Akses ditolak',{status:403});

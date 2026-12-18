@@ -153,7 +153,7 @@ function StaffAllocation({d}:{d:Report}){
  {diff===31000000?<p>Selisih Rp310.000 sesuai dengan pengembalian UM Kelapa Pati I pada 6 Januari 2026. Talangan 2025 berdasarkan arus kas Rp50.934.567, sedangkan pemulihan tercatat Rp50.624.567. Kredit Rp310.000 juga masuk ke register 2026. Periksa jurnal penutupan untuk memastikan pengembalian hanya diperhitungkan sekali.</p>:<p>Selisih register terhadap laporan {rp(diff)}. Periksa penyesuaian setelah termin final.</p>}
  </section>;
 }
-type Paired={keys:string[];number:string;title:string;status:string;ok:boolean;pending:number;approved:number;draft:number;open:number;url:string|null};
+type Paired={approval?:{amount:number;advance:number;refund:number}|null;approvedAt?:string;keys:string[];number:string;title:string;status:string;ok:boolean;pending:number;approved:number;draft:number;open:number;url:string|null};
 type Recap={requests:Paired[];review:number;draft:number;approved:number;open:number};
 function syncPjum(root:Element,recap:Recap){
  const put=(el:Element|null|undefined,value:string)=>{if(el&&el.textContent!==value)el.textContent=value;};
@@ -203,11 +203,30 @@ function syncPjum(root:Element,recap:Recap){
   put(row.querySelector('p'),codes.map(c=>c+' · '+(find(c).length?label(find(c)):'Periksa rekap UM')).join(' | '));
  }
 }
+function ArchiveApproval({r}:{r:Paired}){
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
+ if(r.approvedAt)return <small> · Persetujuan Direktur {new Date(r.approvedAt).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta'})}</small>;
+ const approval=r.approval;
+ if(!approval)return null;
+ return <details><summary>Persetujuan arsip {r.number}</summary>
+ <p>UM {rp(approval.advance)} · Realisasi {rp(approval.amount)} · Pengembalian {rp(approval.refund)} · Sisa Rp0</p>
+ <button type="button" disabled={busy} onClick={async()=>{
+  setBusy(true);
+  try{
+   const res=await fetch('/finance/bank/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'approve-archive',approval})});
+   const body=await res.json();
+   if(!res.ok||!body.saved)throw Error(body.error||'Periksa status arsip.');
+   window.dispatchEvent(new Event('focus'));
+  }catch(err){setError(String(err));setBusy(false);}
+ }}>Setujui PJUM {r.number} · {rp(approval.amount)}</button>
+ {error&&<p role="alert">{error}</p>}</details>;
+}
 function ReportStatus({recap}:{recap?:Recap|null}){
  if(!recap)return <p role="alert">Status PJUM belum tersinkron. <a href="/finance/um-pjum">Periksa rekap UM &amp; PJUM</a></p>;
  return <details><summary>Status UM &amp; PJUM · {recap.requests.length} pengajuan</summary>
  <p>Disetujui {rp(recap.approved)} · Dalam pemeriksaan {rp(recap.review)} · Draf {rp(recap.draft)}</p>
- <ul>{recap.requests.map((r,i)=><li key={i}><a href={r.url||'/finance/um-pjum'}>{r.number} · {r.title}</a> · <strong>{r.status}</strong> · Disetujui {rp(r.approved)}{r.pending>0?' · Dalam pemeriksaan '+rp(r.pending):''}{r.draft>0?' · Draf '+rp(r.draft):''}</li>)}</ul>
+ <ul>{recap.requests.map((r,i)=><li key={i}><a href={r.url||'/finance/um-pjum'}>{r.number} · {r.title}</a> · <strong>{r.status}</strong> · Disetujui {rp(r.approved)}{r.pending>0?' · Dalam pemeriksaan '+rp(r.pending):''}{r.draft>0?' · Draf '+rp(r.draft):''}<ArchiveApproval r={r}/></li>)}</ul>
  </details>;
 }
 function LiveReport({data:d}:{data:Report}){
