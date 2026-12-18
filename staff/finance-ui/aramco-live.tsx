@@ -57,9 +57,48 @@ export default function AramcoLive({selection}:{selection:ReactNode}){
  </>}</>;
 }
 
+// Archived Mandiri 2025 worksheet. Amounts below are the ARC3 share in whole rupiah.
+const movements2025:[string,string,number][]=[
+ ['2025-08-29','CK 259348 · Pembibitan Sepahat dan Tanjung Kuras',-127620000],
+ ['2025-09-09','CK 259349 · Pemecah gelombang (porsi kopi SPM dikecualikan)',-127920000],
+ ['2025-09-11','CK 657853 · Penanaman Sepahat',-119420000],
+ ['2025-10-14','Sisa UM pembibitan Sepahat',12600],
+ ['2025-10-21','CK 657856 · Pertukaran pembelajaran',-79700000],
+ ['2025-10-22','Sisa UM pembibitan Tanjung Kuras',210000],
+ ['2025-10-22','Sisa UM pemecah gelombang',8000],
+ ['2025-11-01','Sisa UM penanaman Sepahat',63008],
+ ['2025-11-25','CK 496127 · Penanaman Kelapa Pati I',-123160000],
+ ['2025-12-26','Sisa UM pertukaran pembelajaran',45000]
+];
+function Reconciliation({d}:{d:Report}){
+ const prior=d.receipts.filter(r=>r.date.startsWith('2025-'));
+ const first=prior.reduce((n,r)=>n+r.amount,0);
+ const back=movements2025.reduce((n,r)=>n+Math.max(0,r[2])*100,0);
+ const paid=movements2025.reduce((n,r)=>n-Math.min(0,r[2])*100,0);
+ const refunds=d.rows.filter(r=>r.isReturn&&r.amount>0);
+ const returned=refunds.reduce((n,r)=>n+r.amount,0);
+ const gap=d.total-d.incoming;
+ const residual=gap-first+returned;
+ const valid=prior.length===1&&prior[0].date==='2025-08-20'&&first===67229682500&&d.asOf.startsWith('2026')&&d.rows.every(r=>r.date.startsWith('2026'));
+ return <section>
+ <h3>Rekonsiliasi pencairan dan kas</h3>
+ {d.contract===10500000&&d.final&&d.usd===10450365&&d.receipts.some(r=>r.usd===1050365&&r.date==='2026-12-18')&&
+ <p>Laporan akhir dan invoice 12/YG-GEC/26 mencatat realisasi {usd(d.usd)} dari pagu {usd(d.contract)}. Sisa pagu {usd(d.contract-d.usd)} tidak ditagihkan. Pembayaran sebelumnya {usd(d.usd-1050365)} dan termin final {usd(1050365)} melunasi realisasi.</p>}
+ {valid?<><p>Donor 2025–2026 {rp(d.total)} dikurangi dana masuk 2026 {rp(d.incoming)} menghasilkan selisih {rp(gap)}.</p>
+ <p>Termin 1 tahun 2025 {rp(first)} dikurangi {refunds.length} pengembalian UM tahun 2026 sebesar {rp(returned)}. <strong>{residual===0?'Selisih tersisa Rp0,00':'Sisa yang perlu diperiksa '+rp(residual)}</strong></p>
+ <details><summary>Arus kas 2025 dan rincian pengembalian UM 2026</summary>
+ <p>Januari–Juli 2025 belum ada mutasi Fase 3. Transaksi Fase 2 dipisahkan.</p>
+ <ul><li>20 Agustus 2025 · Termin 1 · {rp(first)}</li>
+ {movements2025.map(([day,label,value])=><li key={day+label}>{date(day)} · {label} · {rp(value*100)}</li>)}</ul>
+ <p>UM keluar {rp(paid)} · Kembali {rp(back)} · Neto sebelum alokasi internal {rp(first+back-paid)}. Nilai ini tidak ditambahkan ke saldo awal register 2026. Alokasi akhir 2025 perlu dicocokkan dengan jurnal penutupan.</p>
+ <h4>Pengembalian UM 2026</h4><ul>{refunds.map(r=><li key={r.id}>{date(r.date)} · {r.description} · {rp(r.amount)}</li>)}</ul>
+ </details></>:<p>Periksa periode register dan arsip termin pertama sebelum membandingkan penerimaan.</p>}
+ </section>;
+}
+
 function LiveReport({data:d}:{data:Report}){
 
- const metrics:[string,number][]=[['Saldo awal',d.opening],['Dana masuk',d.incoming],['Dana keluar',-d.outgoing]];
+ const metrics:[string,number][]=[['Saldo awal',d.opening],['Dana masuk '+d.asOf.slice(0,4),d.incoming],['Dana keluar '+d.asOf.slice(0,4),-d.outgoing]];
  for(const item of d.allocations)metrics.push([item.label,item.value]);
  if(d.closeout)metrics.push(['Pemindahan ke saving umum',-d.closeout]);
  const credits=d.rows.reduce((n,r)=>n+Math.max(0,r.amount),0);
@@ -76,9 +115,9 @@ function LiveReport({data:d}:{data:Report}){
     <td>{r.links.map((link,j)=><a key={j} href={link.href} target="_blank" rel="noreferrer">{link.label} </a>)}{!r.links.length&&<a href="/finance/bank">Lembar Kas ↗</a>}</td></tr>)}</tbody>
    <tfoot><tr><th colSpan={2}>Total diterima</th><td>{usd(d.usd)}</td><td>{d.usd?rp(d.total*100/d.usd):'—'}</td><td>{rp(d.total)}</td><td/></tr></tfoot>
   </table></div>
-  {d.contract&&d.usd!==null&&<p>Nilai kontrak {usd(d.contract)} · Selisih terhadap kontrak {usd(d.contract-d.usd)}</p>}
+  {d.contract&&d.usd!==null&&<p>Nilai kontrak {usd(d.contract)} · Selisih terhadap pagu {usd(d.contract-d.usd)}</p>}
   {d.usd===null&&<p>Nilai USD menunggu pencocokan invoice di jurnal.</p>}
-  <p>Selisih penerimaan donor dan saldo proyek <b>{rp(d.total-d.balance)}</b></p>
+  <Reconciliation d={d}/>
   <details id="arc-mutations"><summary>Riwayat mutasi dan alokasi dana · {d.rows.length} transaksi</summary>
    <div className="arc-scroll"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Masuk</th><th>Keluar</th><th>Saldo berjalan</th></tr></thead>
     <tbody>{d.rows.map(row=>{
