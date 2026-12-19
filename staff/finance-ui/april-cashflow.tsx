@@ -147,16 +147,32 @@ function AprilMobileTableStyles(){
 }
 type ProjectAdvance={id:string;number:string;activity:string;total:number;status:string;paidDate:string|null;paymentReference:string|null};
 const advanceStatus:Record<string,string>={draft:'Draf UM',returned:'UM dikembalikan',submitted:'Pemeriksaan Keuangan',checked:'Persetujuan Direktur',approved:'Siap dicairkan',disbursed:'Menunggu PJUM',pjum_draft:'Draf PJUM',pjum_returned:'PJUM dikembalikan',pjum_submitted:'Pemeriksaan PJUM',pjum_checked:'Persetujuan PJUM',settlement:'Penyelesaian selisih',closed:'Selesai',cancelled:'Dibatalkan'};
-function AprilAdvances(){
- const [records,setRecords]=useState<ProjectAdvance[]|null>(null);
- const [error,setError]=useState('');
+function useAprilData<T>(url:string,message:string){
+ const [value,setValue]=useState<T|null>(null),[error,setError]=useState('');
  useEffect(()=>{
   const controller=new AbortController();
-  fetch('/finance/advances/api/project-advances?id=APRIL',{cache:'no-store',signal:controller.signal})
-   .then(async response=>{if(!response.ok)throw Error('Daftar UM belum dapat dimuat.');setRecords(await response.json());})
-   .catch(err=>{if(err.name!=='AbortError')setError(err.message);});
-  return ()=>controller.abort();
- },[]);
+  let busy=false;
+  async function refresh(){
+   if(busy||document.hidden||document.querySelector('#klaim-kegiatan form:focus-within'))return;
+   busy=true;
+   try{
+    const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+    if(!response.ok)throw Error(message);
+    const next=await response.json();
+    if(!controller.signal.aborted){setValue(next);setError('');}
+   }catch{if(!controller.signal.aborted)setError(message);}
+   finally{busy=false;}
+  }
+  refresh();
+  const timer=window.setInterval(refresh,60000);
+  window.addEventListener('focus',refresh);
+  document.addEventListener('visibilitychange',refresh);
+  return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+ },[url,message]);
+ return [value,setValue,error] as const;
+}
+function AprilAdvances(){
+ const [records,,error]=useAprilData<ProjectAdvance[]>('/finance/advances/api/project-advances?id=APRIL','Daftar UM belum dapat dimuat.');
  return <section className="april-budget-detail"><h3>Uang muka kegiatan</h3>
   {error?<p role="alert">{error}</p>:records===null?<p role="status">Memuat pengajuan UM…</p>:records.length===0?<p>Belum ada pengajuan UM yang dapat ditampilkan.</p>:
    <div className="april-mobile-fit april-mobile-stack"><table role="table"><thead role="rowgroup"><tr role="row"><th>Nomor UM</th><th>Kegiatan</th><th>Status</th><th>Tanggal pencairan</th><th>Referensi pencairan</th><th className="amount">Nilai UM</th></tr></thead>
@@ -546,34 +562,48 @@ function AprilTimelineBudget({timeline,budgets,claim}:{
   `}</style>
  </section>;
 }
-function NovemberAllocation({receipts,activities,claim}:{receipts:AprilBankRow[];activities:ActivityBudget[];claim:ActivityClaim|null}){
- const credits=receipts.filter(r=>r.credit>0&&!r.dateIssue&&r.date?.startsWith('2026-11'));
- const received=credits.reduce((sum,r)=>sum+r.credit,0)/100;
- const coaching=activities.find(a=>a.code==='1.2');
- const claimed=claim?.items.reduce((sum,x)=>sum+x.amount,0)??0;
- const expected=['1.1','2.1','2.2','3.4'];
- const matches=claim&&claim.items.length===expected.length&&expected.every(code=>claim.items.some(x=>x.code===code&&x.amount>0));
- const ready=credits.length===3&&received===75000000&&matches&&coaching&&
-   coaching.legacyUm+coaching.disbursed===46350000&&coaching.reported+coaching.reportDraft===21378700;
- const used=claimed+(coaching?.reported??0)+(coaching?.reportDraft??0);
- return <section className="april-budget-detail" aria-label="Pemantauan dana November">
-  <h3>Dana kegiatan November 2026 · Coaching 1 dan klaim</h3>
-  {ready&&claim&&coaching?<><div className="april-mobile-fit"><table>
-   <thead><tr><th scope="col">Penggunaan dana</th><th scope="col" className="amount">Nilai</th></tr></thead>
-   <tbody>
-    <tr><th scope="row">Penerimaan kegiatan · {credits.length} transfer</th><td className="amount">{money(received)}</td></tr>
-    <tr><th scope="row">1.2.1 · Coaching 1 {coaching.reportDraft>0?'(termasuk draf PJUM)':'(PJUM)'}</th><td className="amount">{money(coaching.reported+coaching.reportDraft)}</td></tr>
-    <tr><th scope="row">Klaim {claim.period} · {claimStatuses[claim.status]}</th><td className="amount">{money(claimed)}</td></tr>
-    <tr><th scope="row">Total sementara · {new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:2}).format(used/received)}</th><td className="amount">{money(used)}</td></tr>
-    <tr><th scope="row">Sisa setelah Coaching 1 dan klaim</th><td className="amount"><strong>{money(received-used)}</strong></td></tr>
-   </tbody></table></div>
-   <small>Proyeksi di luar pengeluaran lain. UM Coaching tidak dikurangkan lagi. Saldo bank dan jurnal tetap mengikuti transaksi aktual.</small></>
-   :<p role="status">Perlu pencocokan tiga penerimaan November, PJUM Coaching 1 dan klaim 1.1, 2.1, 2.2, 3.4 sebelum sisa ditampilkan.</p>}
+function firstTerm(receipts:AprilBankRow[],activities:ActivityBudget[],claim:ActivityClaim|null){
+ const ids=['20261118CENAIDJA010O0267316311','20261119CENAIDJA010O0270734209','20261119CENAIDJA010O0270904473'];
+ const credits=ids.map(id=>receipts.filter(r=>r.credit>0&&!r.dateIssue&&[r.description,r.reference].some(s=>s?.includes(id))));
+ const rows=credits.flat();
+ const verified=credits.every(group=>group.length===1)&&new Set(rows.map(r=>r.id)).size===rows.length;
+ const received=rows.reduce((sum,r)=>sum+r.credit,0)/100;
+ const items=claim?.items??[];
+ const claimed=items.reduce((sum,x)=>sum+x.amount,0);
+ const codes=new Set(items.filter(x=>x.amount>0).map(x=>x.code));
+ const activity=activities.filter(a=>!a.management&&a.code!=='APRIL-JASA-UM');
+ const advances=activity.reduce((n,a)=>n+a.legacyUm+a.disbursed,0);
+ const reported=activity.reduce((n,a)=>n+a.reported,0);
+ const draft=activity.reduce((n,a)=>n+(a.reportDraft??0),0);
+ const overlap=activity.filter(a=>codes.has(a.code)&&(a.reported||a.reportDraft)).map(a=>a.code);
+ const missing=items.some(x=>!activity.some(a=>a.code===x.code));
+ const used=reported+draft+claimed;
+ const remaining=verified&&activity.length&&!missing&&!overlap.length&&Number.isFinite(used)?received-used:null;
+ return {verified,received,advances,reported,draft,claimed,overlap,missing,used,remaining};
+}
+function FirstTermAllocation({receipts,activities,claim,start,end}:{receipts:AprilBankRow[];activities:ActivityBudget[];claim:ActivityClaim|null;start:string;end:string}){
+ const v=firstTerm(receipts,activities,claim);
+ const periodOk=start<='2026-11-18'&&end>='2026-11-19';
+ return <section className="april-budget-detail" aria-label="Pencairan kegiatan pertama">
+ <h3>Pencairan kegiatan pertama · November 2026</h3>
+ {!v.verified?<p role="alert">Periksa referensi penerimaan termin pertama di Lembar Kas.</p>:<>
+ <div className="yg-totals">
+ <div>Dana kegiatan diterima<b>{money(v.received)}</b></div>
+ {periodOk&&<><div>Klaim kegiatan<b>{money(v.claimed)}</b>{claim?claimStatuses[claim.status]:'Belum ada klaim'}</div>
+ <div>Sisa proyeksi setelah PJUM dan klaim<b>{v.remaining===null?'Perlu verifikasi':money(v.remaining)}</b></div></>}
+ </div>
+ {!periodOk?<p role="status">Anggaran aktif di luar periode pencairan pertama. Periksa alokasi termin sebelum menggabungkan laporan.</p>:<>
+ <p>UM cair {money(v.advances)} · PJUM dilaporkan {money(v.reported)} · Draf PJUM {money(v.draft)}</p>
+ {v.overlap.length>0&&<p role="alert">Cocokkan bukti klaim dan PJUM untuk kode {v.overlap.join(', ')} agar biaya tidak dihitung dua kali.</p>}
+ {v.missing&&<p role="alert">Ada kode klaim yang belum terhubung ke anggaran kegiatan.</p>}
+ {v.remaining!==null&&<p>Serapan sementara <strong>{money(v.used)} · {percent(v.used,v.received)}</strong></p>}
+ <small>Proyeksi mencakup draf PJUM dan klaim yang tercatat. UM cair ditampilkan terpisah. Saldo bank mengikuti mutasi aktual.</small>
+ </>}
+ </>}
  </section>;
 }
 export default function AprilCashflow(){
- const [budget,setBudget]=useState<any>(null),[error,setError]=useState('');
- useEffect(()=>{const c=new AbortController();fetch('/finance/advances/api/project?id=APRIL&timeline=1',{cache:'no-store',signal:c.signal}).then(async r=>{const b=await r.json();if(!r.ok)throw Error(b.error||'Anggaran belum dapat dimuat.');setBudget(b);}).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>c.abort();},[]);
+ const [budget,setBudget,error]=useAprilData<any>('/finance/advances/api/project?id=APRIL&timeline=1','Pembaruan anggaran dan klaim belum berhasil. Periksa data sebelum menggunakan proyeksi.');
  const history=useLiveBankHistory(baselineHistory);
  const cash=aprilCash(history.rows),s=budget?.budgetSummary,rows:ActivityBudget[]=budget?.activities||[];
  const relatedReturns=(history.rows as AprilBankRow[]).filter(row=>
@@ -631,7 +661,7 @@ export default function AprilCashflow(){
    <div><dt>Kegiatan · termin berjalan</dt><dd>{money(s.periodTotal)}</dd><small>{date(s.periodStart)} – {date(s.periodEnd)}</small></div>
   </dl>
  </section>}
- {s&&<details className="yg-fold"><summary>Alokasi dana November</summary><NovemberAllocation receipts={fundingGroups.find(g=>g.key==='activities')?.transactions??[]} activities={activities} claim={claim}/></details>}
+ {s&&!error&&<FirstTermAllocation start={s.periodStart} end={s.periodEnd} receipts={fundingGroups.find(g=>g.key==='activities')?.transactions??[]} activities={activities} claim={claim}/>}
  {s&&<AprilActivityClaim claim={claim} budget={s} budgetVersion={budget.claimBudgetVersion} activities={activities}
   onSave={activityClaim=>setBudget((previous:any)=>({...previous,activityClaim}))} />}
  <details className="yg-fold"><summary>Uang muka kegiatan</summary><AprilAdvances /></details>
