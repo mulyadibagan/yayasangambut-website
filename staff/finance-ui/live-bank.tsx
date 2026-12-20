@@ -146,8 +146,8 @@ export function PenabuluReceipts(){
  </section>;
 }
 
-type ReassignmentData={revision:string;plan:{from:string;to:string;reserve:number;thr:number;amount:number};
- saved:{date:string;nextSpmManagementRecipient:string}|null};
+type ReassignmentData={revision:string;plan:{from:string;to:string;reserve:number;thr:number;amount:number;correction:number};
+ saved:{date:string;nextSpmManagementRecipient:string;correction?:{date:string;amount:number}}|null};
 function SpmSavingReassignment(){
  const [data,setData]=useState<ReassignmentData|null>(null);
  const [message,setMessage]=useState('');
@@ -160,11 +160,11 @@ function SpmSavingReassignment(){
  }
  useEffect(()=>{load().catch(()=>setMessage('Rincian pengalihan belum dapat dimuat.'));},[]);
  async function save(){
-  if(!data||data.saved||!confirmed||busy)return;
+  if(!data||data.saved?.correction||!confirmed||busy)return;
   setBusy(true);
   try{
    const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({action:'spm-saving-reassignment',revision:data.revision})});
+    body:JSON.stringify({action:data.saved?'spm-saving-reassignment-correction':'spm-saving-reassignment',revision:data.revision})});
    const result=await res.json();
    if(!res.ok||!result.saved)throw Error(result.error||'Pengalihan belum tersimpan.');
    setData(null);setMessage('Pengalihan tersimpan. Periksa saldo per staf di laporan gaji.');
@@ -175,12 +175,14 @@ function SpmSavingReassignment(){
  return <details style={{padding:16,border:'1px solid #c8ded5',borderRadius:12,margin:'16px 0'}}>
   <summary>Pengalihan saving gaji Riandra ke Riena</summary>
   {data&&<>
-   <p>Cadangan Riandra sampai akhir Februari 2027 · {rupiah(data.plan.reserve)}, termasuk THR {rupiah(data.plan.thr)}.</p>
+   <p>Cadangan Riandra sampai akhir Februari 2027 · {rupiah(data.plan.reserve+(data.saved?.correction?.amount??0))}, termasuk THR {rupiah(data.plan.thr)}.</p>
    <p>Pengalihan {data.plan.from} ke {data.plan.to} · {rupiah(data.plan.amount)}</p>
    <p>Porsi manajemen SPM-CLS Riandra pada klaim berikutnya diarahkan ke Riena setelah klaim diverifikasi.</p>
-   {data.saved?<p>Pengalihan tercatat · {data.saved.date}</p>:<fieldset disabled={busy} style={{display:'grid',gap:8,border:0,padding:0}}>
+   {data.saved&&<p>Pengalihan tercatat · {data.saved.date}</p>}
+   {data.saved?.correction?<p>Koreksi dari Riena ke Riandra tercatat · {rupiah(data.saved.correction.amount)} · {data.saved.correction.date}</p>:<fieldset disabled={busy} style={{display:'grid',gap:8,border:0,padding:0}}>
+    {data.saved&&<p>Kembalikan {rupiah(data.plan.correction)} dari Riena ke Riandra untuk cadangan THR setelah gaji Desember.</p>}
     <label><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/> Saya telah memeriksa cadangan gaji dan THR.</label>
-    <button type="button" disabled={!confirmed} onClick={()=>void save()}>Bukukan pengalihan ke Riena</button>
+    <button type="button" disabled={!confirmed} onClick={()=>void save()}>{data.saved?'Bukukan koreksi cadangan THR':'Bukukan pengalihan ke Riena'}</button>
    </fieldset>}
   </>}
   <p role="status">{message}</p>

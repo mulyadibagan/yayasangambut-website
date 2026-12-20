@@ -5,13 +5,19 @@ export const spmReassignment=Object.freeze({
  amount:13337000,previousBalance:32837000
 });
 
+export const spmReassignmentCorrection=6500000;
+
 export function spmReassignmentRows(record,sourceAsOf){
  if(!record||sourceAsOf.slice(0,4)!=='2026'||sourceAsOf<record.sourceAsOf)return [];
  const p=spmReassignment;
  const label='Pengalihan saving gaji Riandra ke Riena · SPM-CLS';
- return [[p.from,-p.amount],[p.to,p.amount]].map(([staff,claimAmount],index)=>({
-  savingId:spmReassignmentKey+':'+index,year:2026,expenseDate:record.date,postedInternal:true,
-  project:label,staff,claimAmount,carryForward:0,paidAmount:0,usageAmount:0,status:'AVAILABLE',
+ const legs=[[p.from,-p.amount,record.date],[p.to,p.amount,record.date]];
+ if(record.correction){
+  legs.push([p.to,-spmReassignmentCorrection,record.correction.date],[p.from,spmReassignmentCorrection,record.correction.date]);
+ }
+ return legs.map(([staff,claimAmount,expenseDate],index)=>({
+  savingId:spmReassignmentKey+':'+index,year:2026,expenseDate,postedInternal:true,
+  project:index<2?label:'Koreksi saving gaji · Cadangan THR Riandra',staff,claimAmount,carryForward:0,paidAmount:0,usageAmount:0,status:'AVAILABLE',
   currency:'IDR',sourceDescription:label
  }));
 }
