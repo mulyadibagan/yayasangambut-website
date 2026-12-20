@@ -229,9 +229,14 @@ if(addedArchives.length){
 const integrationPath=root+'/migration-test.mjs';
 const integrationSource=await readFile(integrationPath,'utf8');
 await writeFile(integrationPath,integrationSource.replace("assert.equal(home.status,200);","if(home.status===500)await fs.writeFile('home-response.txt',await home.clone().text());assert.equal(home.status,200);"));
-const checked=spawnSync('node',['migration-test.mjs'],{cwd:root,stdio:'inherit',env:{...process.env,FINANCE_PRIVATE_DATA:root+'/private'}});
+// Emit only structured error metadata during the private integration test.
+const integrationDiagnostics=root+'/integration-diagnostics.mjs';
+await writeFile(integrationDiagnostics,"function report(error) {\n const kind=String(error.name||'');\n if(!/^(TypeError|ReferenceError|RangeError|SyntaxError|Error)$/.test(kind))return;\n const message=String(error.message||'');\n const property=message.match(/reading '([A-Za-z_$][A-Za-z0-9_$]{0,45})'/)?.[1];\n const category=/is not a function/.test(message)?'not-a-function':/is not iterable/.test(message)?'not-iterable':/is not defined/.test(message)?'undefined-symbol':property?'missing-property':/fetch failed/.test(message)?'fetch-failed':'unspecified';\n const frames=String(error.stack||'').split('\\n').slice(1).map(line=>line.match(/\\/([A-Za-z0-9_.-]+\\.[cm]?js:\\d+:\\d+)\\)?$/)?.[1]).filter(Boolean).slice(0,6);\n process.stderr.write('Private Finance integration diagnostic '+JSON.stringify({kind,category,property,frames})+'\\n');\n}\nconst original=console.error;\nconsole.error=(...args)=>{\n for(const entry of args){if(entry instanceof Error)report(entry);}\n if(!args.some(entry=>entry instanceof Error))original(...args);\n};\n");
+const checked=spawnSync('node',['--import',integrationDiagnostics,'migration-test.mjs'],{cwd:root,stdio:'inherit',env:{...process.env,FINANCE_PRIVATE_DATA:root+'/private'}});
 if(checked.status!==0){
  const testLines=(await readFile(root+'/migration-test.mjs','utf8')).split('\n');
+ const checks=testLines.slice(16,29).flatMap((line,index)=>[...line.matchAll(/assert\.equal\(([A-Za-z][A-Za-z0-9_]*)\.status,\s*(\d{3})\)/g)].map(match=>({line:index+17,check:match[1],expected:Number(match[2])})));
+ console.error('Private Finance status assertions:',JSON.stringify(checks));
  const shape=JSON.parse(await readFile(root+'/app/closing-august-2026.json','utf8')).projects;
  const schema=Object.fromEntries(Object.entries(shape[0]||{}).map(([field,value])=>[field,Array.isArray(value)?'array':typeof value]));
  const appDir=resolve(root,'app');
