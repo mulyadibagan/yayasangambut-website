@@ -1,7 +1,7 @@
 import {matchPjum,cleanPjum} from './pjum-match.mjs';
 import {financeProject,advanceProjectCode,officialAdvanceNumber,lastOriginalAdvanceSequence,readIntegratedFinance,savingGatheringAdvanceId} from './finance-integration.mjs';
 import {advanceFilename} from './advance-filename.mjs';
-import {queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
+import {queuePjumSubmissionEmail,queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
 import {advanceDriveStatus,archiveAdvanceFile,syncAdvanceDrive,savePrintWorkbook} from './advance-drive.mjs';
 import {advanceProjects,projectSource,projectCommitments,linkAdvanceProject} from './advance-projects.mjs';
 import {fail,now} from './core.mjs';
@@ -203,6 +203,7 @@ async function mutate(env,row,u,action,changes,snapshot={},allocation=null,guard
   const result=await env.DB.batch([
    q(env,'UPDATE yg_advance_requests SET '+fields.map(assignment).join(',')+',version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?'+guardSql,...values,event,at,row.id,row.version,...(guard||[])),
    q(env,'INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,?,version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?',event,u.email,action,JSON.stringify(snapshot),row.id,event),
+   ...(action==='report_submit'?[queuePjumSubmissionEmail(env,row,event,at)]:[]),
    ...(action==='report_check'?[queuePjumReviewEmail(env,row,event,at,changes.note)]:[]),
    ...(action==='approve'?[queueUmApprovalEmail(env,row,event,at)]:[])
   ]);if(!result[0].meta.changes)fail(409,'Pengajuan telah diubah. Muat ulang sebelum menyimpan.');
@@ -588,7 +589,7 @@ export async function advancesRoute(req,env,u,ctx){
   await autoApproveReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results);
   updated=await read(env,row.id);
  }
- if(['report_check','approve'].includes(action)&&ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
+ if(['report_submit','report_check','approve'].includes(action)&&ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
  if(id===dayunRequestId&&['check','approve','return'].includes(action)){
   try{await syncDayunReview(env,updated);}catch{ return json({...await detail(env,updated),workbookSyncWarning:'Status UM tersimpan. Sinkronisasi tanda tangan Excel perlu diulangi.'}); }
  }
