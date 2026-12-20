@@ -42,8 +42,19 @@ async function sendQueuedEmails(env,table,requestId){
   let delivered=false;
   try{
    const payload=JSON.parse(row.payload);
+   if(payload.action==='notifyUmReview'){
+    const active=await q(env,"SELECT id FROM yg_advance_requests WHERE id=? AND status='submitted'",row.request_id).first();
+    if(!active){
+     await q(env,`UPDATE ${table} SET attempts=5,lease_until=NULL,payload=json_set(payload,'$.outcome','obsolete') WHERE id=? AND lease_until=?`,row.id,lease).run();
+     continue;
+    }
+   }
    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,webhookSecret:config.webhook_secret}),signal:AbortSignal.timeout(25000)});
    const data=await response.json();
+   if(payload.action==='notifyUmReview'&&payload.channel==='email'&&response.ok&&data.ok===true&&data.notificationKey===payload.notificationKey&&data.skipped===true&&data.sent===false){
+    await q(env,`UPDATE ${table} SET attempts=5,lease_until=NULL,payload=json_set(payload,'$.outcome','already_addressed') WHERE id=? AND lease_until=?`,row.id,lease).run();
+    continue;
+   }
    delivered=response.ok&&data.ok===true&&data.sent===true&&data.notificationKey===payload.notificationKey;
   }catch{/* Retry with the same key without exposing the webhook or its response. */}
   await q(env,`UPDATE ${table} SET sent_at=?,lease_until=NULL,next_attempt_at=? WHERE id=? AND lease_until=?`,
@@ -59,4 +70,16 @@ export function queuePjumSubmissionEmail(env,row,event,at){
  return q(env,`INSERT INTO yg_pjum_review_emails (id,request_id,payload,next_attempt_at)
  SELECT ?,id,?,? FROM yg_advance_requests WHERE id=? AND last_event=? AND status='pjum_submitted'`,
  event,JSON.stringify(payload),at,row.id,event);
+}
+
+export function queueUmReview(env,id,event,at){
+ // Read the allocated number after submission, in the same transaction.
+ return q(env,`INSERT INTO yg_pjum_review_emails(id,request_id,payload,next_attempt_at)
+ SELECT ?,id,json_object('action','notifyUmReview','requestId',id,'notificationKey','um-review:'||id,
+ 'amount',total,'number',coalesce(json_extract(payload,'$.document_number'),json_extract(payload,'$.legacy.number'),'UM-'||substr(created_at,1,4)||'-'||printf('%05d',seq)),
+ 'channel',CASE WHEN json_extract(payload,'$.legacy') IS NOT NULL OR json_extract(payload,'$.emailIntake') IS NOT NULL THEN 'email' ELSE 'app' END,
+ 'sourceEmailId',json_extract(payload,'$.emailIntake.sourceEmailId')),?
+ FROM yg_advance_requests WHERE id=? AND last_event=? AND status='submitted'
+ AND NOT EXISTS (SELECT 1 FROM yg_pjum_review_emails WHERE request_id=? AND json_extract(payload,'$.action')='notifyUmReview')`,
+ event,at,id,event,id);
 }
