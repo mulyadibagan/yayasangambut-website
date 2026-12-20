@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {disbursement} from '../src/disbursement.mjs';
+const um={kind:'UM',id:'a',number:'07/YG_X/12/26',amount:100,status:'submitted',from:'2026-12-01'};
+const claim={...um,kind:'KPB',number:2,status:'approved'};
+const debit={id:'1',date:'2026-12-02',credit:0,debit:10000,description:'UM 07/YG_X/12/2026'};
+const run=(items,bank=[])=>disbursement(items,bank,'2026-12-03');
+test('unique stages and paid or inactive copies',()=>{
+ const r=run([um,{...um,id:'email',number:'07/YG_X/12/2026'},claim,{...claim,number:3,status:'submitted',direct:true},
+ {...um,number:'other',status:'pjum_submitted'},{...claim,number:4,status:'returned'}]);
+ assert.deepEqual([r.review.UM,r.director.KPB,r.ready.KPB,r.total],[100,100,100,300]);
+ assert.equal(run([um,{...um,status:'checked'},claim,{...claim,status:'reviewed'}]).director.count,1);
+ assert.equal(run([um,{...um,paid:true},claim,{...claim,status:'paid'}]).total,0);
+});
+test('unique physical debit, exact document, amount and date',()=>{
+ assert.equal(run([um,claim],[debit,debit]).total,100);
+ assert.equal(run([claim],[{...debit,description:'KPB-02'}]).total,0);
+ for(const changes of [{description:'KPB 20'},{credit:100},{debit:10100},{date:'2026-11-30'},{dateIssue:true},{date:'2026-12-04'}])
+  assert.equal(run([um,claim],[{...debit,...changes}]).total,200);
+});
+test('ambiguous payments are flagged outside payable totals',()=>{
+ const r=run([um,claim],[{...debit,description:debit.description+' KPB 2'}]);
+ assert.deepEqual([r.total,r.verify],[0,2]);
+ assert.equal(run([um],[debit,{...debit,id:'2'}]).verify,1);
+ assert.equal(run([um,{...um,amount:101}]).verify,1);
+});
