@@ -291,6 +291,47 @@ export async function reconcileAdvanceDisbursements(env,history){
 }
 const uploadAllowed=(u,row,purpose)=>purpose==='um'?own(u,row)&&['draft','returned'].includes(row.status):purpose==='pjum'?own(u,row)&&['disbursed','pjum_returned','pjum_draft'].includes(row.status):purpose==='payment'?advanceFinance(u)&&row.status==='approved':purpose==='settlement'?(advanceFinance(u)&&row.status==='settlement'||own(u,row)&&['pjum_draft','pjum_returned'].includes(row.status)):false;
 async function proof(env,id,purpose){if(!await q(env,'SELECT id FROM yg_advance_files WHERE request_id=? AND purpose=?'+(purpose==='pjum'?" AND mime IN ('application/pdf','image/jpeg','image/png')":''),id,purpose).first())fail(400,'Unggah dokumen pendukung '+({pjum:'PJUM',payment:'pencairan',settlement:'penyelesaian'}[purpose]||'UM')+' terlebih dahulu.');}
+
+const emailNumberKey=value=>String(value||'').toLowerCase().replace(/\/20(\d\d)$/,'/$1').replace(/[^a-z0-9]/g,'');
+async function importEmailAdvance(env,u,body){
+ const project=advanceProjects.find(p=>p.id===body.project_id&&!p.closed);
+ const number=string(body.number,80),total=amount(body.total),email=string(body.email,150).toLowerCase();
+ const start=date(body.start),end=date(body.end),submitted=date(body.submitted);
+ if(!project||start>end||!/^[-\w.]+@yayasangambut\.org$/.test(email)||
+    !/^\d{1,4}\/YG[_-][A-Za-z0-9_-]+\/(0[1-9]|1[0-2])\/(?:20)?\d{2}$/i.test(number))
+   fail(400,'Periksa proyek, periode, email staf dan nomor UM.');
+ const {records}=await readIntegratedFinance(env,undefined,{reconcileAdvances:false});
+ const source=records.find(r=>r.type==='UM'&&r.id===body.id);
+ if(!source||source.workflowId||String(source.id).startsWith('UM-WORKFLOW-')||
+   !source.submitter||!source.title||!/^https:\/\/(?:docs|drive)\.google\.com\//.test(source.documentUrl||'')||
+   source.paymentDate||source.bankDate||Number(source.bankAmount)>0||source.bankStatus==='Cocok'||
+   /dicairkan|dibayar|selesai|ditutup|batal|tolak|disetujui/i.test(source.status||'')||
+   records.some(r=>r.parentUmId===source.id))fail(409,'Periksa arsip, status pembayaran dan tautan UM.');
+ const original=Number(source.advanceAmount||source.amount||0),key=emailNumberKey(number);
+ if((original&&original!==total)||(source.documentNumber?.includes('/')&&emailNumberKey(source.documentNumber)!==key)||
+   records.some(r=>r.type==='UM'&&r.id!==source.id&&(emailNumberKey(r.documentNumber)===key||
+    r.documentUrl===source.documentUrl||(source.sourceEmailId&&source.sourceEmailId===r.sourceEmailId))))
+   fail(409,'Nominal atau nomor berbeda, atau dokumen UM sudah terdaftar.');
+ const owner=await q(env,'SELECT id,name,disabled FROM users WHERE lower(email)=?',email).first();
+ const name=string(source.submitter,180);
+ const id=crypto.randomUUID(),event=crypto.randomUUID(),at=now();
+ const payload={legacy:{id:source.id,number,title:source.title,amount:total,applicant:name,date:submitted,project:project.id},
+   emailIntake:{key,document:source.documentUrl,recordedBy:u.email},document_number:number,
+   project_id:project.id,project:project.name,activity:source.title,location:'Sesuai dokumen UM',start,end,
+   items:[{description:source.title,quantity:1,times:1,days:1,unit:'Paket',rate:total,subtotal:total}],
+   total,allocations:[],notes:'UM dari email. Periksa Excel asli sebelum menyetujui.'};
+ // The director keeps custody for email-only staff. Never create a login or grant access.
+ const creator=owner&&!owner.disabled&&advanceAccess({email})?owner.id:u.id;
+ const insert=q(env,`INSERT INTO yg_advance_requests(id,creator,creator_email,creator_name,status,payload,total,legacy_id,last_event,created_at,updated_at)
+ SELECT ?,?,?,?,'submitted',?,?,?,?,?,? WHERE NOT EXISTS(
+ SELECT 1 FROM yg_advance_requests WHERE legacy_id=? OR json_extract(payload,'$.emailIntake.key')=?
+ OR json_extract(payload,'$.emailIntake.document')=? OR lower(json_extract(payload,'$.document_number'))=lower(?))`,id,creator,email,name,JSON.stringify(payload),total,source.id,event,at,at,source.id,key,source.documentUrl,number);
+ const log=q(env,"INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,'submit',1,?,? FROM yg_advance_requests WHERE id=? AND last_event=?",
+   event,u.email,JSON.stringify({note:'Pengajuan email '+number+' · '+name,source:source.id,total}),at,id,event);
+ const [result]=await env.DB.batch([insert,log]);
+ if(!result.meta.changes)fail(409,'UM sudah masuk daftar. Muat ulang daftar UM.');
+ return json({id},201);
+}
 export async function advancesRoute(req,env,u,ctx){
  if(!advanceAccess(u))fail(403,'Pengajuan UM hanya tersedia untuk staf yang ditunjuk.');
  if(req.method!=='GET'&&req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
@@ -339,6 +380,10 @@ export async function advancesRoute(req,env,u,ctx){
   if(expected!==u.email.toLowerCase())fail(403,'PJUM harus dilaporkan oleh pengaju UM yang tercantum pada arsip.');
   if(source.bank_status!=='Cocok'||source.bank_amount!==source.amount||!source.paid_date)fail(400,'Bukti pencairan UM lama perlu diperiksa Finance terlebih dahulu.');
   return advancesRoute(new Request(env.APP_ORIGIN+prefix+'/api/legacy',{method:'POST',headers:{Origin:env.APP_ORIGIN,'Content-Type':'application/json'},body:JSON.stringify({id:source.id,owner_email:u.email,paid_date:source.paid_date,reference:source.reference||'Mutasi terverifikasi '+source.paid_date+' / '+source.number})}),env,u);
+ }
+ if(path===prefix+'/api/email-review'&&req.method==='POST'){
+  if(!director(u))fail(403,'Pencatatan UM email hanya untuk Direktur.');
+  return importEmailAdvance(env,u,await input(req));
  }
  if(path===prefix+'/api/document-archive'&&req.method==='GET'){
   if(!manager(u))fail(403,'Akses arsip terbatas.');
