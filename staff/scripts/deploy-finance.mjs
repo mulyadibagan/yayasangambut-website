@@ -249,6 +249,9 @@ if(checked.status!==0){
  }
  const response=(await readFile(root+'/home-response.txt','utf8').catch(()=>'' )).slice(-4000);
  console.error('Private Finance response markers:',JSON.stringify({empty:!response,internalServerError:/Internal Server Error/i.test(response),errorDocument:/<html/i.test(response),errorDigest:/["']digest["']/i.test(response)}));
+ const safeWords=new Set('a an the of for at is are not found missing invalid failed cannot could undefined null error server internal binding asset assets module function configure configured database d1 sqlite table column permission access data finance private request fetch runtime timeout route render configuration environment parse syntax build storage authorization expected unavailable application unsupported service key cache path json rsc ssr db media bucket timeout exceeded execution context worker middleware origin host check secret ledger duplicate quota limit cpu response read read-only manifest loaded resolving url storage index chunk import dynamic statement request authentication verify verifyToken valid malformed value unrecognized unauthorized argument reference pathname failed-to report unavailable worker protected'.split(' '));
+ const masked=response.slice(0,1400).split(/([A-Za-z_-]+)/).map((token,index)=>index%2===1?safeWords.has(token.toLowerCase())?token.toLowerCase():'_':token.replace(/\d/g,'#').replace(/[^ .,:;<>()[\]{}'"?=\n-]/g,'')).join('');
+ console.error('Private Finance response classification:',JSON.stringify({length:response.length,masked}));
  const diagnostic=JSON.stringify({testContext:testLines.slice(16,29),projectFields:schema,snippets,response});
  await query('INSERT OR REPLACE INTO finance_settings (setting_key,setting_value) VALUES (?,?)',['private_build_check_context',diagnostic]);
  throw Error('Private finance integration checks failed.');
