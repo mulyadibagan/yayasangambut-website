@@ -2,6 +2,12 @@ import {bankIdentity} from './finance-monthly-sources.mjs';
 import {bankNoteSignature,archiveMatches,reviewedArchiveLinks} from './pjum-match.mjs';
 import {financeDashboardAccess,financeOwner} from './finance-access.mjs';
 
+// Verified January credits settle two components of the December combined UM.
+const openingReportReturns=new Map([
+ ['PJUM-2026-EMAIL-022',{parent:'UM-2025-023',bank:'2026:8',project:'PPCF'}],
+ ['PJUM-2025-SPM25-04',{parent:'UM-2025-023',bank:'2026:2',project:'SPM25'}]
+]);
+
 const parse=v=>typeof v==='string'?JSON.parse(v):v;
 const norm=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const aliases={arc3:'ARC3',aramcophase3:'ARC3',aramcophaseiii:'ARC3',spmcls:'SPMCLS',spmclsriau:'SPMCLS',ppcf:'PPCF',ppcfpematangduku:'PPCF',penabulu:'PENABULU',penabulusmallgrants:'PENABULU',maearth:'MAEARTH',resto:'RESTO',restorasiimboputui:'RESTO',april:'APRIL',aprilgroup:'APRIL',aprildayun:'APRIL',dayunapril:'APRIL',core26:'CORE26',akcf26:'CORE26',aliansikolibricorefund2026:'CORE26',core25:'AK_CORE_2025',akcore2025:'AK_CORE_2025',aliansikolibricorefund2025:'AK_CORE_2025',spm25:'SPM25',spm2025:'SPM25',bpdpks:'BPDPKS',yg:'YG',sav:'YG',savingumumyg:'YG',operasionalyayasan:'YG'};
@@ -318,6 +324,18 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
    }
    // A posted Bank → UM journal can substantiate a workflow refund only when
    // it explicitly names the document and its linked bank credit agrees.
+   const opening=openingReportReturns.get(r.id);
+   if(opening?.parent===um.id&&financeProject(r.project)===opening.project){
+    const journals=(history?.workflowRefundJournals||[]).filter(j=>bankIdentity(j.bankId)===opening.bank&&
+     financeProject(j.project)===opening.project&&j.amount===expected&&/^Setoran sisa UM 2025\b/i.test(j.stage));
+    const rows=journals.length===1&&history.rows.filter(b=>bankIdentity(b.id)===opening.bank&&
+     !b.dateIssue&&b.date===journals[0].date&&financeProject(b.project)===opening.project&&b.credit===expected&&!b.debit);
+    if(rows&&rows.length===1&&!usedRefunds.has(rows[0].id)&&!allocatedReturns.has(rows[0].id)){
+     addSettlement('refund',r,expected,rows[0].date,rows[0].reference);
+     usedRefunds.add(rows[0].id);
+     continue;
+    }
+   }
    if(r.workflowId&&um.workflowId===r.workflowId){
     const numbers=[r.documentNumber,um.documentNumber].map(norm).filter(n=>n.length>=10);
     const journals=(history?.workflowRefundJournals||[]).filter(j=>j.amount===expected&&
@@ -410,7 +428,7 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
   const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE (setting_key GLOB 'journal_bank_note:*' AND (json_type(setting_value, '$.parts')='array' OR json_extract(setting_value,'$.text') LIKE 'Setoran PJUM gabungan | %')) OR (setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.kind') IN ('opening-return','manual-bank'))").first();
   const bankNotes=JSON.parse(notes?.allocations||'[]').map(n=>JSON.parse(n));
   history.workflowRefundJournals=bankNotes.filter(n=>n?.kind==='manual-bank'&&n.posted===true&&bankIdentity(n.bankId)&&
-   n.debit==='1102 · Bank'&&/^117(?:\s|$)/.test(n.credit)&&/^Pengembalian sisa UM\b/i.test(n.stage));
+   n.debit==='1102 · Bank'&&/^117(?:\s|$)/.test(n.credit)&&/^(?:Pengembalian sisa UM|Setoran sisa UM 2025)\b/i.test(n.stage));
   history.openingReturns=bankNotes.filter(n=>n?.kind==='opening-return'&&n.posted===true);
   history.groupNotes=bankNotes.filter(n=>!n?.parts&&n?.text?.startsWith('Setoran PJUM gabungan | '));
   history.allocations=bankNotes.filter(n=>Array.isArray(n?.parts)&&financeOwner({role:'admin',email:n.by}));
