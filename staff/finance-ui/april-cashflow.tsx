@@ -5,7 +5,7 @@ import {Children,cloneElement,isValidElement,useEffect,useRef,useState,Fragment}
 import type {ReactNode,ReactElement,FormEvent} from 'react';
 import baselineHistory from './finance-history.json';
 import {useLiveBankHistory,FinanceControl} from './live-bank';
-import {aprilCash,aprilFunding,aprilServiceReceipt} from './april-cash-policy';
+import {aprilCash,aprilFunding,aprilServiceReceipt,aprilCreditKind} from './april-cash-policy';
 const money=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
 type ActivityBudget={
  code:string;name:string;management:boolean;advanceEligible?:boolean;annualBudget:number;periodBudget:number;
@@ -590,19 +590,21 @@ function FirstTermAllocation({receipts,activities,claim,start,end}:{receipts:Apr
  <div className="yg-totals">
  <div>Dana kegiatan diterima<b>{money(v.received)}</b></div>
  {periodOk&&<><div>Klaim kegiatan<b>{money(v.claimed)}</b>{claim?claimStatuses[claim.status]:'Belum ada klaim'}</div>
- <div>Sisa proyeksi setelah PJUM dan klaim<b>{v.remaining===null?'Perlu verifikasi':money(v.remaining)}</b></div></>}
+ <div>Sisa pagu pencairan setelah PJUM dan klaim (belum memperhitungkan UM terbuka)<b>{v.remaining===null?'Perlu verifikasi':money(v.remaining)}</b></div></>}
  </div>
  {!periodOk?<p role="status">Anggaran aktif di luar periode pencairan pertama. Periksa alokasi termin sebelum menggabungkan laporan.</p>:<>
  <p>UM cair {money(v.advances)} · PJUM dilaporkan {money(v.reported)} · Draf PJUM {money(v.draft)}</p>
  {v.overlap.length>0&&<p role="alert">Cocokkan bukti klaim dan PJUM untuk kode {v.overlap.join(', ')} agar biaya tidak dihitung dua kali.</p>}
  {v.missing&&<p role="alert">Ada kode klaim yang belum terhubung ke anggaran kegiatan.</p>}
- {v.remaining!==null&&<p>Serapan sementara <strong>{money(v.used)} · {percent(v.used,v.received)}</strong></p>}
+ {v.remaining!==null&&<p>Serapan sementara berdasarkan laporan dan klaim, terpisah dari saldo bank <strong>{money(v.used)} · {percent(v.used,v.received)}</strong></p>}
  <small>Proyeksi mencakup draf PJUM dan klaim yang tercatat. UM cair ditampilkan terpisah. Saldo bank mengikuti mutasi aktual.</small>
  </>}
  </>}
  </section>;
 }
 export default function AprilCashflow(){
+ const [summary,,summaryError]=useAprilData<{reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
+ const refundIds=new Map(summary?.refunds??[]);
  const [budget,setBudget,error]=useAprilData<any>('/finance/advances/api/project?id=APRIL&timeline=1','Pembaruan anggaran dan klaim belum berhasil. Periksa data sebelum menggunakan proyeksi.');
  const history=useLiveBankHistory(baselineHistory);
  const cash=aprilCash(history.rows),s=budget?.budgetSummary,rows:ActivityBudget[]=budget?.activities||[];
@@ -637,7 +639,11 @@ export default function AprilCashflow(){
  };
  const metrics=fundingGroups.flatMap(group=>[
   {label:'Saldo '+group.label.toLowerCase(),amount:group.incoming-group.outgoing,transactions:group.transactions},
-  {label:group.label+' masuk',amount:group.incoming,transactions:group.transactions.filter(row=>row.credit>0)},
+  ...(['donor','refund','other'] as const).flatMap(kind=>{
+   const transactions=group.transactions.filter(row=>aprilCreditKind(row,refundIds)===kind);
+   const names={donor:'Pencairan donor',refund:'Pengembalian UM',other:'Masuk lainnya · cek sumber'};
+   return transactions.length?[{label:names[kind]+' · '+group.label,amount:transactions.reduce((n,r)=>n+r.credit,0),transactions}]:[];
+  }),
   {label:group.label+' keluar',amount:group.outgoing,transactions:group.transactions.filter(row=>row.debit>0)}
  ]);
  const detail=metrics.find(metric=>metric.label===selected);
@@ -648,6 +654,12 @@ export default function AprilCashflow(){
  <div key={metric.label}><dt>{metric.label}</dt><dd><button className="april-metric-value" type="button" aria-label={`Rincian ${metric.label}`} aria-expanded={selected===metric.label} onClick={()=>setSelected(selected===metric.label?null:metric.label)}>
  {money(metric.amount/100)}</button></dd></div>
  )}</dl>
+ {summaryError?<p role="alert">{summaryError}</p>:summary&&<section className="april-budget-detail">
+ <h3>Kas kegiatan setelah penggantian biaya</h3>
+ <p>PJUM dilaporkan {money(summary.reported)} · KPB belum dibayar {money(summary.due)} · KPB dibayar {money(summary.paid)}</p>
+ <p>{summary.estimate?'Simulasi bila rekap diajukan sebagai KPB':'Proyeksi setelah KPB aktif'} <strong>{summary.projected===null?'Perlu verifikasi':summary.projected<0?'Kurang '+money(-summary.projected):money(summary.projected)}</strong></p>
+ {summary.warnings.map(w=><p role="alert" key={w}>{w}</p>)}
+ </section>}
  {detail&&<section className="april-budget-detail"><h4>Rincian {detail.label.toLowerCase()}</h4>
  <AprilTransactionTable rows={detail.transactions}/></section>}
  <details className="dossier-note"><summary>Catatan perhitungan</summary><p>Anggaran merupakan rencana pembiayaan. Kas mengikuti alokasi mutasi bank. Pelaporan PJUM tidak dihitung sebagai transaksi kas kedua.</p></details></section>
