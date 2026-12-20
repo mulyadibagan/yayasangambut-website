@@ -1,7 +1,8 @@
-/** Call from the existing authenticated doPost for actions sendPjumReview and sendUmApproval. */
+/** Call from the existing authenticated doPost for actions sendPjumReview , sendPjumSubmission and sendUmApproval. */
 function sendPjumReview_(payload) {
+  const submission = payload.action === 'sendPjumSubmission';
   const approval = payload.action === 'sendUmApproval';
-  const recipient = String(approval ? 'rienaprasiddha@yayasangambut.org' : payload.recipient || '').trim().toLowerCase();
+  const recipient = String(approval || submission ? 'rienaprasiddha@yayasangambut.org' : payload.recipient || '').trim().toLowerCase();
   const key = String(payload.notificationKey || '');
   const requestId = String(payload.requestId || '');
   const number = String(approval ? requestId : payload.number || '');
@@ -27,13 +28,13 @@ function sendPjumReview_(payload) {
       return {ok:true,sent:true,notificationKey:key};
     }
     const body = [
-      approval ? 'Direktur telah menyetujui pengajuan uang muka. Bu Riena dapat memproses pencairannya di YG Finance.' : 'PJUM ' + number + ' sudah diperiksa oleh Finance.',
+      submission ? 'PJUM ' + number + ' telah diajukan. Mohon periksa laporan dan bukti pendukung di YG Finance.' : approval ? 'Direktur telah menyetujui pengajuan uang muka. Bu Riena dapat memproses pencairannya di YG Finance.' : 'PJUM ' + number + ' sudah diperiksa oleh Finance.',
       note ? 'Catatan pemeriksaan: ' + note : '',
       'Buka pengajuan di https://staff.yayasangambut.org/finance/advances?id=' + requestId,
       'Referensi notifikasi: ' + marker
     ].filter(Boolean).join('\n\n');
     properties.setProperty(marker, 'sending');
-    GmailApp.sendEmail(recipient, approval ? '[YG Finance] UM disetujui — siap diproses' : '[YG Finance] PJUM diperiksa - ' + number, body, {name:'YG Finance'});
+    GmailApp.sendEmail(recipient, submission ? '[YG Finance] Mohon pemeriksaan PJUM - ' + number : approval ? '[YG Finance] UM disetujui — siap diproses' : '[YG Finance] PJUM diperiksa - ' + number, body, {name:'YG Finance'});
     properties.setProperty(marker, 'sent');
     return {ok:true,sent:true,notificationKey:key};
   } finally { lock.releaseLock(); }
