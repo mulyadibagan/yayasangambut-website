@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {reviewMessageId,queuePjumSubmissionEmail} from '../src/pjum-review-email.mjs';
+const target='rienaprasiddha@yayasangambut.org',other='person@example.org',source='abcdef1234567890';
+const id='10000000-0000-4000-8000-000000000010';
+const scripts=['EmailReview','PjumReviewNotifications','ExpenseClaimNotifications'].map(n=>readFileSync(new URL('../integrations/'+n+'.gs',import.meta.url),'utf8')).join('\n');
+test('exact message identifier only',()=>{
+ assert.equal(reviewMessageId('https://mail.google.com/mail/u/0/#all/'+source),source);
+ assert.equal(reviewMessageId('https://example.org/'+source),null);
+ assert.equal(reviewMessageId(''),'');
+});
+for(const kind of ['KPB','PJUM'])for(const [label,to,cc,count] of [
+ ['to','Riena <'+target.toUpperCase()+'>','',0],['cc',other,target,0],['both',target,target,0],['missing headers','','',0],['absent',other,'x'+target,1]
+])test(kind+' '+label+' including retry',()=>{
+ const sent=[],props=new Map(),ctx=vm.createContext({
+ GmailApp:{getMessageById:key=>({getId:()=>key,getTo:()=>to,getCc:()=>cc}),sendEmail:(...args)=>sent.push(args)},
+ LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+ PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)})}
+ });
+ vm.runInContext(scripts,ctx);
+ const env={DB:{prepare:()=>({bind:(...args)=>JSON.parse(args[1])})}};
+ const p=kind==='KPB'?{action:'notifyEmailReview',kind,sourceEmailId:source,recipient:target,actor:'user@yayasangambut.org',decision:'submit',notificationKey:'kpb:1:submit',requestId:1,number:'KPB 1',amount:1000}
+ :queuePjumSubmissionEmail(env,{id,total:1500,report:JSON.stringify({total:1000,report_number:'01'})},id,'2026-01-01',source);
+ for(let i=0;i<2;i++){
+  const result=ctx.notifyEmailReview_(p);
+  assert.equal(result.ok,label!=='missing headers');
+  if(result.ok&&!count)assert.equal(result.skipped,true);
+ }
+ assert.equal(sent.length,count);
+ if(count){assert.equal(sent[0][0],target);assert.match(sent[0][2],/^Yth. Bu Riena,/);}
+});
