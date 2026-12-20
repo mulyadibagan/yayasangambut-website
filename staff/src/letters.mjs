@@ -64,7 +64,7 @@ async function handleLetters(req,e,url,u,{payload}){
  if(p==='/api/surat'&&m==='POST'){
   const data=letterInput(await payload(req)),id=crypto.randomUUID(),t=now();await e.DB.batch([q(e,'INSERT INTO surat_annual(id,owner,data,number_year,created_at,updated_at) VALUES(?,?,?,?,?,?)',id,u.id,JSON.stringify(data),Number(data.date.slice(0,4)),t,t),history(e,id,u,'create',1)]);return Response.json(await row(e,id,u),{status:201});
  }
- const match=p.match(/^\/api\/surat\/([a-f0-9-]+)(?:\/(submit|approve|return|cancel|issue|history|docx|pdf|reserve-rapp|revise|drive|format|renumber))?$/);if(!match)fail(404,'Rute surat tidak ditemukan.');
+ const match=p.match(/^\/api\/surat\/([a-f0-9-]+)(?:\/(submit|approve|return|cancel|issue|register-spk|history|docx|pdf|reserve-rapp|revise|drive|format|renumber))?$/);if(!match)fail(404,'Rute surat tidak ditemukan.');
  const [,id,a]=match,r=await row(e,id,u);
  if(m==='GET'&&!a)return json(r);
  if(m==='GET'&&a==='history')return json((await q(e,'SELECT * FROM surat_annual_history WHERE surat_id=? ORDER BY created_at,id',id).all()).results);
@@ -97,7 +97,10 @@ async function handleLetters(req,e,url,u,{payload}){
   const policy=await q(e,'SELECT first_letter_id FROM surat_numbering_policy WHERE id=1').first();if(policy&&policy.first_letter_id!==id)fail(409,'Nomor 65 diperuntukkan bagi draft RAPP pertama yang ditetapkan Direktur.');
   return json(await change(e,r,u,'reserve_approved_65','UPDATE surat_annual SET reserved_sequence=65,version=version+1,updated_at=? WHERE id=? AND version=? AND number IS NULL',[now(),id,r.version]));
  }
- if(a==='issue'){
+ const registerSpk=a==='register-spk';
+ if(registerSpk||a==='issue'){
+  if(registerSpk&&(m!=='POST'||r.data.kind!=='SPK'))fail(400,'Pendaftaran nomor hanya untuk SPK.');
+  if(registerSpk&&!director)fail(403,'Hanya Direktur dapat mendaftarkan SPK.');
   if(!director)fail(403,'Hanya Direktur dapat menerbitkan.');if(r.status==='issued')return json(r);if(r.status!=='approved')fail(409,'Surat belum disetujui.');
   const state=await numberingState(e,r.number_year),policy=state.policy;
   if(!state.enabled)fail(409,'Tetapkan titik awal penomoran atau verifikasi register terlebih dahulu.');
@@ -110,8 +113,18 @@ async function handleLetters(req,e,url,u,{payload}){
    const next=`COALESCE(reserved_sequence,(SELECT MAX(n)+1 FROM (SELECT COALESCE(MAX(sequence),0) AS n FROM surat_annual WHERE number_year=${year} UNION ALL SELECT COALESCE(MAX(sequence),0) FROM surat_annual_register WHERE number_year=${year} UNION ALL SELECT ${first-1})))`;
    const ready="(EXISTS(SELECT 1 FROM surat_settings WHERE id=1 AND verified=1) OR EXISTS(SELECT 1 FROM surat_numbering_policy WHERE id=1 AND first_year<=surat_annual.number_year))";
    const firstLetter="NOT EXISTS(SELECT 1 FROM surat_numbering_policy p WHERE p.first_year=surat_annual.number_year AND p.first_letter_id!=surat_annual.id AND NOT EXISTS(SELECT 1 FROM surat_annual initial WHERE initial.id=p.first_letter_id AND initial.sequence=p.first_number AND initial.status IN ('issued','cancelled')))";
-   await change(e,r,u,'allocate','UPDATE surat_annual SET sequence='+next+',number=('+next+")||?,docx_key=?,pdf_key=?,version=version+1,updated_at=? WHERE id=? AND version=? AND status='approved' AND number IS NULL AND "+ready+' AND '+firstLetter+' AND NOT EXISTS(SELECT 1 FROM surat_annual_register h WHERE h.number_year=surat_annual.number_year AND h.sequence=surat_annual.reserved_sequence)',[suffix,'surat/'+id+'/final.docx','surat/'+id+'/final.pdf',now(),id,r.version]);
+   // Check the contract identity in the same transaction as the shared annual counter.
+   const distinctContract=r.data.kind==='SPK' ? ` AND NOT EXISTS (
+    SELECT 1 FROM surat_annual other WHERE other.number_year=surat_annual.number_year
+    AND other.number IS NOT NULL AND other.status!='cancelled'
+    AND json_extract(other.data,'$.kind')='SPK'
+    AND lower(trim(json_extract(other.data,'$.subject')))=lower(trim(json_extract(surat_annual.data,'$.subject')))
+    AND lower(trim(json_extract(other.data,'$.institution')))=lower(trim(json_extract(surat_annual.data,'$.institution')))
+   )` : '';
+   await change(e,r,u,registerSpk?'register_spk':'allocate','UPDATE surat_annual SET sequence='+next+',number=('+next+")||?,docx_key=?,pdf_key=?,version=version+1,updated_at=? WHERE id=? AND version=? AND status='approved' AND number IS NULL AND "+ready+' AND '+firstLetter+' AND NOT EXISTS(SELECT 1 FROM surat_annual_register h WHERE h.number_year=surat_annual.number_year AND h.sequence=surat_annual.reserved_sequence)'+distinctContract,[suffix,'surat/'+id+'/final.docx','surat/'+id+'/final.pdf',now(),id,r.version]);
   }
+  // Numbering an approved contract does not sign it or create a final archive.
+  if(registerSpk)return json(await row(e,id,u));
   const allocated=await row(e,id,u),docs=await documents(e,{...allocated,status:'issued'});
   // Create-only objects: overlapping retries must never replace an archived rendition.
   await e.MEDIA.put(allocated.docx_key,docs.docx,{httpMetadata:{contentType:mime('docx')},onlyIf:{etagDoesNotMatch:'*'}});await e.MEDIA.put(allocated.pdf_key,docs.pdf,{httpMetadata:{contentType:mime('pdf')},onlyIf:{etagDoesNotMatch:'*'}});

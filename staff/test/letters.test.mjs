@@ -101,9 +101,9 @@ test('rendition migration copies existing final formats and Drive URLs exactly',
 });
 
 
-test('all thirteen letter types are available through settings and accepted as unnumbered drafts',async()=>{
+test('all letter types are available through settings and accepted as unnumbered drafts',async()=>{
  const {env,db}=await setup();const settings=await (await call(env,'/settings')).json();
- assert.equal(settings.types.length,14);assert.deepEqual(settings.types,letterTypes);
+ assert.equal(settings.types.length,15);assert.deepEqual(settings.types,letterTypes);
  for(const type of letterTypes){const r=await create(env,'r',{...sample,kind:type.code});assert.equal(r.data.kind,type.code);assert.equal(r.sequence,null);}
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM surat_annual WHERE sequence IS NOT NULL').get().n,0);
  assert.equal((await call(env,'','r','POST',{...sample,kind:'UNKNOWN'})).status,400);
@@ -258,4 +258,27 @@ test('SKR certificate has centered heading and closing without correspondence me
  assert.doesNotMatch(text,/Kepada Yth\.|Hormat kami,|Perihal|Lampiran/);
  assert.equal((await PDFDocument.load(docs.pdf)).getPageCount(),1);
  assert.equal(letterInput({...data,statementPlace:'Dumai'}).statementPlace,'Dumai');
+});
+
+test('SPK registration shares annual numbers, locks duplicates and does not sign',async()=>{
+ const {env,files,db}=await setup();
+ await historical(env,65);
+ const draft=async subject=>create(env,'r',{...sample,kind:'SPK',subject});
+ const register=(r,user='m')=>call(env,'/'+r.id+'/register-spk',user,'POST',{version:r.version});
+ const first=await draft('Kontrak satu');
+ assert.equal((await register(first)).status,409);
+ const approved=await approve(env,first);
+ assert.equal((await register(approved,'r')).status,403);
+ assert.equal((await register(await approve(env,await create(env)))).status,400);
+ const others=await Promise.all(['Kontrak dua','Kontrak tiga','Kontrak satu'].map(async name=>approve(env,await draft(name))));
+ const responses=await Promise.all([approved,...others].map(r=>register(r)));
+ assert.deepEqual(responses.map(r=>r.status).sort(),[200,200,200,409]);
+ const records=await Promise.all(responses.filter(r=>r.ok).map(r=>r.json()));
+ assert.deepEqual(records.map(r=>r.number).sort(),[66,67,68].map(n=>n+'/YG/SPK/X/2026'));
+ assert.ok(records.every(r=>r.status==='approved'&&!r.issued_at));
+ assert.equal(files.size,0);
+ assert.equal((await (await register(records[0])).json()).number,records[0].number);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM surat_annual_history WHERE action='register_spk'").get().n,3);
+ const next=await action(env,await approve(env,await create(env)),'issue');
+ assert.equal(next.sequence,69);
 });
