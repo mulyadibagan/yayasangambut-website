@@ -155,7 +155,31 @@ async function generatedUmWorkbook(env,row){
   const filename=request.download_filename||advanceFilename(request);
   return {bytes,filename};
 }
-async function detail(env,row){const record=await numberedAdvance(env,row);const files=(await q(env,'SELECT id,purpose,filename,mime,size,pages,actor_email,created_at FROM yg_advance_files WHERE request_id=? AND storage_key NOT LIKE \'advance-print/%\' ORDER BY created_at',row.id).all()).results,ocr=(await q(env,'SELECT file_id,page,result,created_at FROM yg_advance_ocr WHERE request_id=?',row.id).all()).results.map(r=>({...r,result:JSON.parse(r.result)}));return {...record,drive:await advanceDriveStatus(env,row.id),files,ocr,checks:row.report?receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date):null,events:(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}))};}
+async function postedAdvanceRefund(env,record,files,drive){
+ const amount=(record.total-(record.report?.total??record.total))*100;
+ if(amount<=0)return null;
+ const refunds=new Set(files.filter(file=>file.purpose==='settlement').map(file=>file.id));
+ const proofs=(drive?.files??[]).filter(file=>refunds.has(file.file_id)&&file.status==='archived'&&file.web_url).map(file=>file.web_url);
+ if(!proofs.length)return null;
+ const {results}=await q(env,`SELECT setting_value FROM finance_settings
+  WHERE setting_key GLOB 'journal_bank_posting:*'
+   AND json_extract(setting_value,'$.kind')='manual-bank'
+   AND json_extract(setting_value,'$.posted')=1
+   AND json_extract(setting_value,'$.project')=?
+   AND json_extract(setting_value,'$.amount')=?
+   AND json_extract(setting_value,'$.debit')='1102 · Bank'
+   AND json_extract(setting_value,'$.credit')='117 · Uang muka kegiatan'
+   AND EXISTS (SELECT 1 FROM json_each(setting_value,'$.reports') AS proof
+    WHERE json_extract(proof.value,'$.number')='Bukti pembayaran'
+     AND json_extract(proof.value,'$.url') IN (SELECT value FROM json_each(?)))
+  LIMIT 2`,financeProject(record.payload.project_id),amount,JSON.stringify(proofs)).all();
+ if(results.length!==1)return null;
+ const {bankId,source,date}=JSON.parse(results[0].setting_value);
+ if(!bankId||!source||!date)return null;
+ return {bankId,journalId:source,date,amount:amount/100};
+}
+
+async function detail(env,row){const record=await numberedAdvance(env,row);const files=(await q(env,'SELECT id,purpose,filename,mime,size,pages,actor_email,created_at FROM yg_advance_files WHERE request_id=? AND storage_key NOT LIKE \'advance-print/%\' ORDER BY created_at',row.id).all()).results,ocr=(await q(env,'SELECT file_id,page,result,created_at FROM yg_advance_ocr WHERE request_id=?',row.id).all()).results.map(r=>({...r,result:JSON.parse(r.result)}));const drive=await advanceDriveStatus(env,row.id);return {...record,drive,postedRefund:await postedAdvanceRefund(env,record,files,drive),files,ocr,checks:row.report?receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date):null,events:(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}))};}
 async function input(req){let size=0;const chunks=[];const reader=req.body?.getReader();if(!reader)fail(400,'Data kosong.');while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>150000){await reader.cancel();fail(413,'Data terlalu besar.');}chunks.push(r.value);}try{const out=new Uint8Array(size);let n=0;for(const c of chunks){out.set(c,n);n+=c.length;}return JSON.parse(new TextDecoder().decode(out));}catch{fail(400,'Data tidak valid.');}}
 export function advanceTransition(u,row,action){
  const state=row.status;
