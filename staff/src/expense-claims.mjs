@@ -1,5 +1,5 @@
 import {advanceAccess, advanceFinance} from './advances.mjs';
-import {sendExpenseClaimEmails} from './pjum-review-email.mjs';
+import {reviewMessageId,sendExpenseClaimEmails} from './pjum-review-email.mjs';
 import {financeOwner} from './finance-access.mjs';
 import {fail, now} from './core.mjs';
 import {readAdvanceWorkbook} from './pjum-excel.mjs';
@@ -111,24 +111,33 @@ async function createClaim(env, user, form) {
   if (!Number.isSafeInteger(amount) || amount < 1 || amount > 10_000_000_000) {
     fail(400, 'Nominal klaim harus rupiah bulat antara Rp1 dan Rp10 miliar.');
   }
-  const values = [user.email.toLowerCase(), user.name || user.email, field(form, 'title', 200),
+  const source=reviewMessageId(field(form,'source_email_id',500,false));
+  if(source===null)fail(400,'Periksa ID pesan Gmail KPB asli.');
+  if(source&&!financeOwner(user))fail(403,'Hanya Direktur dapat menautkan arsip Gmail.');
+  const sender=field(form,'source_sender',150,false).toLowerCase();
+  const name=field(form,'source_name',150,false);
+  if((sender||name)&&(!source||!name||!/^[-a-z0-9._]+@yayasangambut\.org$/.test(sender)||sender==='rienaprasiddha@yayasangambut.org'))fail(400,'Periksa pesan, nama dan alamat pengaju. Klaim Finance diajukan dari akun Finance.');
+  const values = [sender||user.email.toLowerCase(), name||user.name||user.email, field(form, 'title', 200),
     field(form, 'allocation', 160), pastDate(field(form, 'expense_date', 10)), amount,
     field(form, 'expense_reference', 160), now()];
   return claimAttachments(env, form, async attachments => {
     const create = query(env, `INSERT INTO yg_expense_claims
       (applicant_email, applicant_name, title, allocation, expense_date, amount, expense_reference,
        evidence_url, submitted_at, attachments, claim_number)
-      VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?,
-        (SELECT COALESCE(MAX(claim_number), 0) + 1 FROM yg_expense_claims)) ON CONFLICT DO NOTHING`, ...values, attachments);
+      SELECT ?, ?, ?, ?, ?, ?, ?, '', ?, ?,
+        (SELECT COALESCE(MAX(claim_number), 0) + 1 FROM yg_expense_claims)
+      WHERE ?='' OR NOT EXISTS (SELECT 1 FROM yg_expense_claim_emails WHERE json_extract(payload,'$.sourceEmailId')=?)
+      ON CONFLICT DO NOTHING`, ...values, attachments,source,source);
     const reviewer = advanceFinance(user) ? env.ADMIN_EMAIL || 'mulyadi@yayasangambut.org' : 'rienaprasiddha@yayasangambut.org';
     const queue = query(env, `INSERT INTO yg_expense_claim_emails (id, request_id, payload, next_attempt_at)
       SELECT 'kpb:' || id || ':submit', id, json_object(
-        'action', 'sendExpenseClaimUpdate', 'notificationKey', 'kpb:' || id || ':submit',
+        'action', ?, 'notificationKey', 'kpb:' || id || ':submit',
+        ${source?"'sourceEmailId', ?, 'kind','KPB','channel','email','recordedBy', ?,":''}
         'requestId', id, 'recipient', ?, 'number', 'KPB ' || claim_number,
         'amount', amount, 'actor', applicant_email, 'decision', 'submit'), submitted_at
-      FROM yg_expense_claims WHERE id=last_insert_rowid() AND changes()>0`, reviewer);
+      FROM yg_expense_claims WHERE id=last_insert_rowid() AND changes()>0`,source?'notifyEmailReview':'sendExpenseClaimUpdate',...(source?[source,user.email]:[]),reviewer);
     const [result] = await env.DB.batch([create, queue]);
-    if (!result.meta.changes) fail(409, 'Referensi pembayaran pribadi ini sudah tercatat pada klaim aktif Anda.');
+    if (!result.meta.changes) fail(409, source?'Pesan atau referensi KPB sudah terdaftar.':'Referensi pembayaran pribadi ini sudah tercatat pada klaim aktif Anda.');
     return result.meta.last_row_id;
   });
 }
@@ -272,6 +281,10 @@ function page(rows, selected, user) {
       <label>Nominal yang diklaim (Rp)<input name="amount" type="number" min="1" max="10000000000" required></label>
       <label>Nomor bukti atau referensi pembayaran<input name="expense_reference" maxlength="160" required></label>
       ${attachmentFields()}</div>
+      ${financeOwner(user)?`<details><summary>KPB dari email</summary><p>Masukkan ID pesan Gmail asli. Kosongkan nama dan email jika Anda sendiri pengajunya. Bu Riena hanya diberi notifikasi jika belum tercantum di To atau CC.</p>
+      <label>ID pesan Gmail atau tautan pesan dengan ID heksadesimal<input name="source_email_id" maxlength="500"></label>
+      <label>Nama pengaju lain<input name="source_name" maxlength="150"></label>
+      <label>Email pengaju lain<input type="email" name="source_sender" maxlength="150"></label></details>`:''}
       <p>Unggah Excel klaim dan satu PDF sesuai urutan nomor kuitansi. Maksimal 5 MB per file.</p><button type="submit">Kirim klaim</button>
     </form></details>
     <h2>Daftar klaim</h2>
