@@ -1,7 +1,7 @@
 import {matchPjum,cleanPjum} from './pjum-match.mjs';
 import {financeProject,advanceProjectCode,officialAdvanceNumber,lastOriginalAdvanceSequence,readIntegratedFinance,savingGatheringAdvanceId} from './finance-integration.mjs';
 import {advanceFilename} from './advance-filename.mjs';
-import {queuePjumSubmissionEmail,queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
+import {queueUmReview,queuePjumSubmissionEmail,queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
 import {advanceDriveStatus,archiveAdvanceFile,syncAdvanceDrive,savePrintWorkbook} from './advance-drive.mjs';
 import {advanceProjects,projectSource,projectCommitments,linkAdvanceProject} from './advance-projects.mjs';
 import {fail,now} from './core.mjs';
@@ -203,6 +203,7 @@ async function mutate(env,row,u,action,changes,snapshot={},allocation=null,guard
   const result=await env.DB.batch([
    q(env,'UPDATE yg_advance_requests SET '+fields.map(assignment).join(',')+',version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?'+guardSql,...values,event,at,row.id,row.version,...(guard||[])),
    q(env,'INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,?,version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?',event,u.email,action,JSON.stringify(snapshot),row.id,event),
+   ...(action==='submit'?[queueUmReview(env,row.id,event,at)]:[]),
    ...(action==='report_submit'?[queuePjumSubmissionEmail(env,row,event,at)]:[]),
    ...(action==='report_check'?[queuePjumReviewEmail(env,row,event,at,changes.note)]:[]),
    ...(action==='approve'?[queueUmApprovalEmail(env,row,event,at)]:[])
@@ -293,7 +294,7 @@ const uploadAllowed=(u,row,purpose)=>purpose==='um'?own(u,row)&&['draft','return
 async function proof(env,id,purpose){if(!await q(env,'SELECT id FROM yg_advance_files WHERE request_id=? AND purpose=?'+(purpose==='pjum'?" AND mime IN ('application/pdf','image/jpeg','image/png')":''),id,purpose).first())fail(400,'Unggah dokumen pendukung '+({pjum:'PJUM',payment:'pencairan',settlement:'penyelesaian'}[purpose]||'UM')+' terlebih dahulu.');}
 
 const emailNumberKey=value=>String(value||'').toLowerCase().replace(/\/20(\d\d)$/,'/$1').replace(/[^a-z0-9]/g,'');
-async function importEmailAdvance(env,u,body){
+async function importEmailAdvance(env,u,body,ctx){
  const project=advanceProjects.find(p=>p.id===body.project_id&&!p.closed);
  const number=string(body.number,80),total=amount(body.total),email=string(body.email,150).toLowerCase();
  const start=date(body.start),end=date(body.end),submitted=date(body.submitted);
@@ -316,7 +317,7 @@ async function importEmailAdvance(env,u,body){
  const name=string(source.submitter,180);
  const id=crypto.randomUUID(),event=crypto.randomUUID(),at=now();
  const payload={legacy:{id:source.id,number,title:source.title,amount:total,applicant:name,date:submitted,project:project.id},
-   emailIntake:{key,document:source.documentUrl,recordedBy:u.email},document_number:number,
+   emailIntake:{key,sourceEmailId:source.sourceEmailId||null,document:source.documentUrl,recordedBy:u.email},document_number:number,
    project_id:project.id,project:project.name,activity:source.title,location:'Sesuai dokumen UM',start,end,
    items:[{description:source.title,quantity:1,times:1,days:1,unit:'Paket',rate:total,subtotal:total}],
    total,allocations:[],notes:'UM dari email. Periksa Excel asli sebelum menyetujui.'};
@@ -328,8 +329,9 @@ async function importEmailAdvance(env,u,body){
  OR json_extract(payload,'$.emailIntake.document')=? OR lower(json_extract(payload,'$.document_number'))=lower(?))`,id,creator,email,name,JSON.stringify(payload),total,source.id,event,at,at,source.id,key,source.documentUrl,number);
  const log=q(env,"INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,'submit',1,?,? FROM yg_advance_requests WHERE id=? AND last_event=?",
    event,u.email,JSON.stringify({note:'Pengajuan email '+number+' · '+name,source:source.id,total}),at,id,event);
- const [result]=await env.DB.batch([insert,log]);
+ const [result]=await env.DB.batch([insert,log,queueUmReview(env,id,event,at)]);
  if(!result.meta.changes)fail(409,'UM sudah masuk daftar. Muat ulang daftar UM.');
+ if(ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
  return json({id},201);
 }
 export async function advancesRoute(req,env,u,ctx){
@@ -383,7 +385,7 @@ export async function advancesRoute(req,env,u,ctx){
  }
  if(path===prefix+'/api/email-review'&&req.method==='POST'){
   if(!director(u))fail(403,'Pencatatan UM email hanya untuk Direktur.');
-  return importEmailAdvance(env,u,await input(req));
+  return importEmailAdvance(env,u,await input(req),ctx);
  }
  if(path===prefix+'/api/document-archive'&&req.method==='GET'){
   if(!manager(u))fail(403,'Akses arsip terbatas.');
@@ -634,7 +636,7 @@ export async function advancesRoute(req,env,u,ctx){
   await autoApproveReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results);
   updated=await read(env,row.id);
  }
- if(['report_submit','report_check','approve'].includes(action)&&ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
+ if(['submit','report_submit','report_check','approve'].includes(action)&&ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
  if(id===dayunRequestId&&['check','approve','return'].includes(action)){
   try{await syncDayunReview(env,updated);}catch{ return json({...await detail(env,updated),workbookSyncWarning:'Status UM tersimpan. Sinkronisasi tanda tangan Excel perlu diulangi.'}); }
  }
