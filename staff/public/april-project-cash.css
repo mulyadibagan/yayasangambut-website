@@ -1,13 +1,51 @@
-.april-project-cash main { max-width: 1080px; }
-.april-project-cash h1 { margin-bottom: 28px; }
-.cash-section { margin-top: 24px; }
-.cash-section > h2 { margin: 0 0 12px; }
-.cash-cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
-.cash-cards h3 { margin: 0; }
-.cash-cards p { margin: 8px 0 0; }
-.cash-cards .cash-balance { color: #204d39; font-size: 1.65rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.cash-cards dl { display: flex; flex-wrap: wrap; gap: 14px 24px; margin-bottom: 0; }
-.cash-cards dt { color: #52655a; }
-.cash-cards dd { margin: 3px 0 0; }
-.april-project-cash .cash-amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.april-project-cash td { padding: 12px 10px; }
+.april-project-cash main{max-width:1160px;line-height:1.45;font-variant-numeric:tabular-nums}
+main *{min-width:0;overflow-wrap:anywhere}
+h1{font-size:clamp(23px,3vw,30px);margin:0 0 18px}
+h2,h3{margin:0;font-size:18px}
+main>h2,table+h2{margin:26px 0 10px}
+.hero,.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.hero{background:#123f36;color:white;border-radius:18px;padding:26px}
+.hero>div+div{border-left:1px solid #ffffff45;padding-left:24px}
+.hero h2,article h2,h3{font-size:15px;font-weight:600}
+strong{display:block;font-size:clamp(20px,2.1vw,25px);color:#135846;margin:5px 0}
+.hero strong{font-size:clamp(23px,3vw,34px);color:white}
+.hero div+div strong{color:#ffe1aa}
+main p,small{display:block;color:#536761;margin:6px 0 0;font-size:14px}
+.hero p,.hero h2{color:#d4eae1}
+.grid,section.panel{margin-top:15px}
+.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+dl{margin:12px 0 0}
+dl div,.ratio{display:flex;justify-content:space-between;gap:12px;margin-top:6px}
+dd{margin:0;font-weight:600}
+.ratio{margin-top:18px}
+progress{accent-color:#19745c;width:100%;height:10px}
+table{margin:14px 0;table-layout:fixed}
+th,td{padding:12px 9px;vertical-align:top;text-align:left}
+th:first-child:nth-last-child(5),th:nth-child(2):nth-last-child(3){width:35%}
+th:nth-child(2):nth-last-child(4){width:11%}
+td small{font-size:13px}
+td[data-label="Masuk"],td[data-label="Keluar"]{text-align:right}
+[role=alert]{color:#963a1b}
+@media screen and (max-width:850px){
+header{flex-direction:column;align-items:flex-start;gap:10px;padding:16px 4%}
+nav{gap:12px}
+.metrics{grid-template-columns:1fr}
+.panel,.hero{padding:16px}
+table,tbody,tr{display:block;width:100%}
+thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+tr{margin-top:12px;border:1px solid #dae5df;border-radius:12px}
+main td{display:grid;grid-template-columns:36% minmax(0,1fr);gap:4px 8px;text-align:right;border:none;padding:7px 10px;white-space:normal}
+td:before{content:attr(data-label);text-align:left;color:#546861;font-weight:400}
+td:first-child{background:#edf5f1;font-weight:700;border-radius:12px 12px 0 0}
+td small{grid-column:1/-1;text-align:left;margin:0}
+td[data-label="Uraian dan referensi"]{display:block;text-align:left;font-weight:600}
+td[data-label="Uraian dan referensi"]:before{display:none}
+td[data-label="Uraian dan referensi"] small{margin-top:4px;font-weight:400}
+}
+@media screen and (max-width:640px){
+.hero,.grid{grid-template-columns:1fr;gap:12px}
+.hero>div+div{border:0;border-top:1px solid #ffffff45;padding:12px 0 0}
+.hero div+div strong{font-size:21px}
+main h2{font-size:16px}
+main p{font-size:13px}
+}
