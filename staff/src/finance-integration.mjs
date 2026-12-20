@@ -208,6 +208,14 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
   if(row.status==='cancelled')continue;
   const p=parse(row.payload),report=row.report?parse(row.report):null;
   const parentId=row.legacy_id||'UM-WORKFLOW-'+row.id,old=records.get(parentId);
+  // An unpriced email attachment is the same record, never a second cash advance.
+  if(old&&p.emailIntake&&old.type==='UM'&&p.legacy?.id===parentId&&p.legacy.amount===row.total){
+   if(!Number(old.advanceAmount||old.amount||0)&&!old.bankDate&&!Number(old.bankAmount)){
+    old.advanceAmount=old.amount=row.total;
+   }
+   old.project=p.project_id;
+   old.submittedAt=p.legacy.date;
+  }
   if(row.legacy_id&&(!old||cents(old.advanceAmount??old.amount)!==cents(row.total))){warnings.push({id:row.id,reason:'UM asal belum cocok dengan arsip.'});continue;}
   const paid=['disbursed','pjum_draft','pjum_returned','pjum_submitted','pjum_checked','settlement','closed'].includes(row.status);
   const number=officialAdvanceNumber(row,p,aprilOrdinals.get(row.id))||'UM-'+String(row.created_at).slice(0,4)+'-'+String(row.seq).padStart(5,'0');

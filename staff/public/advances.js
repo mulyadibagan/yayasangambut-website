@@ -53,6 +53,38 @@ function appendWorkbookLinks(box,row){
   box.append(el('a',(file.download?'Unduh':'Buka')+' Excel '+kind.toUpperCase(),{href:file.url,target:'_blank',rel:'noopener noreferrer',className:'secondary'}));
  }
 }
+
+function emailReviewForm(item,um,projectId){
+ const open=el('button','Catat UM email untuk pemeriksaan',{type:'button',className:'secondary'});
+ item.append(open);
+ open.onclick=()=>{
+  open.remove();
+  const form=el('form'),select=el('select',undefined,{name:'project_id',required:true});
+  select.append(el('option','Pilih proyek',{value:''}));
+  for(const p of projects.filter(p=>!p.closed))select.append(el('option',p.name,{value:p.id,selected:p.id===projectId}));
+  form.append(el('p','Pengaju sesuai arsip · '+um.submitter),select);
+  for(const [name,title,type,value] of [
+   ['email','Email pengaju','email',''],['number','Nomor UM asli','text',um.number.includes('/')?um.number:''],
+   ['total','Jumlah UM (Rp)','number',um.amount?um.amount/100:''],['submitted','Tanggal UM','date',''],
+   ['start','Awal periode','date',''],['end','Akhir periode','date','']]){
+    const label=el('label',title),field=el('input',undefined,{name,type,value,required:true});
+    if(type==='number')field.min=1;
+    label.append(field);form.append(label);
+  }
+  const label=el('label',' Saya sudah mencocokkan dokumen dan mutasi. UM ini belum cair.');
+  label.prepend(el('input',undefined,{type:'checkbox',required:true}));
+  const message=el('p','',{role:'status'});
+  form.append(label,el('button','Masukkan ke pemeriksaan Bu Riena',{type:'submit'}),message);
+  form.onsubmit=e=>{e.preventDefault();run(async()=>{
+   const data=Object.fromEntries(new FormData(form));
+   try{
+    await request('/email-review','POST',{...data,total:Number(data.total),id:um.id});
+    form.remove();await reload();notice('UM email tercatat untuk pemeriksaan Bu Riena.');
+   }catch(error){message.textContent=error.message;}
+  });};
+  item.append(form);
+ };
+}
 function archiveLink(box,label,value){
  try{
   const url=new URL(value);
@@ -125,6 +157,7 @@ function list(){
   if(!archiveLink(item,'Buka Excel UM',um.workbook)&&um.url)
    item.append(el('a','Buka dokumen UM',{href:um.url,target:'_blank',rel:'noopener'}));
   archiveLink(item,'Cetak PDF UM',um.printPdf);
+  if(me.director&&!um.paid&&!um.reports.length&&um.submitter&&(um.workbook||um.url))emailReviewForm(item,um,projectId);
   out.append(item);
  }
  if(!out.children.length)out.append(el('p','Belum ada pengajuan sesuai filter.'));
@@ -158,9 +191,9 @@ function render(){
  }
  $('#number').textContent=current?.number||'NOMOR OTOMATIS SETELAH DRAF DISIMPAN';$('#title').textContent=current?.payload.activity||'Pengajuan UM baru';$('#identity').textContent=(current?.creator_name||me.name)+' · '+(current?.creator_email||me.email);$('#status').textContent=labels[current?.status||'draft'];$('#review-note').hidden=!current?.note;$('#review-note').textContent=current?.note||'';
  $('#steps').textContent='Draf UM → Pemeriksaan Riena → Persetujuan Direktur → Pencairan → PJUM → Pemeriksaan & persetujuan → Penyelesaian';
- for(const name of ['project_id','project','activity','location','start','end','notes','bank','account','account_name'])$('#um-form').elements[name].value=current?.legacy_id&&['start','end'].includes(name)?'':data[name]||'';$('#um-items').replaceChildren();for(const row of data.items)addItem('#um-items',row);
+ for(const name of ['project_id','project','activity','location','start','end','notes','bank','account','account_name'])$('#um-form').elements[name].value=current?.legacy_id&&!current.payload.emailIntake&&['start','end'].includes(name)?'':data[name]||'';$('#um-items').replaceChildren();for(const row of data.items)addItem('#um-items',row);
  $('#pjum-items').replaceChildren();for(const row of current?.report?.items||[])addItem('#pjum-items',row,true);$('#pjum-form').elements.notes.value=current?.report?.notes||'';$('#pjum-form').elements.report_number.value=current?.report?.report_number||'';$('#pjum-form').elements.report_date.value=current?.report?.report_date||date();renderChecks();$('#evidence-reviewed').checked=false;
- $('#files').replaceChildren();for(const file of current?.files||[]){const d=el('div',undefined,{className:'file-row'}),a=el('a',file.filename,{href:api+'/'+current.id+'/files/'+file.id,target:'_blank',rel:'noopener'});d.append(a,el('small',({um:'Pengajuan UM',pjum:'Bukti PJUM',payment:'Bukti pencairan',settlement:'Bukti penyelesaian'}[file.purpose])+' · '+file.actor_email));$('#files').append(d);}if(!current?.files?.length)$('#files').append(el('p','Belum ada lampiran.'));
+ $('#files').replaceChildren();for(const file of current?.files||[]){const d=el('div',undefined,{className:'file-row'}),a=el('a',file.filename,{href:api+'/'+current.id+'/files/'+file.id,target:'_blank',rel:'noopener'});d.append(a,el('small',({um:'Pengajuan UM',pjum:'Bukti PJUM',payment:'Bukti pencairan',settlement:'Bukti penyelesaian'}[file.purpose])+' · '+file.actor_email));$('#files').append(d);}if(current?.payload.emailIntake)archiveLink($('#files'),'Buka Excel UM dari email',current.payload.emailIntake.document);else if(!current?.files?.length)$('#files').append(el('p','Belum ada lampiran.'));
  $('#events').replaceChildren();const eventNames={created:'Draf dibuat',updated:'Draf diperbarui',submit:'UM diajukan',check:'UM diperiksa',approve:'UM disetujui',return:'UM dikembalikan',disburse:'Pencairan dicatat',report:'Draf PJUM disimpan',report_submit:'PJUM dilaporkan',report_check:'PJUM diperiksa',report_approve:'PJUM disetujui',report_return:'PJUM dikembalikan',settle:'Selisih diselesaikan',cancel:'Pengajuan dibatalkan',file_added:'Lampiran ditambahkan',receipt_review:'Kuitansi diperiksa pelapor'};
  for(const event of current?.events||[]){const p=el('div',eventNames[event.action]||event.action,{className:'event'});p.append(el('small',event.actor_email+' · '+new Date(event.created_at).toLocaleString('id-ID')));if(event.snapshot.note)p.append(el('p',event.snapshot.note));$('#events').append(p);}
  $('#payment-date').value=date();$('#payment-reference').value='';$('#action-note').value='';$('#upload').value='';$('#settlement-amount').value=current?Math.abs(current.total-(current.actual??current.total)):0;totals();permissions();list();refreshPjumChoices();renderPairSummary();renderReviewSummary();
