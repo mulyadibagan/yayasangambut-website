@@ -1074,17 +1074,22 @@ async function bankSources(env){
   }));
   return {posted,postedCash,settlements};
 }
+async function postedJournalSources(env) {
+  const [{posted,postedCash,settlements},pjum,manual]=await Promise.all([
+    bankSources(env),postedPjumEntries(env),readManualJournals(env)
+  ]);
+  return {posted,postedCash,settlements,pjum,manual,entries:[...posted,...postedCash,...settlements.flatMap(settlementLines),...pjum,...manual]};
+}
 export async function bankSummary(env,history){
-  const {posted,postedCash,settlements}=await bankSources(env);
+  const {entries}=await postedJournalSources(env);
   const year=history.coverage.at(-1)?.year;
   if(!year)throw Error('Periode Mandiri belum tersedia.');
   const opening=await repaymentSetting(env,'journal_opening_active:'+year);
   return bankReconciliation(history,opening?JSON.parse(opening):null,
-    [...posted,...postedCash,...settlements.flatMap(settlementLines),...await readManualJournals(env)],[],new URL('https://staff.yayasangambut.org/finance/journal'),null,true);
+    entries,[],new URL('https://staff.yayasangambut.org/finance/journal'),null,true);
 }
 async function renderJournalWorkspace(env, data, url, view, canPost, user) {
-  const {posted,postedCash,settlements}=await bankSources(env);
-  const postedPjum = view === 'rekonsiliasi-bank' && !financeOwner(user) ? [] : await postedPjumEntries(env);
+  const {posted,postedCash,settlements,pjum:postedPjum,manual,entries:postedEntries}=await postedJournalSources(env);
   if (view === 'rekonsiliasi-bank') {
     const bankRaw = await repaymentSetting(env, staffBankKey);
     const archive=await repaymentSetting(env,'finance_restoration_v1');
@@ -1104,7 +1109,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
     const bankNotes=financeDashboardAccess(user)?await readBankNotes(env):null;
     if(financeOwner(user)&&bankRaw&&bankNotes)applyDocumentDates(projects,JSON.parse(bankRaw).rows,bankNotes,dateWib.format(new Date()));
     return bankReconciliation(history, openingRaw ? JSON.parse(openingRaw) : null,
-      [...posted, ...postedCash, ...postedPjum, ...settlements.flatMap(settlementLines), ...await readManualJournals(env)],
+      postedEntries,
       projects, url, bankNotes,false,financeOwner(user),allocationIssues);
   }
   const isLedger = view === 'buku-besar';
@@ -1133,9 +1138,8 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
     ];
   });
   const statusOf = entry => entry.posted ? 'posted' : entry.date || entry.underReview ? 'draft' : 'review';
-  const manual = await readManualJournals(env);
   for (const entry of [...settlements,...manual,...postedPjum]) if(entry.bankId) used.add(bankIdentity(entry.bankId));
-  const entries = [...posted, ...postedCash, ...settlements.flatMap(settlementLines), ...postedPjum, ...manual, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const entries = [...postedEntries, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const year = (from || through || data.bankAsOf || dateWib.format(new Date())).slice(0,4);
   const inYear = entry => entry.date?.slice(0,4) === year;
   const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year) && (!through || through.startsWith(year+'-'));

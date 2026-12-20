@@ -1,3 +1,4 @@
+import {claimBankLinks} from './finance-claim-bank-link.mjs';
 import {aprilCash,aprilFunding,aprilCreditKind} from '../finance-ui/april-cash-policy.js';
 
 export function reconcileApril(history,advances,claims,refunds,planned){
@@ -17,6 +18,7 @@ export function reconcileApril(history,advances,claims,refunds,planned){
  const active=claims.filter(c=>['submitted','reviewed','approved','paid'].includes(c.status));
  let due=0,paid=0;
  const refs=new Set();
+ const links=claimBankLinks(rows,active,r=>r.funding==='activities');
  for(const c of active){
   if(c.expense_reference){
    const key=c.applicant_email+'|'+c.expense_reference.trim().toLowerCase();
@@ -24,14 +26,12 @@ export function reconcileApril(history,advances,claims,refunds,planned){
    if(refs.has(key))continue;
    refs.add(key);
   }
-  const ref=(c.payment_reference||'').trim().toLowerCase();
-  const matches=rows.filter(r=>r.debit===100*c.amount&&r.funding==='activities'&&
-   ((ref&&[r.id,r.reference].some(v=>String(v||'').toLowerCase()===ref))||
-    (c.claim_number&&new RegExp('\\bKPB[ /-]*0*'+Number(c.claim_number)+'\\b','i').test(r.description||''))));
-  if(!matches.length&&rows.some(r=>r.funding==='activities'&&r.debit===100*c.amount&&!/\bUM\b/i.test(r.description||'')))warnings.add('Periksa debit senilai KPB tanpa referensi yang cocok.');
-  if(c.status==='paid'||matches.length){
+  const {row:match,ambiguous}=links.get(c);
+  if(ambiguous)warnings.add('Satu debit cocok dengan lebih dari satu KPB atau satu KPB cocok dengan beberapa debit.');
+  if(!match&&rows.some(r=>r.funding==='activities'&&r.debit===100*c.amount&&!/\bUM\b/i.test(r.description||'')))warnings.add('Periksa debit senilai KPB tanpa referensi yang cocok.');
+  if(c.status==='paid'||match){
    paid+=c.amount;
-   if(c.status!=='paid'||matches.length!==1)warnings.add('Cocokkan pembayaran KPB dengan referensi mutasi bank.');
+   if(c.status!=='paid'||!match)warnings.add('Cocokkan pembayaran KPB dengan referensi mutasi bank.');
   }else due+=c.amount;
  }
  const g=groups.activities;
