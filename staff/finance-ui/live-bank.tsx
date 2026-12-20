@@ -84,7 +84,7 @@ export default function BankImport(){
   <a className="history-back" href="/finance">← Ringkasan keuangan</a>
   <h1>Lembar kas Mandiri</h1>
   <FinanceControl key={version}/>
-  {closing?.canTransfer&&<ProjectTransfer key={version}/>}
+  {closing?.canTransfer&&<><SpmManagement key={'spm-'+version}/><ProjectTransfer key={version}/></>}
   {closing&&<p>Saldo register <strong>{rupiah(balance??closing.bankClosing)}</strong></p>}
   <form onSubmit={event=>{event.preventDefault();void submit('preview');}}>
    <button type="button" disabled={busy} onClick={()=>{if((grid||text)&&!window.confirm('Ganti cara input dan kosongkan draf?'))return;setGrid(!grid);setPreview(null);setText('');setMessage('');}}>{grid?'Tempel mutasi sebagai teks':'Gunakan tabel'}</button>
@@ -144,6 +144,56 @@ export function PenabuluReceipts(){
    </div>;
   })}
  </section>;
+}
+
+type SpmData={revision:string;spmManagement:{allocation:{date:string}|null;repayment:{date:string}|null;
+ items:{name:string;amount:number}[];total:number;projectBalance:number|null;generalSaving:number;
+ advance:number;remaining:number;finalReceipt:{id:string;date:string}|null}};
+function SpmManagement(){
+ const [data,setData]=useState<SpmData|null>(null);
+ const [message,setMessage]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [confirmed,setConfirmed]=useState(false);
+ async function refresh(){
+  const res=await fetch(endpoint+'?view=closeouts',{cache:'no-store'});
+  if(!res.ok)throw Error('Posisi dana belum dapat dimuat.');
+  setData(await res.json());
+ }
+ useEffect(()=>{refresh().catch(()=>setMessage('Posisi dana belum dapat dimuat.'));},[]);
+ const position=data?.spmManagement;
+ const canAllocate=position&&!position.allocation&&position.projectBalance===position.total-position.advance&&position.generalSaving>=position.advance;
+ const canRepay=position?.remaining&&position.finalReceipt;
+ async function save(){
+  if(!data||!confirmed||busy||(!canAllocate&&!canRepay))return;
+  setBusy(true);setMessage('');
+  try{
+   const action=canAllocate?'spm-management-allocate':'spm-management-repay';
+   const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action,revision:data.revision})});
+   const result=await res.json();
+   if(!res.ok||!result.saved)throw Error(result.error||'Pencatatan belum berhasil.');
+   setData(null);setMessage('Pencatatan tersimpan. Muat ulang halaman untuk memperbarui seluruh saldo.');
+   await refresh().catch(()=>{});
+  }catch(error){setMessage(error instanceof Error?error.message:'Pencatatan belum berhasil.');}
+  finally{setBusy(false);setConfirmed(false);}
+ }
+ return <details style={{padding:16,border:'1px solid #c8ded5',borderRadius:12,margin:'16px 0'}}>
+  <summary>Talangan antarpos dan saving gaji · SPM-CLS</summary>
+  {position&&<>
+   <p>Manajemen September–November 2026 · {rupiah(position.total)}</p>
+   <ul>{position.items.map(item=><li key={item.name}>{item.name} · {rupiah(item.amount)}</li>)}</ul>
+   {position.projectBalance!==null&&<p>Saldo proyek · {rupiah(position.projectBalance)}</p>}
+   <p>{position.allocation?'Talangan Saving Umum tercatat':'Talangan Saving Umum yang diperlukan'} · {rupiah(position.advance)}</p>
+   {position.allocation&&<p>{position.repayment?'Talangan dikembalikan '+position.repayment.date:'Talangan belum kembali · '+rupiah(position.remaining)}</p>}
+   {position.remaining>0&&<p>{position.finalReceipt?'Termin akhir GEC terdeteksi · '+position.finalReceipt.date+' · '+position.finalReceipt.id:'Menunggu mutasi termin akhir GEC.'}</p>}
+   {!position.allocation&&!canAllocate&&<p>Periksa saldo proyek dan Saving Umum sebelum membukukan.</p>}
+   {(canAllocate||canRepay)&&<fieldset disabled={busy} style={{display:'grid',gap:8,border:0,padding:0}}>
+    <label><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/> Saya telah memeriksa saldo dan rincian.</label>
+    <button type="button" disabled={!confirmed} onClick={()=>void save()}>{canAllocate?'Bukukan talangan dan alokasi saving gaji':'Bukukan pengembalian talangan'}</button>
+   </fieldset>}
+  </>}
+  <p role="status">{message}</p>
+ </details>;
 }
 
 type TransferData={revision:string;projects:Pick<Project,'key'|'name'|'balance'>[];moves:{from:string;date:string;value:number;reason:string}[]};

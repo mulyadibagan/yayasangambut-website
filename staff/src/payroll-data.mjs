@@ -25,7 +25,7 @@ export async function payrollSource(env,u,period=today().slice(0,7)){
  if(Array.isArray(live?.entries)&&live.asOf>=data.asOf&&(live.entries.length>data.entries.length||(live.liveTransfers?.length&&live.entries.length===data.entries.length))&&live.asOf.slice(0,4)===data.asOf.slice(0,4)){
   data.entries=live.entries;data.asOf=live.asOf;data.bank.closing=live.bankClosing;data.generalSaving=live.ygCash;
   for(const move of live.liveTransfers||[]){
-   if(move.to!=='STAFF'||!['ARC3:5.1:2026-H2','YG:reserve:2026:four-months:riena'].includes(move.id))continue;
+   if(move.to!=='STAFF'||!['ARC3:5.1:2026-H2','YG:reserve:2026:four-months:riena','SPMCLS:MGT:2026-09--11'].includes(move.id))continue;
    const reserve=()=>[...baseStaff(data).values()].reduce((n,r)=>n+Math.max(0,r.position),0);
    const before=reserve();
    let added=0;

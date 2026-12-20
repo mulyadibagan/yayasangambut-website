@@ -68,7 +68,101 @@ function applyReserve(c,t){
  c.transfers.push(move);
  (c.liveTransfers??=[]).push(move);
 }
+export const spmAllocationId='SPMCLS:MGT:2026-09--11';
+const spmRepaymentId=spmAllocationId+':repayment';
+const spmItems=staffNames.map((name,index)=>({name,amount:[13500000,9000000,6750000][index]}));
+const spmTotal=29250000;
+const spmAdvance=1196000;
+
+function balanceAtCutoff(c,p,t){
+ let value=cents(p.balance);
+ for(const entry of c.entries.slice(t.cutoff))for(const part of entry.allocations) {
+  if(part.bucket===p.key)value-=cents(part.amount);
+ }
+ return value;
+}
+
+function applySpmAllocation(c,t){
+ const p=c.projects.find(project=>project.key==='SPMCLS');
+ const staff=spmItems.map(item=>c.staff.filter(row=>row.name===item.name));
+ if(!p||t.from!=='SPMCLS'||t.to!=='STAFF'||t.value!==spmTotal||t.advance!==spmAdvance||
+    !Array.isArray(t.items)||t.items.length!==spmItems.length||
+    t.items.some((item,i)=>item.name!==spmItems[i].name||item.amount!==spmItems[i].amount)||
+    staff.some(rows=>rows.length!==1)||cents(c.ygCash)<cents(spmAdvance)||
+    balanceAtCutoff(c,p,t)!==cents(spmTotal-spmAdvance))fail(409,'Saldo atau rincian alokasi SPM-CLS berubah.');
+ let reserveDelta=0;
+ for(const [i,[row]] of staff.entries()){
+  const amount=cents(spmItems[i].amount),previous=cents(row.cash);
+  row.claim=(cents(row.claim)+amount)/100;
+  row.position=(cents(row.position)+amount)/100;
+  row.net=row.position;
+  row.cash=Math.max(0,row.position);
+  row.newAdvance=Math.max(0,-row.position-(row.oldAdvance||0));
+  reserveDelta+=cents(row.cash)-previous;
+ }
+ const spent=cents(spmTotal-spmAdvance),recovered=cents(spmTotal)-reserveDelta;
+ addInternalOut(c,p,spent);
+ p.balance=(cents(p.balance)-spent)/100;
+ c.projectCash=(cents(c.projectCash)-spent)/100;
+ c.staffCash=(cents(c.staffCash)+reserveDelta)/100;
+ c.ygCash=(cents(c.ygCash)-cents(spmAdvance)+recovered)/100;
+ return {...t,recovered:recovered/100};
+}
+
+function applySpmRepayment(c,t){
+ const p=c.projects.find(project=>project.key==='SPMCLS');
+ if(!p||t.from!=='SPMCLS'||t.to!=='YG'||t.value!==spmAdvance||!t.bankId||
+    !c.transfers.some(move=>move.id===spmAllocationId)||balanceAtCutoff(c,p,t)<cents(spmAdvance))
+   fail(409,'Saldo atau penerimaan termin akhir SPM-CLS belum sesuai.');
+ const value=cents(spmAdvance);
+ addInternalOut(c,p,value);
+ p.balance=(cents(p.balance)-value)/100;
+ c.projectCash=(cents(c.projectCash)-value)/100;
+ c.ygCash=(cents(c.ygCash)+value)/100;
+ return t;
+}
+
+export function spmManagementStatus(history){
+ const c=history.closing;
+ const allocation=c.transfers.find(t=>t.id===spmAllocationId);
+ const repayment=c.transfers.find(t=>t.id===spmRepaymentId);
+ const candidates=(history.rows??[]).filter(row=>row.project==='SPMCLS'&&row.credit===3449100000&&!row.debit&&
+    row.date>='2026-12-20'&&/\bGEC\b|Global Environment Cent/i.test(row.description)&&
+    /(?:\b(?:akhir|final|ketiga)\b|\b10\s*%)/i.test(row.description));
+ return {allocation:allocation??null,repayment:repayment??null,items:spmItems,total:spmTotal,
+  projectBalance:c.projects.find(p=>p.key==='SPMCLS')?.balance??null,generalSaving:c.ygCash,
+  advance:spmAdvance,remaining:allocation&&!repayment?spmAdvance:0,
+  finalReceipt:candidates.length===1?{id:candidates[0].id,date:candidates[0].date}:null};
+}
+
+export function planSpmManagement(history,user,action){
+ if(!financeOwner(user))fail(403,'Hanya Direktur dapat membukukan alokasi.');
+ const next=structuredClone(history),c=next.closing,position=spmManagementStatus(next);
+ if((action==='spm-management-allocate'&&!c.asOf.startsWith('2026'))||c.entries.length!==c.transactionCount||cents(c.difference)!==0)
+   fail(409,'Register kas belum dapat direkonsiliasi untuk pencatatan ini.');
+ const now=new Date(),base={from:'SPMCLS',actor:user.email,createdAt:now.toISOString(),cutoff:c.transactionCount,
+  date:now.toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'})};
+ if(action==='spm-management-allocate'){
+  applyTransfer(c,{...base,id:spmAllocationId,to:'STAFF',value:spmTotal,advance:spmAdvance,items:spmItems,
+   reason:'SPM-CLS · Manajemen Sep–Nov 2026 · Talangan Saving Umum dikembalikan setelah termin akhir GEC'});
+ }else{
+  if(action!=='spm-management-repay'||!position.finalReceipt||!position.remaining)
+   fail(409,'Termin akhir GEC belum tertaut atau talangan sudah dikembalikan.');
+  applyTransfer(c,{...base,id:spmRepaymentId,to:'YG',value:spmAdvance,bankId:position.finalReceipt.id,
+   reason:'SPM-CLS · Pengembalian talangan Saving Umum dari termin akhir GEC'});
+ }
+ return next;
+}
+
 export function applyTransfer(c,t){
+ if(t.id===spmAllocationId||t.id===spmRepaymentId){
+  if(c.transfers.some(move=>move.id===t.id)||!Number.isInteger(t.cutoff)||t.cutoff<1||t.cutoff>c.entries.length)
+    fail(409,'Pencatatan SPM-CLS sudah ada atau register berubah.');
+  const move=t.id===spmAllocationId?applySpmAllocation(c,t):applySpmRepayment(c,t);
+  c.transfers.push(move);
+  (c.liveTransfers??=[]).push(move);
+  return;
+ }
  if(t.id===reserveId)return applyReserve(c,t);
  if(t.id===arcSalaryId)return applySalary(c,t);
  const projects=c.projects.filter(p=>p.key===t.from);
