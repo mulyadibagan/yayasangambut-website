@@ -11,7 +11,7 @@ const sum=(rows,key)=>rows.reduce((n,r)=>n+cents(r[key]||0),0)/100;
 export function reconcileStaffAllocations(closing,salary,updates){
  const c=structuredClone(closing),s=structuredClone(salary);
  if(!Array.isArray(updates)||updates.length>1000)fail();
- const seen=new Set(),staffRecoveries={};
+ const seen=new Set();
  for(const u of updates){
   if(seen.has(u.index))fail();seen.add(u.index);
   const e=c.entries.find(e=>e.index===u.index);
@@ -32,7 +32,6 @@ export function reconcileStaffAllocations(closing,salary,updates){
   const existing=u.rows.map(r=>s.rows.find(x=>x.savingId===r.savingId));
   if((u.allocations===undefined&&!e.allocations.some(a=>a.bucket==='STAFF_PENDING'))||same(e.allocations,u.allocations)){
    if(existing.some((r,i)=>!sameRow(r,u.rows[i])))fail();
-   if(Array.isArray(e.staffAdvanceRecoveries))staffRecoveries[u.index]=e.staffAdvanceRecoveries;
    continue;
   }
   if(!same(e.allocations,[{bucket:'STAFF_PENDING',amount:e.credit-e.debit}])||existing.some(Boolean))fail();
@@ -63,7 +62,6 @@ export function reconcileStaffAllocations(closing,salary,updates){
   if(e.credit>0&&!e.debit){
    if([...recoveries.values()].reduce((total,amount)=>total+amount,0)!==generalDelta)fail();
    e.staffAdvanceRecoveries=[...recoveries].map(([staff,amount])=>({staff,amount:amount/100}));
-   staffRecoveries[u.index]=e.staffAdvanceRecoveries;
   }
   c.staffCash=(cents(c.staffCash)+reserveDelta)/100;
   c.ygCash=(cents(c.ygCash)+generalDelta)/100;
@@ -81,7 +79,7 @@ export function reconcileStaffAllocations(closing,salary,updates){
  const aggregate=select=>{const m=new Map();for(const r of s.rows){const label=select(r),v=m.get(label)||{label,amount:0,recordCount:0};v.amount+=r.claimAmount;v.recordCount++;m.set(label,v);}return [...m.values()].sort((a,b)=>b.amount-a.amount||a.label.localeCompare(b.label));};
  s.byStaff=aggregate(r=>r.staff);s.byProject=aggregate(r=>r.projectGroup);s.byYear=aggregate(r=>String(r.year));
  const groups=new Map();for(const r of s.rows.filter(r=>r.claimAmount!==0)){const k=[r.year,r.projectGroup,r.project,r.staff].join('|'),v=groups.get(k)||{staff:r.staff,project:r.project,projectGroup:r.projectGroup,year:r.year,amount:0,recordCount:0};v.amount+=r.claimAmount;v.recordCount++;groups.set(k,v);}s.grouped=[...groups.values()];
- return {closing:c,salary:s,staffRecoveries};
+ return {closing:c,salary:s};
 }
 
 function replaceOnce(source,from,to){if(source.includes(to))return source;if(source.split(from).length!==2)fail();return source.replace(from,()=>to);}
@@ -153,5 +151,5 @@ export async function applyPrivateReconciliationUpdates(root,config){
   :mappedTable;
  for(const [file,value] of Object.entries(writes))await writeFile(resolve(root,file),value);
  console.log('Private reconciliation verified; bank entries preserved and staff reserves reconcile.');
- return result.staffRecoveries;
+ return Object.fromEntries(result.closing.entries.filter(e=>Array.isArray(e.staffAdvanceRecoveries)).map(e=>[e.index,e.staffAdvanceRecoveries]));
 }
