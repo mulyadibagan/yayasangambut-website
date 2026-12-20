@@ -246,3 +246,17 @@ test('journal dates come from payment, PJUM approval in WIB, and linked bank mov
  assert.equal(withoutApproval.at(-1).stage,'Realisasi PJUM');
  assert.equal(withoutApproval.at(-1).date,undefined);
 });
+
+test('a named posted workflow refund matches one credit without changing approval status',()=>{
+ const workflow={...row,status:'pjum_submitted',settlement_reference:null,
+  report:JSON.stringify({report_date:'2026-11-17',report_number:'01/YG_ARC3/11/2026',total:80,items:[{subtotal:80}]})};
+ const journal={bankId:'2026:3',date:'2026-11-17',project:'ARC3',amount:2000,
+  stage:'Pengembalian sisa UM · PJUM 01/YG_ARC3/11/2026'};
+ const history={...bank,rows:bank.rows.map(b=>b.id===journal.bankId?{...b,date:journal.date}:b),
+  workflowRefundJournals:[journal]};
+ const request=h=>integrateFinance([],[workflow],h).projects.find(p=>p.id==='ARC3').requests[0];
+ assert.equal(request(history).refund,2000);
+ assert.equal(request(history).approved,0);
+ assert.equal(request(history).unaccounted,0);
+ assert.equal(request({...history,workflowRefundJournals:[{...journal,stage:'Pengembalian sisa UM lainnya'}]}).refund,0);
+});

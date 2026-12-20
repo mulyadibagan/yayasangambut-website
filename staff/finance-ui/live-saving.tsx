@@ -7,7 +7,7 @@ type Part={bucket:string;amount:number};
 type Entry={index:number;date:string;description:string;debit:number;credit:number;allocations:Part[];bankAllocations?:Part[]};
 type StaffLine={id:string;name:string;wage:number;position:number;opening:number;allocation:number;paid:number;usage:number;due:number;thr:number;review:boolean;free:number;through:string|null;end?:string};
 type StaffPlan={month:string;rows:StaffLine[];obligation:number;reserve:number;free:number};
-type Snapshot={payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number}[]};
+type Snapshot={payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number;bookedAdvance?:number}[]};
 export const SavingContext=createContext<Snapshot|null>(null);
 export function useSavingSnapshot(){
  return useRegisterFeed<Snapshot|null>('/finance/bank/api?view=saving-detail',null,true);
@@ -27,7 +27,7 @@ export function LiveSaving({children}:{children:ReactNode}){
  return <div style={{minWidth:0,overflowWrap:'anywhere'}}>
  <h2>Saving umum YG tersedia</h2><strong>{money(cash.generalAvailable)}</strong>
  <p>Per {data.asOf} · {data.transactionCount} mutasi Mandiri · <a href="/finance/journal?view=rekonsiliasi-bank&mutasi=semua">Periksa jurnal</a></p>
- <p>Saldo sebelum talangan proyek {money(data.generalSaving)} − talangan proyek {money(cash.projectAdvance)}. Talangan gaji sudah diperhitungkan.</p>
+ <p>Talangan proyek belum kembali {money(cash.projectAdvance)}. Saldo tersedia sudah memperhitungkan transfer talangan yang dibukukan.</p>
  {Math.round(cash.totalCash*100)!==Math.round(data.bankClosing*100)&&<p role="alert">Periksa selisih alokasi terhadap saldo Mandiri.</p>}
  <h3>Mutasi bank Saving Umum</h3>
  <p>Alokasi internal memengaruhi saldo tersedia secara terpisah. PJUM tidak menambah pengeluaran bank.</p>

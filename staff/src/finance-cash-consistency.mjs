@@ -15,9 +15,18 @@ export async function financeCashConsistency(env,history){
  const matches=claimBankLinks(history.rows,paid,(row,claim)=>
   financeProject(row.project)===financeProject(String(claim.allocation??'').split('·')[0].trim()));
  const {asOf,bankClosing}=history.closing;
+ const documentIssues=docs.warnings.filter(w=>!/^\d{4}$/.test(w.id));
+ const historicalIssues=docs.warnings.filter(w=>/^\d{4}$/.test(w.id));
+ const records=new Map(docs.records.map(record=>[record.id,record]));
+ const advanceDetails=documentIssues.map(({id,reason})=>{
+  const record=records.get(id);
+  return {id,reason,number:record?.documentNumber||record?.pjumNumber||id,title:record?.title||null,
+   url:record?.workflowId?'/finance/advances?id='+encodeURIComponent(record.workflowId):null};
+ });
  return {asOf,registerBalance:Math.round(bankClosing*100),bookBalance:journal.bookBalance,difference:journal.difference,
   openBankRows:journal.remaining,unlinkedJournalCount:journal.unlinkedJournalCount,
   projectIssues:projects.filter(p=>!p.matched).map(p=>p.key),
-  advanceIssues:docs.warnings.length+docs.allocationIssues.length,
+  advanceIssues:documentIssues.length+docs.allocationIssues.length,advanceDetails,historicalIssues,
+  allocationIssueCount:docs.allocationIssues.length,
   unmatchedPaidClaims:[...matches.values()].filter(match=>!match.row).length};
 }

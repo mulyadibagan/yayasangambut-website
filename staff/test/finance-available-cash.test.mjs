@@ -24,3 +24,13 @@ test('preserves cents and does not clamp an organizational deficit to zero',()=>
  assert.equal(availableCash({generalSaving:0.1,salaryReserve:0.2},[{balance:-0.3}]).totalCash,0);
  assert.equal(availableCash({generalSaving:5,salaryReserve:20},[{balance:-10}]).generalAvailable,-5);
 });
+
+test('shows the booked SPM-CLS advance without deducting it again from general cash',()=>{
+ const position={generalSaving:337405573.19,salaryReserve:385672000};
+ const others={balance:76757300};
+ const result=availableCash(position,[{balance:0,bookedAdvance:1196000},others]);
+ assert.equal(result.projectAdvance,1196000);
+ assert.equal(result.generalAvailable,337405573.19);
+ assert.equal(result.totalCash,799834873.19);
+ assert.equal(availableCash(position,[{balance:0,bookedAdvance:0},others]).projectAdvance,0);
+});

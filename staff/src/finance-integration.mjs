@@ -316,6 +316,20 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
      continue;
     }
    }
+   // A posted Bank → UM journal can substantiate a workflow refund only when
+   // it explicitly names the document and its linked bank credit agrees.
+   if(r.workflowId&&um.workflowId===r.workflowId){
+    const numbers=[r.documentNumber,um.documentNumber].map(norm).filter(n=>n.length>=10);
+    const journals=(history?.workflowRefundJournals||[]).filter(j=>j.amount===expected&&
+     financeProject(j.project)===g.id&&numbers.some(n=>norm(j.stage).includes(n)));
+    const bank=journals.length===1&&history.rows.filter(b=>bankIdentity(b.id)===bankIdentity(journals[0].bankId)&&
+     !b.dateIssue&&b.date===journals[0].date&&financeProject(b.project)===g.id&&b.credit===expected&&!b.debit);
+    if(bank&&bank.length===1&&!usedRefunds.has(bank[0].id)&&!allocatedReturns.has(bank[0].id)){
+     addSettlement('refund',r,expected,bank[0].date,bank[0].reference);
+     usedRefunds.add(bank[0].id);
+     continue;
+    }
+   }
    const links=(history?.verifiedReturns||[]).filter(l=>(l.pjumId===r.id||redirect.get(l.pjumId)===r.id)&&(l.umId===um.id||redirect.get(l.umId)===um.id)&&financeProject(l.project)===g.id);
    let validated=0;
    for(const link of links){
@@ -393,8 +407,10 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
  const sourceMetadata=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_archive_metadata_v1'").first();
  const history=register===undefined?(setting?JSON.parse(setting.setting_value):null):structuredClone(register);
  if(history){
-  const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE (setting_key GLOB 'journal_bank_note:*' AND (json_type(setting_value, '$.parts')='array' OR json_extract(setting_value,'$.text') LIKE 'Setoran PJUM gabungan | %')) OR (setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.kind')='opening-return')").first();
+  const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE (setting_key GLOB 'journal_bank_note:*' AND (json_type(setting_value, '$.parts')='array' OR json_extract(setting_value,'$.text') LIKE 'Setoran PJUM gabungan | %')) OR (setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.kind') IN ('opening-return','manual-bank'))").first();
   const bankNotes=JSON.parse(notes?.allocations||'[]').map(n=>JSON.parse(n));
+  history.workflowRefundJournals=bankNotes.filter(n=>n?.kind==='manual-bank'&&n.posted===true&&bankIdentity(n.bankId)&&
+   n.debit==='1102 · Bank'&&/^117(?:\s|$)/.test(n.credit)&&/^Pengembalian sisa UM\b/i.test(n.stage));
   history.openingReturns=bankNotes.filter(n=>n?.kind==='opening-return'&&n.posted===true);
   history.groupNotes=bankNotes.filter(n=>!n?.parts&&n?.text?.startsWith('Setoran PJUM gabungan | '));
   history.allocations=bankNotes.filter(n=>Array.isArray(n?.parts)&&financeOwner({role:'admin',email:n.by}));
