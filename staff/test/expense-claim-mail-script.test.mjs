@@ -30,4 +30,11 @@ test('the claim mail handler sends one message per event and retains the return 
   const returned = {...review, decision: 'return', notificationKey: 'kpb:2:return', note: 'Lengkapi kuitansi.'};
   assert.equal(context.sendExpenseClaimUpdate_(returned).sent, true);
   assert.match(messages[1][2], /Lengkapi kuitansi\./);
+  const submitted = {...review, decision: 'submit', notificationKey: 'kpb:2:submit',
+    actor: review.recipient, recipient: review.actor};
+  assert.equal(context.sendExpenseClaimUpdate_(submitted).sent, true);
+  assert.equal(context.sendExpenseClaimUpdate_(submitted).sent, true);
+  assert.equal(messages.length, 3);
+  assert.equal(messages[2][0], review.actor);
+  assert.match(messages[2][1], /mohon pemeriksaan/);
 });
