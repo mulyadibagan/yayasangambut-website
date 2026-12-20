@@ -122,6 +122,12 @@ function applySpmRepayment(c,t){
  return t;
 }
 
+export function spmAdvanceOutstanding(closing){
+ const transfers=closing.transfers??[];
+ const allocation=transfers.find(move=>move.id===spmAllocationId);
+ return allocation&&!transfers.some(move=>move.id===spmRepaymentId)?allocation.advance:0;
+}
+
 export function spmManagementStatus(history){
  const c=history.closing;
  const allocation=c.transfers.find(t=>t.id===spmAllocationId);
@@ -131,7 +137,7 @@ export function spmManagementStatus(history){
     /(?:\b(?:akhir|final|ketiga)\b|\b10\s*%)/i.test(row.description));
  return {allocation:allocation??null,repayment:repayment??null,items:spmItems,total:spmTotal,
   projectBalance:c.projects.find(p=>p.key==='SPMCLS')?.balance??null,generalSaving:c.ygCash,
-  advance:spmAdvance,remaining:allocation&&!repayment?spmAdvance:0,
+  advance:spmAdvance,remaining:spmAdvanceOutstanding(c),
   finalReceipt:candidates.length===1?{id:candidates[0].id,date:candidates[0].date}:null};
 }
 

@@ -2,7 +2,7 @@
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
-type Project={key:string;opening:number;incoming:number;outgoing:number;internal:number;closeout:number;balance:number;matched:boolean;rows:Entry[]};
+type Project={key:string;opening:number;incoming:number;outgoing:number;internal:number;closeout:number;balance:number;matched:boolean;rows:Entry[];fundingPosition?:{outstanding:number;net:number}};
 type Report={asOf:string;projects:Project[]};
 const format=new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
 const money=(n:number)=>(n<0?'−':'')+'Rp'+format.format(Math.abs(n)/100);
@@ -66,7 +66,11 @@ export function ProjectCash({state}:{state:State}){
  if(p.internal)metrics.push(['Alokasi internal bersih',p.internal]);
  if(p.closeout)metrics.push(['Dipindahkan ke saving umum',-p.closeout]);
  return <section data-source="register" className={'cash-register '+(archive||p.key==='APRIL'?'':'cash-current')} aria-label={'Lembar Kas '+name}>
-  <div className="cash-title yg-balance"><div><h3>{name}{p.closeout>0&&p.balance===0&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>Saldo proyek</small><strong>{money(p.balance)}</strong></div></div>
+  <div className="cash-title yg-balance"><div><h3>{name}{p.closeout>0&&p.balance===0&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>{p.fundingPosition?'Kas tersedia':'Saldo proyek'}</small><strong>{money(p.balance)}</strong></div></div>
+  {p.fundingPosition&&<div className="cash-metrics" aria-label="Posisi bersih pendanaan SPM-CLS">
+   <div>Talangan Saving Umum belum kembali<b>{money(p.fundingPosition.outstanding)}</b></div>
+   <div>Posisi bersih setelah talangan<b>{money(p.fundingPosition.net)}</b></div>
+  </div>}
   {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
   <div className="cash-metrics yg-totals">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
   {difference!==0&&<p role="alert">Selisih antara perhitungan mutasi dan saldo register {money(difference)}. Periksa Lembar Kas.</p>}
