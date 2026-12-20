@@ -11,7 +11,7 @@ type BankEntry={index:number;date:string;description?:string;reference:string;de
 type Preview={rows:Line[];projects:{key:string;label:string}[];revision:string};
 type History={rows:unknown[];coverage:unknown[];to:string};
 
-function useRegisterFeed<T>(url:string,initial:T,closingOnly=false):T{
+export function useRegisterFeed<T>(url:string,initial:T,closingOnly=false):T{
  const [value,setValue]=useState(initial);
  useEffect(()=>{
   const controller=new AbortController();

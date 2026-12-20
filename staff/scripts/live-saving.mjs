@@ -1,0 +1,48 @@
+import {readFile,writeFile,copyFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+
+export async function installLiveSaving(root){
+ const app=f=>resolve(root,'app',f+'.tsx');
+ const read=f=>readFile(app(f),'utf8');
+ const patch=(s,a,b)=>{
+  if(s.split(a).length!==2)throw Error('Saving view anchor changed: '+a.slice(0,36));
+  return s.replace(a,()=>b);
+ };
+ let w=await read('reconciliation-workspace'),d=await read('fund-balance-details');
+ if(w.includes('useSavingSnapshot'))return;
+ w=patch(w,'import PendingStaffAllocation',"import {useSavingSnapshot,SavingContext} from './live-saving';\nimport PendingStaffAllocation");
+ w=patch(w,' const linked=linkedSystemPosition(salaryRows);',` const bankSnapshot=useSavingSnapshot();
+ const archivedPosition=linkedSystemPosition(salaryRows);
+ const linked=bankSnapshot?{...archivedPosition,...bankSnapshot,bank:bankSnapshot.bankClosing,ygAdvance:bankSnapshot.staffAdvance}:archivedPosition;`);
+ w=patch(w,' const cash=availableCash(linked,audit.projects);',' const cash=availableCash(linked,bankSnapshot?.projects??audit.projects);');
+ const main='<main className="recon-workspace" data-tab={tab}>';
+ w=patch(w,main,'<SavingContext.Provider value={bankSnapshot}>'+main);
+ w=patch(w,'</main>','</main></SavingContext.Provider>');
+ const a=w.indexOf(main),b=w.indexOf('</main>',a);
+ w=w.slice(0,a)+w.slice(a,b).replace(/\baudit\.(asOf|bankClosing|transactionCount|entries)\b/g,'(bankSnapshot?.$1 as typeof audit.$1 | undefined ?? audit.$1)')+w.slice(b);
+ d=patch(d,"import PendingStaffAllocation","import {LiveSaving} from './live-saving';\nimport PendingStaffAllocation");
+ const h=d.indexOf('<h2>Saving umum YG tersedia</h2>');
+ const panels=[...d.slice(0,h).matchAll(/<(section|article|div)\b[^>]*>/g)].reverse();
+ let found=false;
+ for(const tag of panels){
+  const body=tag.index+tag[0].length;
+  const tags=new RegExp('</?'+tag[1]+'\\b[^>]*>','g');
+  tags.lastIndex=body;
+  let depth=1,m;
+  while((m=tags.exec(d))){
+   if(m[0].startsWith('</'))depth--;
+   else if(!m[0].endsWith('/>'))depth++;
+   if(!depth)break;
+  }
+  if(!m||m.index<h)continue;
+  const legacy=d.slice(body,m.index);
+  if(!legacy.includes('Saldo jurnal sebelum talangan proyek')||legacy.includes('Dana proyek tersedia</h2>'))continue;
+  d=d.slice(0,body)+'<LiveSaving>'+legacy+'</LiveSaving>'+d.slice(m.index);
+  found=true;
+  break;
+ }
+ if(!found)throw Error('Missing Saving panel');
+ await copyFile(new URL('../finance-ui/live-saving.tsx',import.meta.url),app('live-saving'));
+ await writeFile(app('reconciliation-workspace'),w);
+ await writeFile(app('fund-balance-details'),d);
+}
