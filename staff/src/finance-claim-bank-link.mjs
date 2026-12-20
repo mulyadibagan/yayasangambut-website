@@ -16,7 +16,7 @@ export function claimBankLinks(rows,claims,inScope){
    const id=physical(row);
    if(!id||row.credit||row.debit!==claim.amount*100||!inScope(row,claim))continue;
    if(claim.payment_date&&row.date!==claim.payment_date)continue;
-   const matchesRef=!!ref&&[row.id,id,row.reference].some(value=>reference(value)===ref);
+   const matchesRef=!!ref&&ref!=='-'&&[row.id,id,row.reference].some(value=>reference(value)===ref);
    if(!matchesRef&&!token?.test(row.description??''))continue;
    matches.set(id,row);
   }
