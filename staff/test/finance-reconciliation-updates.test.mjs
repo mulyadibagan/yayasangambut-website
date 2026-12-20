@@ -29,7 +29,7 @@ test('captures the bank-verified recovery per staff and retains it on replay',()
  Object.assign(update,closing.entries[0],{allocations:[{bucket:'STAFF',amount:2},{bucket:'YG',amount:10}]});
  Object.assign(update.rows[0],{sourceType:'DONATION_CONFIRMED',claimAmount:12,paidAmount:0});
  const result=reconcileStaffAllocations(closing,salary,[update]);
- assert.deepEqual(result.staffRecoveries,{0:[{staff:'Example',amount:10}]});
+ assert.deepEqual(result.closing.entries[0].staffAdvanceRecoveries,[{staff:'Example',amount:10}]);
  assert.deepEqual(reconcileStaffAllocations(result.closing,result.salary,[update]),result);
  assert.equal(result.closing.difference,0);
 });
