@@ -5,7 +5,9 @@ import {availableCash} from './available-cash.js';
 
 type Part={bucket:string;amount:number};
 type Entry={index:number;date:string;description:string;debit:number;credit:number;allocations:Part[];bankAllocations?:Part[]};
-type Snapshot={entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number}[]};
+type StaffLine={id:string;name:string;wage:number;position:number;opening:number;allocation:number;paid:number;usage:number;due:number;thr:number;review:boolean;free:number;through:string|null;end?:string};
+type StaffPlan={month:string;rows:StaffLine[];obligation:number;reserve:number;free:number};
+type Snapshot={payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number}[]};
 export const SavingContext=createContext<Snapshot|null>(null);
 export function useSavingSnapshot(){
  return useRegisterFeed<Snapshot|null>('/finance/bank/api?view=saving-detail',null,true);
@@ -35,4 +37,44 @@ export function LiveSaving({children}:{children:ReactNode}){
  <div style={{flex:'1 1 230px'}}><a href={'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+data.asOf.slice(0,4)+':'+e.index}>{e.date}</a><br/>{e.description}</div>
  <strong>{e.sen>0?'Masuk':'Keluar'} {money(Math.abs(e.sen)/100)}</strong></div>)}
  {archive}</div>;
+}
+
+const periodLabel=(period:string)=>new Date(period+'-01T00:00:00Z').toLocaleDateString('id-ID',{month:'short',year:'numeric',timeZone:'UTC'});
+const rp=(amount:number)=>money(amount).replace(/,00$/,'');
+export function LiveStaffSaving(){
+ const snapshot=useContext(SavingContext);
+ const plan=snapshot?.payroll;
+ const report=<a href="/finance/payroll/report">Laporan pembayaran dan alokasi staf ↗</a>;
+ if(!snapshot||!plan)return <div role="status"><h2>Saving gaji</h2><p>{snapshot?'Rincian belum terverifikasi. Periksa akses atau rekonsiliasi pada laporan.':'Memuat alokasi terbaru…'}</p>{report}</div>;
+ const columns=['Staf','Saldo aktual','Gaji / bulan','Kewajiban gaji','Cadangan THR','Sisa proyeksi','Cukup sampai'];
+ return <div className="yg-staff-plan">
+ <style>{`
+ .yg-staff-plan{min-width:0;max-width:100%;overflow-wrap:anywhere}
+ .yg-staff-plan .yg-plan-row{display:grid;grid-template-columns:1.5fr repeat(6,minmax(0,1fr));gap:8px;padding:14px 4px;border-bottom:1px solid #d4e1db;align-items:start;font-size:13px;font-variant-numeric:tabular-nums}
+ .yg-staff-plan .yg-plan-row>div:not(:first-child){text-align:right}
+ .yg-staff-plan .yg-plan-head{background:#e7f3ef;color:#164737;font-weight:650}
+ .yg-staff-plan .yg-plan-row small{display:block;margin-top:4px}
+ .yg-staff-plan .yg-plan-label{display:none}
+ .yg-staff-plan summary{cursor:pointer;font-weight:650}
+ @media(max-width:1080px){
+ .yg-staff-plan .yg-plan-head{display:none}
+ .yg-staff-plan .yg-plan-data{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px 4px}
+ .yg-staff-plan .yg-plan-data>div:first-child{grid-column:1/-1}
+ .yg-staff-plan .yg-plan-data>div:not(:first-child){text-align:left}
+ .yg-staff-plan .yg-plan-label{display:block;color:#49645b;font-size:12px}
+ }`}</style>
+ <h2>Saving gaji tercatat</h2><strong>{rp(snapshot.salaryReserve)}</strong>
+ <p>Per {snapshot.asOf} · {report}</p>
+ <p>Kewajiban hingga {periodLabel(plan.month)} <b>{rp(plan.obligation)}</b> · THR <b>{rp(plan.reserve)}</b> · Sisa proyeksi <b>{rp(plan.free)}</b></p>
+ <div role="table" aria-label="Ketahanan gaji per staf">
+ <div role="row" className="yg-plan-row yg-plan-head">{columns.map(c=><div role="columnheader" key={c}>{c}</div>)}</div>
+ {plan.rows.map(r=><div role="row" className="yg-plan-row yg-plan-data" key={r.id}>
+ <div role="cell"><details><summary>{r.name}</summary><small>Awal {rp(r.opening)}<br/>Alokasi {rp(r.allocation)}<br/>Dibayar {rp(r.paid)}<br/>Penggunaan {rp(r.usage)}</small></details></div>
+ {[rp(r.position),rp(r.wage),rp(r.due),rp(r.thr),rp(r.free),r.through?periodLabel(r.through):r.wage?'Belum cukup':'Tidak aktif'].map((v,i)=>
+ <div role="cell" key={i}><span className="yg-plan-label">{columns[i+1]}</span>{v}
+ {i===3&&r.review&&<small>Estimasi sementara</small>}
+ {i===5&&r.end&&r.end===r.through&&<small>Akhir kerja</small>}</div>)}
+ </div>)}</div>
+ <p>Saldo aktual menjumlahkan posisi positif. Klik nama untuk rincian. Proyeksi per staf memakai gaji penuh dan asumsi THR dari Gaji Tim, tanpa memakai saving umum. Pembayaran yang sudah tercatat tidak dicadangkan lagi.</p>
+ </div>;
 }
