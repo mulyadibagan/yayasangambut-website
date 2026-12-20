@@ -483,9 +483,17 @@ export async function advancesRoute(req,env,u,ctx){
   const sources=await Promise.all(pages.map(async p=>{const file=await q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND id=? AND purpose='pjum'",row.id,p.file_id).first();if(!file||!['application/pdf','image/jpeg','image/png'].includes(file.mime))fail(400,'Pilih PDF atau gambar bukti PJUM.');if(file.pages&&p.page>file.pages)fail(400,'Halaman tidak ada pada bukti.');const cached=await q(env,'SELECT result FROM yg_advance_ocr WHERE request_id=? AND file_id=? AND page=?',row.id,file.id,p.page).first();return {...p,file,previous:cached?JSON.parse(cached.result):null,cached:cached&&!JSON.parse(cached.result).error&&JSON.parse(cached.result).receipt_number_engine==='header-crop-v1'&&String(JSON.parse(cached.result).receipt_no||'').trim()?JSON.parse(cached.result):null};}));
   const pending=sources.filter(p=>!p.cached);if(!pending.length)return json(await detail(env,row));
   const results=await Promise.all(pending.map(async p=>{const object=await env.MEDIA.get(p.file.storage_key);if(!object)fail(404,'Berkas bukti belum tersedia.');const raw=object.arrayBuffer?await object.arrayBuffer():await new Response(object.body).arrayBuffer();return {file_id:p.file_id,page:p.page,result:await scanReceipt(env,new Uint8Array(raw),p.file.mime,p.page,p.previous)};}));
-  const at=now(),event=crypto.randomUUID();
-  const out=await env.DB.batch([q(env,'UPDATE yg_advance_requests SET version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?',event,at,row.id,row.version),...results.map(p=>q(env,'INSERT INTO yg_advance_ocr(request_id,file_id,page,result,created_at) SELECT id,?,?,?,? FROM yg_advance_requests WHERE id=? AND last_event=? ON CONFLICT(request_id,file_id,page) DO UPDATE SET result=excluded.result,created_at=excluded.created_at',p.file_id,p.page,JSON.stringify(p.result),at,row.id,event)),q(env,'INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,?,version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?',event,u.email,'receipt_read',JSON.stringify({pages:results}),row.id,event)]);if(!out[0].meta.changes)fail(409,'Draf telah berubah. Muat ulang.');
-  return json(await detail(env,await read(env,row.id)));
+  // The OCR result belongs to the immutable file and page, not to a draft revision.
+  const at=now();
+  for(let attempt=0;attempt<5;attempt++){
+   const latest=await read(env,row.id);
+   if(!uploadAllowed(u,latest,'pjum')&&!advanceFinance(u))fail(403,'Pembacaan bukti tidak tersedia pada tahap ini.');
+   if(!['disbursed','pjum_draft','pjum_returned','pjum_submitted'].includes(latest.status))fail(409,'Tahap PJUM telah berubah.');
+   const event=crypto.randomUUID();
+   const out=await env.DB.batch([q(env,'UPDATE yg_advance_requests SET version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?',event,at,row.id,latest.version),...results.map(p=>q(env,'INSERT INTO yg_advance_ocr(request_id,file_id,page,result,created_at) SELECT id,?,?,?,? FROM yg_advance_requests WHERE id=? AND last_event=? ON CONFLICT(request_id,file_id,page) DO UPDATE SET result=excluded.result,created_at=excluded.created_at WHERE yg_advance_ocr.created_at < excluded.created_at',p.file_id,p.page,JSON.stringify(p.result),at,row.id,event)),q(env,'INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,?,version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?',event,u.email,'receipt_read',JSON.stringify({pages:results}),row.id,event)]);
+   if(out[0].meta.changes)return json(await detail(env,await read(env,row.id)));
+  }
+  fail(409,'Draf telah berubah. Muat ulang.');
  }
  if(action==='title'&&req.method==='POST'){
   if(!own(u,row)||row.status!=='submitted')fail(403,'Hanya pengaju dapat memperbaiki nama kegiatan saat pemeriksaan UM.');
