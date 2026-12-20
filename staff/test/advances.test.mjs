@@ -31,10 +31,10 @@ test('end-to-end UM, PJUM and refund with finance review, immutable evidence and
  row=await body(await call(env,'staff','/'+id+'/submit','POST',{version:row.version}));
  await reject(()=>call(env,'director','/'+id+'/approve','POST',{version:row.version}),409);
  row=await body(await call(env,'finance','/'+id+'/check','POST',{version:row.version}));row=await body(await call(env,'director','/'+id+'/approve','POST',{version:row.version}));
- const approvalEmail=JSON.parse(db.prepare('SELECT payload FROM yg_pjum_review_emails WHERE request_id=?').get(id).payload);
+ const approvalEmail=JSON.parse(db.prepare("SELECT payload FROM yg_pjum_review_emails WHERE request_id=? AND json_extract(payload,'$.action')='sendUmApproval'").get(id).payload);
  assert.equal(approvalEmail.action,'sendUmApproval');assert.equal(approvalEmail.requestId,id);assert.match(approvalEmail.notificationKey,/^um:/);
  await reject(()=>call(env,'director','/'+id+'/approve','POST',{version:row.version}),409);
- assert.equal(db.prepare('SELECT count(*) AS total FROM yg_pjum_review_emails WHERE request_id=?').get(id).total,1);
+ assert.equal(db.prepare('SELECT count(*) AS total FROM yg_pjum_review_emails WHERE request_id=?').get(id).total,2);
  await reject(()=>call(env,'finance','/'+id+'/disburse','POST',{version:row.version,date:'2026-11-01',reference:'BANK-1'}),400);
  row=await upload(env,'finance',row,'payment');row=await body(await call(env,'finance','/'+id+'/disburse','POST',{version:row.version,date:'2026-11-01',reference:'BANK-1'}));
  assert.equal(row.status,'disbursed');const before=row.version;
@@ -45,7 +45,7 @@ test('end-to-end UM, PJUM and refund with finance review, immutable evidence and
  const submission=JSON.parse(db.prepare("SELECT payload FROM yg_pjum_review_emails WHERE request_id=? AND json_extract(payload,'$.action')='sendPjumSubmission'").get(id).payload);
  assert.equal(submission.recipient,users.finance.email);assert.equal(submission.requestId,id);
  assert.match(submission.notificationKey,/^pjum:/);
- row=await body(await call(env,'finance','/'+id+'/report_check','POST',{version:row.version,evidence_reviewed:true,note:'Bukti dan tanda tangan telah diperiksa.'}));assert.deepEqual(db.prepare('SELECT payload FROM yg_pjum_review_emails WHERE request_id=?').all(id).map(r=>JSON.parse(r.payload).action).sort(),['sendPjumReview','sendPjumSubmission','sendUmApproval']);row=await body(await call(env,'director','/'+id+'/report_approve','POST',{version:row.version}));assert.equal(row.status,'settlement');
+ row=await body(await call(env,'finance','/'+id+'/report_check','POST',{version:row.version,evidence_reviewed:true,note:'Bukti dan tanda tangan telah diperiksa.'}));assert.deepEqual(db.prepare('SELECT payload FROM yg_pjum_review_emails WHERE request_id=?').all(id).map(r=>JSON.parse(r.payload).action).sort(),['notifyUmReview','sendPjumReview','sendPjumSubmission','sendUmApproval']);row=await body(await call(env,'director','/'+id+'/report_approve','POST',{version:row.version}));assert.equal(row.status,'settlement');
  row=await upload(env,'finance',row,'settlement');await reject(()=>call(env,'finance','/'+id+'/settle','POST',{version:row.version,date:'2026-11-02',reference:'RETURN-1',amount:1}),400);
  row=await body(await call(env,'finance','/'+id+'/settle','POST',{version:row.version,date:'2026-11-02',reference:'RETURN-1',amount:200000}));assert.equal(row.status,'closed');assert.equal(row.files.length,3);assert.equal(row.events.length,row.version);assert.equal(db.prepare('SELECT amount FROM finance_transactions').get().amount,123);
  await reject(()=>upload(env,'staff',row,'pjum'),403);
