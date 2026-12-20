@@ -8,6 +8,35 @@ const openingReportReturns=new Map([
  ['PJUM-2025-SPM25-04',{parent:'UM-2025-023',bank:'2026:2',project:'SPM25'}]
 ]);
 
+// Source correspondence reviewed against the official report or the newer email.
+const pjumArchiveLinks=[
+ ['MAIL-19FD52ADE35C9726','19fd52ade35c9726','PJUM-2026-EMAIL-023'],
+ ['MAIL-19FDD35363389C4F','19fdd35363389c4f','PJUM-2026-EMAIL-024'],
+ ['MAIL-1A0FAF92FD3BA15B','1a0faf92fd3ba15b','PJUM-2026-SPMCLS-04'],
+ ['MAIL-1A1E9A78B3A39A0C','1a1e9a78b3a39a0c','PJUM-WORKFLOW-113d9d19-1155-466c-baff-706f759aa73b'],
+ ['MAIL-1A1ED70F8A4B54FF','1a1ed70f8a4b54ff','PJUM-WORKFLOW-60e4cc07-7c88-406a-bf99-d5a78a8b90dc'],
+ ['MAIL-1A20BADDB66D2E8B','1a293073c129cdc1','PJUM-WORKFLOW-3a225c65-206f-4082-9f85-0c5c73798c89'],
+ ['MAIL-1A234AE3A5A3BF80','1a234ae3a5a3bf80','PJUM-EMAIL-1a23147a3523e601'],
+ ['MAIL-1A241700B7B1D655','1a241700b7b1d655','MAIL-1A25BBA2C98F977A'],
+ ['MAIL-1A24171DCD6682D3','1a24171dcd6682d3','MAIL-1A25BBA2C98F977A'],
+ ['MAIL-1A292C007A600344','1a292c007a600344','PJUM-WORKFLOW-b4397146-3c90-42a0-993e-289c778374a7']
+];
+
+function applyVerifiedPjumArchiveLinks(records){
+ for(const [id,email,targetId] of pjumArchiveLinks){
+  const row=records.get(id),target=records.get(targetId);
+  if(row?.type==='PJUM'&&!row.parentUmId&&row.sourceEmailId===email&&target?.type==='PJUM')
+   row.archiveCopyOf=targetId;
+ }
+ const report=records.get('PJUM-2026-EMAIL-008'),advance=records.get('UM-2025-013');
+ // Email 19e627e4a97a6e67 names Termin 2 and the report agrees with the original UM.
+ if(report?.type==='PJUM'&&!report.parentUmId&&report.sourceEmailId==='19e627e4a97a6e67'&&
+    advance?.type==='UM'&&advance.sourceEmailId==='198a121cce516521'&&
+    cents(report.actualAmount??report.amount)===3000000000&&cents(advance.amount)===3000000000&&
+    ![...records.values()].some(row=>row.type==='PJUM'&&row.parentUmId===advance.id&&!row.archiveCopyOf))
+  report.parentUmId=advance.id;
+}
+
 const parse=v=>typeof v==='string'?JSON.parse(v):v;
 const norm=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const aliases={arc3:'ARC3',aramcophase3:'ARC3',aramcophaseiii:'ARC3',spmcls:'SPMCLS',spmclsriau:'SPMCLS',ppcf:'PPCF',ppcfpematangduku:'PPCF',penabulu:'PENABULU',penabulusmallgrants:'PENABULU',maearth:'MAEARTH',resto:'RESTO',restorasiimboputui:'RESTO',april:'APRIL',aprilgroup:'APRIL',aprildayun:'APRIL',dayunapril:'APRIL',core26:'CORE26',akcf26:'CORE26',aliansikolibricorefund2026:'CORE26',core25:'AK_CORE_2025',akcore2025:'AK_CORE_2025',aliansikolibricorefund2025:'AK_CORE_2025',spm25:'SPM25',spm2025:'SPM25',bpdpks:'BPDPKS',yg:'YG',sav:'YG',savingumumyg:'YG',operasionalyayasan:'YG'};
@@ -238,12 +267,13 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
   }
   records.set(id,{...previousReport,id,type:'PJUM',code:[...new Set((report.items||[]).map(i=>i.activity_code).filter(Boolean))].join(', '),parentUmId:parentId,title:p.activity,project,submitter:row.creator_name,amount:row.actual,actualAmount:row.actual,advanceAmount:row.total,balance:row.total-row.actual,documentNumber:report.report_number||number,submittedAt:report.report_date,workflowId:row.id,workflowStatus:row.status,submissionVerified:submitted,approvalDate:approved?approvalDates.get(row.id):null,status:approved?'Disetujui':row.status==='pjum_checked'?'Menunggu Persetujuan':row.status==='pjum_submitted'?'Dilaporkan ke Riena':row.status==='pjum_returned'?'Perlu Revisi':'Draf',documentUrl:previousReport?.documentUrl||'/finance/advances?id='+row.id,settlementReference:row.status==='closed'?row.settlement_reference:null});
  }
+ applyVerifiedPjumArchiveLinks(records);
  const list=[...records.values()],groups=new Map(),usedRefunds=new Set(),allocatedReturns=new Map();
  const allocationIssues=[];
  const matchedArchives=archiveMatches(list,history,financeProject,new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),allocationIssues);
  const group=value=>{const id=financeProject(value);if(!groups.has(id))groups.set(id,{id,umPaid:0,pjumApproved:0,pjumUnderReview:0,pjumDraft:0,refundVerified:0,reimbursementVerified:0,outstanding:0,overrun:0,cashIn:0,cashOut:0,netCash:0,requests:[]});return groups.get(id);};
  for(const um of list.filter(r=>r.type==='UM')){
-  const g=group(um.project),reports=list.filter(p=>p.type==='PJUM'&&p.parentUmId===um.id);
+  const g=group(um.project),reports=list.filter(p=>p.type==='PJUM'&&!p.archiveCopyOf&&p.parentUmId===um.id);
   let approved=reports.filter(isApproved),review=reports.filter(p=>!isApproved(p)&&!['Ditolak','Dibatalkan'].includes(p.status)&&(p.verifiedProjectSubmission===true||!['Draf','Perlu Revisi'].includes(p.status)&&(p.submissionVerified===true||['Dilaporkan ke Riena','Menunggu Persetujuan','Pemeriksaan Keuangan'].includes(p.status))));
   let a=cents(um.advanceAmount??um.amount),realized=approved.reduce((n,r)=>n+cents(r.actualAmount??r.amount),0);
   let pending=review.reduce((n,r)=>n+cents(r.actualAmount??r.amount),0),draft=reports.filter(r=>r.status==='Draf'||r.status==='Perlu Revisi').reduce((n,r)=>n+cents(r.actualAmount??r.amount),0);
