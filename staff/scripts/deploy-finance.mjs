@@ -208,6 +208,7 @@ await writeFile(penabuluDossierPath,penabuluDossier.replaceAll('Januari–Septem
 await copyFile(new URL('../finance-ui/penabulu-workplan.tsx',import.meta.url),resolve(root,'app/penabulu-workplan.tsx'));
 
 await installRestoration(root);
+await writeFile(resolve(root,'instrumentation.ts'),"export function onRequestError(error: Error) {\n const msg=String(error?.message||'');\n const identifier=msg.match(/(?:reading |^)'?([A-Za-z_$][A-Za-z0-9_$]{0,45})'?(?: is not defined| is not a function|$)/)?.[1];\n const category=/is not a function/.test(msg)?'not-a-function':/is not iterable/.test(msg)?'not-iterable':/is not defined/.test(msg)?'undefined-symbol':/reading /.test(msg)?'missing-property':/fetch failed/.test(msg)?'fetch-failed':/Cannot find module/.test(msg)?'missing-module':'unspecified';\n const frames=String(error?.stack||'').split('\\n').slice(1).map(line=>line.match(/\\/([A-Za-z0-9_.-]+\\.[cm]?js:\\d+:\\d+)\\)?$/)?.[1]).filter(Boolean).slice(0,7);\n const name=/^(TypeError|ReferenceError|RangeError|SyntaxError|Error)$/.test(error?.name)?error.name:'Error';\n console.warn('Private Finance render failure',JSON.stringify({name,category,identifier,frames}));\n}\n",{flag:'wx'});
 run('npm',['run','build']);
 // Verify new bank-derived donation archives independently of the fixed historical fixture.
 const updatedBank=(await import(pathToFileURL(resolve(root,'app/bank-statement-2026.ts')).href+'?verified-updates')).bankStatement2026;
@@ -247,6 +248,7 @@ if(checked.status!==0){
   if(lines.length)snippets[f]=lines.map(l=>l.slice(0,4500)).slice(0,25);
  }
  const response=(await readFile(root+'/home-response.txt','utf8').catch(()=>'' )).slice(-4000);
+ console.error('Private Finance response markers:',JSON.stringify({empty:!response,internalServerError:/Internal Server Error/i.test(response),errorDocument:/<html/i.test(response),errorDigest:/["']digest["']/i.test(response)}));
  const diagnostic=JSON.stringify({testContext:testLines.slice(16,29),projectFields:schema,snippets,response});
  await query('INSERT OR REPLACE INTO finance_settings (setting_key,setting_value) VALUES (?,?)',['private_build_check_context',diagnostic]);
  throw Error('Private finance integration checks failed.');
