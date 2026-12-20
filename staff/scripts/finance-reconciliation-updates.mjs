@@ -11,7 +11,7 @@ const sum=(rows,key)=>rows.reduce((n,r)=>n+cents(r[key]||0),0)/100;
 export function reconcileStaffAllocations(closing,salary,updates){
  const c=structuredClone(closing),s=structuredClone(salary);
  if(!Array.isArray(updates)||updates.length>1000)fail();
- const seen=new Set();
+ const seen=new Set(),staffRecoveries={};
  for(const u of updates){
   if(seen.has(u.index))fail();seen.add(u.index);
   const e=c.entries.find(e=>e.index===u.index);
@@ -32,19 +32,26 @@ export function reconcileStaffAllocations(closing,salary,updates){
   const existing=u.rows.map(r=>s.rows.find(x=>x.savingId===r.savingId));
   if((u.allocations===undefined&&!e.allocations.some(a=>a.bucket==='STAFF_PENDING'))||same(e.allocations,u.allocations)){
    if(existing.some((r,i)=>!sameRow(r,u.rows[i])))fail();
+   if(Array.isArray(e.staffAdvanceRecoveries))staffRecoveries[u.index]=e.staffAdvanceRecoveries;
    continue;
   }
   if(!same(e.allocations,[{bucket:'STAFF_PENDING',amount:e.credit-e.debit}])||existing.some(Boolean))fail();
   for(const r of u.rows){
    if(s.rows.some(x=>x.staff===r.staff&&x.expenseDate===r.expenseDate&&cents(x.claimAmount)===cents(r.claimAmount)&&cents(x.paidAmount)===cents(r.paidAmount)))fail();
   }
-  const beforeReserve=sum(c.staff,'cash');
+  const beforeReserve=sum(c.staff,'cash'),recoveries=new Map();
   for(const r of u.rows){
    const staff=c.staff.find(x=>x.name===r.staff);
+   const outstanding=Math.max(0,-cents(staff.position));
    staff.claim=(cents(staff.claim)+cents(r.claimAmount))/100;staff.paid=(cents(staff.paid)+cents(r.paidAmount))/100;
    staff.position=(cents(staff.carry)+cents(staff.claim)-cents(staff.paid)-cents(staff.usage))/100;
    staff.net=staff.position;staff.cash=Math.max(0,staff.position);
    staff.newAdvance=Math.max(0,-staff.position-(staff.oldAdvance||0));
+   if(e.credit>0&&!e.debit){
+    const recovered=outstanding-Math.max(0,-cents(staff.position));
+    if(recovered<0)fail();
+    if(recovered)recoveries.set(r.staff,(recoveries.get(r.staff)||0)+recovered);
+   }
    s.rows.push(r);
   }
   const reserveDelta=cents(sum(c.staff,'cash'))-cents(beforeReserve);
@@ -53,6 +60,11 @@ export function reconcileStaffAllocations(closing,salary,updates){
   const generalDelta=cents(e.credit)-cents(e.debit)-reserveDelta;
   const allocations=u.allocations??[{bucket:'STAFF',amount:reserveDelta/100},{bucket:'YG',amount:generalDelta/100}];
   if(reserveDelta!==cents(sum(allocations.filter(a=>a.bucket==='STAFF'),'amount'))||generalDelta!==cents(sum(allocations.filter(a=>a.bucket==='YG'),'amount')))fail();
+  if(e.credit>0&&!e.debit){
+   if([...recoveries.values()].reduce((total,amount)=>total+amount,0)!==generalDelta)fail();
+   e.staffAdvanceRecoveries=[...recoveries].map(([staff,amount])=>({staff,amount:amount/100}));
+   staffRecoveries[u.index]=e.staffAdvanceRecoveries;
+  }
   c.staffCash=(cents(c.staffCash)+reserveDelta)/100;
   c.ygCash=(cents(c.ygCash)+generalDelta)/100;
   c.pendingStaffCash=(cents(c.pendingStaffCash)-cents(e.credit)+cents(e.debit))/100;
@@ -69,7 +81,7 @@ export function reconcileStaffAllocations(closing,salary,updates){
  const aggregate=select=>{const m=new Map();for(const r of s.rows){const label=select(r),v=m.get(label)||{label,amount:0,recordCount:0};v.amount+=r.claimAmount;v.recordCount++;m.set(label,v);}return [...m.values()].sort((a,b)=>b.amount-a.amount||a.label.localeCompare(b.label));};
  s.byStaff=aggregate(r=>r.staff);s.byProject=aggregate(r=>r.projectGroup);s.byYear=aggregate(r=>String(r.year));
  const groups=new Map();for(const r of s.rows.filter(r=>r.claimAmount!==0)){const k=[r.year,r.projectGroup,r.project,r.staff].join('|'),v=groups.get(k)||{staff:r.staff,project:r.project,projectGroup:r.projectGroup,year:r.year,amount:0,recordCount:0};v.amount+=r.claimAmount;v.recordCount++;groups.set(k,v);}s.grouped=[...groups.values()];
- return {closing:c,salary:s};
+ return {closing:c,salary:s,staffRecoveries};
 }
 
 function replaceOnce(source,from,to){if(source.includes(to))return source;if(source.split(from).length!==2)fail();return source.replace(from,()=>to);}
@@ -141,4 +153,5 @@ export async function applyPrivateReconciliationUpdates(root,config){
   :mappedTable;
  for(const [file,value] of Object.entries(writes))await writeFile(resolve(root,file),value);
  console.log('Private reconciliation verified; bank entries preserved and staff reserves reconcile.');
+ return result.staffRecoveries;
 }
