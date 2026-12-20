@@ -1,3 +1,4 @@
+import {spmReassignmentKey,spmReassignmentRows} from './spm-saving-reassignment.mjs';
 import {applySavedDonations} from './donation-ledger.mjs';
 import {staffBanks,bankStaffKey,recipientBank} from './payroll-staff-bank.mjs';
 import {staffTerms,applyStaffTerms} from './payroll-staff.mjs';
@@ -37,6 +38,15 @@ export async function payrollSource(env,u,period=today().slice(0,7)){
     added+=item.amount;
    }
    if(added)data.generalSaving+=added-(reserve()-before)-move.recovered;
+  }
+ }
+ const reassignment=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',spmReassignmentKey).first().catch(error=>{
+  if(/no such table: finance_settings\b/.test(String(error.message)))return null;
+  throw error;
+ });
+ if(reassignment){
+  for(const row of spmReassignmentRows(JSON.parse(reassignment.setting_value),data.asOf)){
+   if(!data.rows.some(existing=>existing.savingId===row.savingId))data.rows.push(row);
   }
  }
  return applyStaffTerms(data,await staffTerms(env),period);

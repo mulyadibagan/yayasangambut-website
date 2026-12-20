@@ -84,7 +84,7 @@ export default function BankImport(){
   <a className="history-back" href="/finance">← Ringkasan keuangan</a>
   <h1>Lembar kas Mandiri</h1>
   <FinanceControl key={version}/>
-  {closing?.canTransfer&&<><SpmManagement key={'spm-'+version}/><ProjectTransfer key={version}/></>}
+  {closing?.canTransfer&&<><SpmManagement key={'spm-'+version}/><SpmSavingReassignment key={'spm-reassignment-'+version}/><ProjectTransfer key={version}/></>}
   {closing&&<p>Saldo register <strong>{rupiah(balance??closing.bankClosing)}</strong></p>}
   <form onSubmit={event=>{event.preventDefault();void submit('preview');}}>
    <button type="button" disabled={busy} onClick={()=>{if((grid||text)&&!window.confirm('Ganti cara input dan kosongkan draf?'))return;setGrid(!grid);setPreview(null);setText('');setMessage('');}}>{grid?'Tempel mutasi sebagai teks':'Gunakan tabel'}</button>
@@ -144,6 +144,47 @@ export function PenabuluReceipts(){
    </div>;
   })}
  </section>;
+}
+
+type ReassignmentData={revision:string;plan:{from:string;to:string;reserve:number;thr:number;amount:number};
+ saved:{date:string;nextSpmManagementRecipient:string}|null};
+function SpmSavingReassignment(){
+ const [data,setData]=useState<ReassignmentData|null>(null);
+ const [message,setMessage]=useState('');
+ const [confirmed,setConfirmed]=useState(false);
+ const [busy,setBusy]=useState(false);
+ async function load(){
+  const res=await fetch(endpoint+'?view=spm-saving-reassignment',{cache:'no-store'});
+  if(!res.ok)throw Error('Rincian pengalihan belum dapat dimuat.');
+  setData(await res.json());
+ }
+ useEffect(()=>{load().catch(()=>setMessage('Rincian pengalihan belum dapat dimuat.'));},[]);
+ async function save(){
+  if(!data||data.saved||!confirmed||busy)return;
+  setBusy(true);
+  try{
+   const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'spm-saving-reassignment',revision:data.revision})});
+   const result=await res.json();
+   if(!res.ok||!result.saved)throw Error(result.error||'Pengalihan belum tersimpan.');
+   setData(null);setMessage('Pengalihan tersimpan. Periksa saldo per staf di laporan gaji.');
+   await load().catch(()=>{});
+  }catch(error){setMessage(error instanceof Error?error.message:'Pengalihan belum tersimpan.');}
+  finally{setBusy(false);setConfirmed(false);}
+ }
+ return <details style={{padding:16,border:'1px solid #c8ded5',borderRadius:12,margin:'16px 0'}}>
+  <summary>Pengalihan saving gaji Riandra ke Riena</summary>
+  {data&&<>
+   <p>Cadangan Riandra sampai akhir Februari 2027 · {rupiah(data.plan.reserve)}, termasuk THR {rupiah(data.plan.thr)}.</p>
+   <p>Pengalihan {data.plan.from} ke {data.plan.to} · {rupiah(data.plan.amount)}</p>
+   <p>Porsi manajemen SPM-CLS Riandra pada klaim berikutnya diarahkan ke Riena setelah klaim diverifikasi.</p>
+   {data.saved?<p>Pengalihan tercatat · {data.saved.date}</p>:<fieldset disabled={busy} style={{display:'grid',gap:8,border:0,padding:0}}>
+    <label><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/> Saya telah memeriksa cadangan gaji dan THR.</label>
+    <button type="button" disabled={!confirmed} onClick={()=>void save()}>Bukukan pengalihan ke Riena</button>
+   </fieldset>}
+  </>}
+  <p role="status">{message}</p>
+ </details>;
 }
 
 type SpmData={revision:string;spmManagement:{allocation:{date:string}|null;repayment:{date:string}|null;

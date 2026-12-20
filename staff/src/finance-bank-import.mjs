@@ -8,7 +8,8 @@ import {planTransfer,planArcSalary,arcSalaryId,applyTransfer,reserveId,planSpmMa
 import {financeOwner,financeDashboardAccess} from './finance-access.mjs';
 import {penabuluReceipts} from './penabulu-receipts.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
-import {payrollReport} from './payroll-data.mjs';
+import {payrollReport,staffKey} from './payroll-data.mjs';
+import {spmReassignment,spmReassignmentKey} from './spm-saving-reassignment.mjs';
 import {fail, sha} from './core.mjs';
 import {compileHistory, isoDate} from '../scripts/finance-history-policy.mjs';
 import {reconcileBankUpdates} from './finance-bank-reconcile.mjs';
@@ -186,6 +187,11 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   }
   if(view==='control')return response(await controlReport(env,user,history,rawHistory));
   if(view==='sheet')return response({...await journalSheet(env,user,history,rawHistory),labels:{...Object.fromEntries(closing.projects.map(p=>[p.key,p.name||p.label||p.key])),...labels,DONATION_APRIL:'Donasi Gaji APRIL',STAFF:'Saving gaji',UNSPLIT:'Periksa rincian alokasi'}});
+  if(view==='spm-saving-reassignment'){
+   if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
+   const saved=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',spmReassignmentKey).first();
+   return response({revision:await sha(rawHistory),plan:spmReassignment,saved:saved?JSON.parse(saved.setting_value):null});
+  }
   if(view==='closeouts'){
    if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
    return response({revision:await sha(rawHistory),projects:closing.projects.map(p=>({key:p.key,name:labels[p.key]||p.name||p.key,balance:p.balance})),spmManagement:spmManagementStatus(history),moves:closing.transfers.filter(t=>t.to==='YG'&&!t.bankId&&(t.id?.startsWith?.('close:')||t.cutoff)).map(({from,date,value,reason})=>({from,date,value,reason}))});
@@ -268,6 +274,25 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const next=planArcSalary(history,user,data);
   const result=await q(env,"UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?",JSON.stringify(next),historyKey,rawHistory).run();
   if(result.meta.changes!==1)fail(409,'Register berubah. Periksa kembali.');
+  return response({saved:true});
+ }
+ if(data?.action==='spm-saving-reassignment'){
+  if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
+  if(data.revision!==await sha(rawHistory))fail(409,'Register berubah. Muat ulang halaman.');
+  const report=await payrollReport(env,user);
+  const from=report.staff.find(row=>row.id===staffKey(spmReassignment.from));
+  const to=report.staff.find(row=>row.id===staffKey(spmReassignment.to));
+  if(!spmManagementStatus(history).allocation||report.sourceAsOf!=='2026-12-20'||report.bankBalance!==history.closing.bankClosing||
+     from?.position!==spmReassignment.previousBalance||from.monthlySalary!==spmReassignment.monthlySalary||
+     !Number.isSafeInteger(to?.position)||to.position<0)
+    fail(409,'Alokasi atau saldo staf berubah. Periksa laporan gaji sebelum meneruskan.');
+  const at=new Date();
+  const record={...spmReassignment,sourceAsOf:report.sourceAsOf,date:at.toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),
+   nextSpmManagementRecipient:spmReassignment.to,actor:user.email,createdAt:at.toISOString()};
+  const result=await q(env,`INSERT OR IGNORE INTO finance_settings (setting_key,setting_value)
+   SELECT ?,? WHERE EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)`,
+   spmReassignmentKey,JSON.stringify(record),historyKey,rawHistory).run();
+  if(result.meta.changes!==1)fail(409,'Pengalihan telah tercatat atau register berubah.');
   return response({saved:true});
  }
  if(['spm-management-allocate','spm-management-repay'].includes(data?.action)){
