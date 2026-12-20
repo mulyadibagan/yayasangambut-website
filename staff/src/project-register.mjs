@@ -1,5 +1,5 @@
 import {sheetReport} from './finance-sheet.mjs';
-import {spmAdvanceOutstanding} from './finance-project-transfer.mjs';
+import {spmAdvanceOutstanding,spmAllocationId} from './finance-project-transfer.mjs';
 
 function cents(value){
  const result=Math.round(value*100);
@@ -16,6 +16,17 @@ function kind(amount,description){
 }
 
 // Use the same register revision for the summary, allocated movements and evidence.
+const spmManagementLimit=97500000;
+// The verified May–August management entries are part of the historical baseline.
+const spmManagementOpening=39000000;
+
+function spmManagementBudget(closing){
+ const current=(closing.transfers??[]).find(move=>move.id===spmAllocationId&&move.from==='SPMCLS'&&move.to==='STAFF');
+ const budget=cents(spmManagementLimit);
+ const allocated=cents(spmManagementOpening)+cents(current?.value??0);
+ return {budget,allocated,remaining:budget-allocated};
+}
+
 export function projectRegister({closing,rows=[]}){
  const projects=new Map();
  for(const p of closing.projects){
@@ -26,7 +37,7 @@ export function projectRegister({closing,rows=[]}){
   const outstanding=p.key==='SPMCLS'?cents(spmAdvanceOutstanding(closing)):null;
   projects.set(p.key,{key:p.key,opening,incoming,outgoing,balance,closeout,
    internal:balance-opening-incoming+outgoing+closeout,rows:[],
-   ...(outstanding===null?{}:{fundingPosition:{outstanding,net:balance-outstanding}})});
+   ...(outstanding===null?{}:{fundingPosition:{outstanding,net:balance-outstanding},managementBudget:spmManagementBudget(closing)})});
 
  }
  const evidence=new Map();

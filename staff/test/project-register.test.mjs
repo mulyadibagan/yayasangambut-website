@@ -49,3 +49,17 @@ test('SPM-CLS shows debt once outside cash and clears it on repayment',()=>{
  p.balance=33295000;
  assert.deepEqual(read().fundingPosition,{outstanding:0,net:3329500000});
 });
+
+test('SPM-CLS management limit uses the posted gross allocation only once',()=>{
+ const closing=zero();
+ const read=()=>projectRegister({closing}).projects.find(p=>p.key==='SPMCLS');
+ assert.deepEqual(read().managementBudget,{budget:9750000000,allocated:3900000000,remaining:5850000000});
+ const move={id:spmAllocationId,from:'SPMCLS',to:'STAFF',value:29250000,advance:1196000};
+ closing.transfers=[move];
+ const after={budget:9750000000,allocated:6825000000,remaining:2925000000};
+ assert.deepEqual(read().managementBudget,after);
+ assert.equal(read().fundingPosition.outstanding,119600000);
+ closing.transfers.push({...move},{id:spmAllocationId+':repayment',from:'SPMCLS',to:'YG',value:1196000});
+ assert.deepEqual(read().managementBudget,after);
+ assert.equal(read().fundingPosition.outstanding,0);
+});

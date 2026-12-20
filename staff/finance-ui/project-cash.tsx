@@ -2,7 +2,7 @@
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
-type Project={key:string;opening:number;incoming:number;outgoing:number;internal:number;closeout:number;balance:number;matched:boolean;rows:Entry[];fundingPosition?:{outstanding:number;net:number}};
+type Project={key:string;opening:number;incoming:number;outgoing:number;internal:number;closeout:number;balance:number;matched:boolean;rows:Entry[];fundingPosition?:{outstanding:number;net:number};managementBudget?:{budget:number;allocated:number;remaining:number}};
 type Report={asOf:string;projects:Project[]};
 const format=new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
 const money=(n:number)=>(n<0?'−':'')+'Rp'+format.format(Math.abs(n)/100);
@@ -65,12 +65,20 @@ export function ProjectCash({state}:{state:State}){
  const metrics:[string,number][]=[['Saldo awal',p.opening],['Dana masuk',p.incoming],['Dana keluar',-p.outgoing]];
  if(p.internal)metrics.push(['Alokasi internal bersih',p.internal]);
  if(p.closeout)metrics.push(['Dipindahkan ke saving umum',-p.closeout]);
- return <section data-source="register" className={'cash-register '+(archive||p.key==='APRIL'?'':'cash-current')} aria-label={'Lembar Kas '+name}>
+ return <section data-source="register" className={'cash-register '+(archive||p.key==='APRIL'?'':'cash-current')} aria-label={'Lembar Kas '+name} data-live-spm-management={p.managementBudget&&!archive?'true':undefined}>
   <div className="cash-title yg-balance"><div><h3>{name}{p.closeout>0&&p.balance===0&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>{p.fundingPosition?'Kas tersedia':'Saldo proyek'}</small><strong>{money(p.balance)}</strong></div></div>
   {p.fundingPosition&&<div className="cash-metrics" aria-label="Posisi bersih pendanaan SPM-CLS">
    <div>Talangan Saving Umum belum kembali<b>{money(p.fundingPosition.outstanding)}</b></div>
    <div>Posisi bersih setelah talangan<b>{money(p.fundingPosition.net)}</b></div>
   </div>}
+  {p.managementBudget&&<section aria-label="Pagu manajemen SPM-CLS terkini">
+   <h4>Pagu manajemen SPM-CLS</h4>
+   <div className="cash-metrics">
+    <div>Pagu manajemen<b>{money(p.managementBudget.budget)}</b></div>
+    <div>Total alokasi manajemen<b>{money(p.managementBudget.allocated)}</b></div>
+    <div>Sisa pagu manajemen<b>{money(p.managementBudget.remaining)}</b></div>
+   </div>
+  </section>}
   {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
   <div className="cash-metrics yg-totals">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
   {difference!==0&&<p role="alert">Selisih antara perhitungan mutasi dan saldo register {money(difference)}. Periksa Lembar Kas.</p>}
@@ -89,7 +97,7 @@ export function ProjectCash({state}:{state:State}){
   <div className="cash-links"><a href="/finance/bank">Lembar Kas ↗</a>
    {p.key!=='APRIL'&&<button type="button" aria-expanded={archive} onClick={()=>setArchive(!archive)}>{archive?'Tutup arsip':'Arsip, rencana kerja dan proyeksi'}</button>}
   </div>
-  {archive&&<p>Arsip dan proyeksi · Angka berikut mengikuti tanggal masing-masing laporan.</p>}
+  {archive&&<p>{p.managementBudget?'Arsip dan rencana kerja · Untuk total alokasi dan sisa pagu manajemen terkini, gunakan angka pada Lembar Kas di atas.':'Arsip dan proyeksi · Angka berikut mengikuti tanggal masing-masing laporan.'}</p>}
  </section>;
 }
 
@@ -103,6 +111,8 @@ export function CurrentMovements({state}:{state:State}){
 
 export function CashStyles(){
  return <style>{`
+  .project-dossier>[data-live-spm-management='true']~.spm-cls-activity-review,
+  .project-dossier>[data-live-spm-management='true']~.spm-workplan{display:none!important}
   .project-dossier>.cash-current~header .dossier-balance,
   .project-dossier>.cash-current~header+.dossier-rollforward,
   .project-dossier>.cash-current~.linked-project-status{display:none!important}
