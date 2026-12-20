@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {spmAllocationId} from '../src/finance-project-transfer.mjs';
 import {projectRegister} from '../src/project-register.mjs';
 import {reconcileBankUpdates} from '../src/finance-bank-reconcile.mjs';
 
@@ -29,4 +30,22 @@ test('shared payment, return and internal transfer stay distinct',()=>{
  assert.equal(projects.find(p=>p.key==='APRIL').rows.length,0);
  assert.equal(projects[0].matched,false);
  c.entries.push(c.entries[0]);assert.throws(()=>projectRegister({closing:c}),/Duplicate/);
+});
+
+test('SPM-CLS shows debt once outside cash and clears it on repayment',()=>{
+ const closing=zero();
+ const p=closing.projects.find(project=>project.key==='SPMCLS');
+ Object.assign(p,{incoming:310734000,outgoing:243680000,balance:0});
+ const read=()=>projectRegister({closing}).projects.find(project=>project.key==='SPMCLS');
+ assert.deepEqual(read().fundingPosition,{outstanding:0,net:0});
+ closing.transfers=[{id:spmAllocationId,advance:1196000}];
+ const outstanding=read();
+ assert.deepEqual(outstanding.fundingPosition,{outstanding:119600000,net:-119600000});
+ assert.equal(outstanding.balance,0);
+ assert.equal(outstanding.internal,-6705400000);
+ assert.equal(outstanding.rows.length,0);
+ assert.equal(projectRegister({closing}).projects.find(project=>project.key==='APRIL').fundingPosition,undefined);
+ closing.transfers.push({id:spmAllocationId+':repayment',value:1196000});
+ p.balance=33295000;
+ assert.deepEqual(read().fundingPosition,{outstanding:0,net:3329500000});
 });

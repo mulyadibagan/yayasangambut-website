@@ -1,4 +1,5 @@
 import {sheetReport} from './finance-sheet.mjs';
+import {spmAdvanceOutstanding} from './finance-project-transfer.mjs';
 
 function cents(value){
  const result=Math.round(value*100);
@@ -22,8 +23,11 @@ export function projectRegister({closing,rows=[]}){
   if(projects.has(p.key))throw Error('Duplicate project');
   const opening=cents(p.opening??0),incoming=cents(p.incoming),outgoing=cents(p.outgoing),balance=cents(p.balance);
   const closeout=cents(p.closeoutToYG??0);
+  const outstanding=p.key==='SPMCLS'?cents(spmAdvanceOutstanding(closing)):null;
   projects.set(p.key,{key:p.key,opening,incoming,outgoing,balance,closeout,
-   internal:balance-opening-incoming+outgoing+closeout,rows:[]});
+   internal:balance-opening-incoming+outgoing+closeout,rows:[],
+   ...(outstanding===null?{}:{fundingPosition:{outstanding,net:balance-outstanding}})});
+
  }
  const evidence=new Map();
  for(const row of rows){
