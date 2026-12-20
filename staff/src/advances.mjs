@@ -1,7 +1,7 @@
 import {matchPjum,cleanPjum} from './pjum-match.mjs';
 import {financeProject,advanceProjectCode,officialAdvanceNumber,lastOriginalAdvanceSequence,readIntegratedFinance,savingGatheringAdvanceId} from './finance-integration.mjs';
 import {advanceFilename} from './advance-filename.mjs';
-import {queueUmReview,queuePjumSubmissionEmail,queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
+import {reviewMessageId,queueUmReview,queuePjumSubmissionEmail,queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
 import {advanceDriveStatus,archiveAdvanceFile,syncAdvanceDrive,savePrintWorkbook} from './advance-drive.mjs';
 import {advanceProjects,projectSource,projectCommitments,linkAdvanceProject} from './advance-projects.mjs';
 import {fail,now} from './core.mjs';
@@ -189,6 +189,8 @@ export function advanceTransition(u,row,action){
  const rule=rules[action];if(!rule)fail(400,'Tindakan tidak dikenal.');if(!rule[0])fail(403,'Anda tidak memiliki kewenangan untuk tindakan ini.');if(!rule[1].includes(state))fail(409,'Status telah berubah atau belum memenuhi tahapan. Muat ulang pengajuan.');return rule[2];
 }
 async function mutate(env,row,u,action,changes,snapshot={},allocation=null,guard=null){
+ const source=action==='report_submit'?snapshot.sourceEmailId:null;
+ const emailGuard=source?" AND NOT EXISTS (SELECT 1 FROM yg_advance_events WHERE action='report_submit' AND json_extract(snapshot,'$.sourceEmailId')=?)":'';
  const guardSql=guard?" AND status IN ('pjum_checked','pjum_submitted') AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1')=? AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1') IS ?":'';
  const event=crypto.randomUUID(),at=now(),fields=Object.keys(changes);const allowed=new Set(['status','payload','total','report','actual','paid_date','payment_reference','settlement_reference','note']);if(fields.some(k=>!allowed.has(k)))throw Error('Invalid advance mutation');
  const assignment=key=>key==='payload'&&allocation?`payload=json_set(?, '$.document_number', printf('%02d', 1+MAX(?, (
@@ -201,10 +203,10 @@ async function mutate(env,row,u,action,changes,snapshot={},allocation=null,guard
   [changes[key],allocation.floor,allocation.projectId,allocation.projectId,allocation.suffix]:[changes[key]]);
  try{
   const result=await env.DB.batch([
-   q(env,'UPDATE yg_advance_requests SET '+fields.map(assignment).join(',')+',version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?'+guardSql,...values,event,at,row.id,row.version,...(guard||[])),
+   q(env,'UPDATE yg_advance_requests SET '+fields.map(assignment).join(',')+',version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?'+guardSql+emailGuard,...values,event,at,row.id,row.version,...(guard||[]),...(source?[source]:[])),
    q(env,'INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,?,version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?',event,u.email,action,JSON.stringify(snapshot),row.id,event),
    ...(action==='submit'?[queueUmReview(env,row.id,event,at)]:[]),
-   ...(action==='report_submit'?[queuePjumSubmissionEmail(env,row,event,at)]:[]),
+   ...(action==='report_submit'?[queuePjumSubmissionEmail(env,row,event,at,source)]:[]),
    ...(action==='report_check'?[queuePjumReviewEmail(env,row,event,at,changes.note)]:[]),
    ...(action==='approve'?[queueUmApprovalEmail(env,row,event,at)]:[])
   ]);if(!result[0].meta.changes)fail(409,'Pengajuan telah diubah. Muat ulang sebelum menyimpan.');
@@ -620,6 +622,13 @@ export async function advancesRoute(req,env,u,ctx){
 
   if(report.report_date>today())fail(400,'PJUM dapat diajukan mulai tanggal laporan. Simpan sebagai draf terlebih dahulu.');
 
+  if(body.sourceEmailId){
+   if(!director(u))fail(403,'Hanya Direktur dapat menautkan arsip Gmail.');
+   const source=reviewMessageId(body.sourceEmailId);
+   if(!source)fail(400,'Periksa ID pesan Gmail PJUM asli.');
+   if(await q(env,"SELECT id FROM yg_advance_events WHERE action='report_submit' AND json_extract(snapshot,'$.sourceEmailId')=?",source).first())fail(409,'Pesan PJUM sudah terdaftar.');
+   snapshot.sourceEmailId=source;
+  }
   snapshot.checks=data.checks;snapshot.report_date=report.report_date;
  }
  if(action==='report_check'){
