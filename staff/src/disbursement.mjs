@@ -1,0 +1,47 @@
+const rank={submitted:1,checked:2,reviewed:2,approved:3};
+const normalize=s=>String(s||'').trim().toUpperCase().replace(/^UM[ -]*/,'').replace(/\s+/g,'').replace(/\/20(\d\d)$/,'/$1');
+const bucket=()=>({UM:0,KPB:0,count:0,total:0});
+
+// Only workflow records carry an actionable state. Never sum the email archive.
+export function disbursement(items,bank,today){
+ const unique=new Map(),conflicts=new Set();
+ const report={review:bucket(),director:bucket(),ready:bucket(),total:0,verify:0};
+ for(const item of items){
+  const number=normalize(item.number);
+  const key=item.kind+':'+(number||'#'+item.id);
+  const old=unique.get(key);
+  const paid=!!item.paid||['paid','disbursed'].includes(item.status)||item.status.startsWith('pjum_');
+  if(!paid&&!rank[item.status])continue;
+  if(old?.paid)continue;
+  if(old&&!paid&&old.amount!==item.amount)conflicts.add(key);
+  if(!old||paid||rank[item.status]>rank[old.status])unique.set(key,{...item,number,paid});
+ }
+ const candidates=[],uses=new Map();
+ for(const [key,item] of unique){
+  if(item.paid)continue;
+  if(conflicts.has(key)||!Number.isSafeInteger(item.amount)||item.amount<=0){report.verify++;continue;}
+  const matches=new Set();
+  for(const row of bank){
+   if(!row.id||!row.date||row.dateIssue||row.date>today||row.date<item.from||row.credit!==0||row.debit!==item.amount*100)continue;
+   const description=String(row.description||'').toUpperCase();
+   const match=item.kind==='KPB'
+    ? /^\d+$/.test(item.number)&&new RegExp('\\bKPB[ /-]*0*'+item.number+'\\b').test(description)
+    : item.number&&(description.match(/[A-Z0-9_/-]+/g)||[]).some(token=>normalize(token)===item.number);
+   if(match)matches.add(row.id);
+  }
+  for(const id of matches)uses.set(id,(uses.get(id)||0)+1);
+  candidates.push({item,matches});
+ }
+ for(const {item,matches} of candidates){
+  if(matches.size){
+   if(matches.size>1||uses.get([...matches][0])>1)report.verify++;
+   continue;
+  }
+  const target=item.status==='approved'?report.ready:item.status==='submitted'&&!item.direct?report.review:report.director;
+  target[item.kind]+=item.amount;
+  target.total+=item.amount;
+  target.count++;
+  report.total+=item.amount;
+ }
+ return report;
+}
