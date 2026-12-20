@@ -504,6 +504,15 @@ function renderPairSummary(){
  if(reportEditable()||current.total>report.total||refunds.length){
  const section=el('section',undefined,{className:'panel'});section.append(el('h3','Pengembalian sisa UM'));
  section.append(el('p','Sisa dana: '+money(Math.max(0,current.total-report.total))+'. Bukti pengembalian dicatat terpisah dari biaya kegiatan dan diverifikasi oleh Riena.'));
+ const refund=current.postedRefund;
+ if(refund){
+  const bankUrl='/finance/journal?view=rekonsiliasi-bank&mutasi=semua&bulan='+encodeURIComponent(refund.date.slice(0,7))+'#mutasi-'+encodeURIComponent(refund.bankId);
+  const journalUrl='/finance/journal?view=jurnal&status=posted#'+encodeURIComponent(refund.journalId);
+  section.append(el('p','Pengembalian dibukukan · '+money(refund.amount)+' · '+refund.date));
+  const links=el('p');
+  links.append(el('a','Mutasi Mandiri '+refund.bankId,{href:bankUrl}),document.createTextNode(' · '),el('a','Jurnal '+refund.journalId,{href:journalUrl}));
+  section.append(links);
+ }
  for(const file of refunds)section.append(el('a','Lihat bukti pengembalian: '+file.filename,{href:current.drive?.files?.find(d=>d.file_id===file.id&&d.status==='archived')?.web_url||api+'/'+current.id+'/files/'+file.id+'?preview=1',target:'_blank',rel:'noopener'}));
  if(reportEditable()&&current.total>report.total){
  const label=el('label','Bukti pengembalian sisa UM (PDF, JPG, PNG)'),picker=el('input',undefined,{type:'file',accept:'.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'});
