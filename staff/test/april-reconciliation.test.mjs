@@ -26,3 +26,12 @@ test('KPB replaces the estimate and payment reduces bank only once',()=>{
  assert.equal(run([kpb,kpb]).projected,null);
  assert.equal(run([],[bank[3]]).groups.activities.balance,26421300);
 });
+test('a shared debit is not treated as payment for two APRIL claims',()=>{
+ const claims=[{...kpb,payment_reference:'7'},{...kpb,claim_number:3,expense_reference:'B2',payment_reference:'7'}];
+ const v=run(claims,[tx('7',-27334000)]);
+ assert.equal(v.paid,0);
+ assert.equal(v.due,54668000);
+ assert.equal(v.projected,null);
+ assert.match(v.warnings.join(' '),/lebih dari satu KPB/);
+ assert.equal(v.groups.activities.balance,-912700);
+});

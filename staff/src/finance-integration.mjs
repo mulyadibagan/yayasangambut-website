@@ -386,12 +386,12 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
  return {records:list,projects,totals,warnings,allocationIssues,cashAvailable:!!history,bankAsOf:history?.to||null,bankClosing:coverage.at(-1)?.ending??null,coverage};
 }
 
-export async function readIntegratedFinance(env,archive,{includeApprovalEvents=false,reconcileAdvances=true}={}){
+export async function readIntegratedFinance(env,archive,{includeApprovalEvents=false,reconcileAdvances=true,register}={}){
  if(!archive)archive=(await env.DB.prepare('SELECT * FROM finance_requests').all()).results;
- const setting=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();
+ const setting=register===undefined?await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first():null;
  const reconciliation=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first();
  const sourceMetadata=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_archive_metadata_v1'").first();
- const history=setting?JSON.parse(setting.setting_value):null;
+ const history=register===undefined?(setting?JSON.parse(setting.setting_value):null):structuredClone(register);
  if(history){
   const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE (setting_key GLOB 'journal_bank_note:*' AND (json_type(setting_value, '$.parts')='array' OR json_extract(setting_value,'$.text') LIKE 'Setoran PJUM gabungan | %')) OR (setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.kind')='opening-return')").first();
   const bankNotes=JSON.parse(notes?.allocations||'[]').map(n=>JSON.parse(n));

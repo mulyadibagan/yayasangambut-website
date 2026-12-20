@@ -1,4 +1,5 @@
 import {projectRegister} from './project-register.mjs';
+import {financeCashConsistency} from './finance-cash-consistency.mjs';
 import {readAramco} from './aramco-register.mjs';
 import {controlReport,writeContract} from './finance-control.mjs';
 import {parseRestoration,restorationBank} from './restoration.mjs';
@@ -168,6 +169,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method==='GET'){
   const closing=history.closing;
   const view=new URL(req.url).searchParams.get('view');
+  if(view==='finance-consistency'){
+   if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
+   return response(await financeCashConsistency(env,history));
+  }
   if(view==='project-cash'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    return response(projectRegister(history));

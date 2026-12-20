@@ -68,7 +68,7 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
     if (!sql.includes('json_group_array') && sql.includes("GLOB 'journal_bank_posting:*'")) return {
       all: async () => ({results: postings.map(value => ({setting_value: JSON.stringify(value)}))}),
     };
-    if (sql.includes('journal_manual:') || sql.includes('yg_advance_requests')) return {all: async () => ({results: []})};
+    if (sql.includes('journal_manual:') || sql.includes('journal_pjum_posting:') || sql.includes('yg_advance_requests')) return {all: async () => ({results: []})};
     if (sql.includes('FROM finance_requests')) return {all: async () => ({results: [
       {id:'um-spm', type:'UM', documentNumber:'UM-SPM', project:'SPMCLS', amount:30, status:'Dicairkan',
         documentUrl:'/finance/advances?id=um-spm', paymentDate:'2026-11-25', paymentReference:'123456'},
