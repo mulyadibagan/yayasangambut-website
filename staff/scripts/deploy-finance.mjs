@@ -41,15 +41,6 @@ const base=`https://api.cloudflare.com/client/v4/accounts/${account}`;
 async function cf(path,init={}){const r=await fetch(base+path,{...init,headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,...init.headers}});const body=await r.json();if(!r.ok||!body.success)throw Error('Finance Cloudflare operation failed ('+r.status+'): '+JSON.stringify(body.errors));return body.result;}
 const db=await cf('/d1/database/'+database);if(db.name!=='yg-staff')throw Error('Wrong finance database.');
 const query=async(sql,params=[])=>cf(`/d1/database/${database}/query`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sql,params})});
-const previousBuildCheck=await query("SELECT setting_value FROM finance_settings WHERE setting_key=?",['private_build_check_context']);
-if(previousBuildCheck[0].results.length){
- const stored=JSON.parse(previousBuildCheck[0].results[0].setting_value);
- const first=String(stored.response||'').split('\n')[0];
- const safe=new Set('error typeerror referenceerror rangeerror syntaxerror the this that it its to of in at as on with an a was were is are be been being does did do can cannot could should will not enable enabled disable disabled workerd worker workers cloudflare miniflare vinext export exports exported default object entry entrypoint handler handlers fetch have has available supported support provide return defined initialized initialized expected implement implemented loaded requested responded property accessed called proxy event rpc scope context browser api node compatibility flag flags local remote development production mock testing migration test check source file module environment config configuration running run execute executed runtime generated synthetic request response bind binding bindings wait until network externally external service services allowed permitted forbidden rejected configuration internal server resource permission origin account limit exceeds exceeded operation operations restrictions prohibited cancelled placeholder recognized accessible receive received anything outside active incoming connection dispatch attempt trying unknown starting resolved specified skipped cancelled paused disposed instance instances request handled handle found missing timed out available proper class method script stale mismatch date format global state stateful unpredictable hot reload initial endpoint storage database table routing routes data app import invalid content extension key cache private content guard verification credentials read write path hostname unsupported require requires failure failed mode ignored configured supported initialization startup sockets blocked connect connected establish Vite RSC SSR build asset assets manifest initialize script dependency security token authorized access session route headers timeout expired'.toLowerCase().split(' '));
- const classification=first.split(/([A-Za-z_-]+)/).map((part,index)=>index%2===1?safe.has(part.toLowerCase())?part.toLowerCase():'_':part.replace(/[^ ,.:;()'"?-]/g,'')).join('');
- const frames=String(stored.response||'').split('\n').slice(1).map(line=>{const file=line.match(/([a-z-]+\.worker\.[cm]?js):(\d+):(\d+)/i);return file&&/^(?:entry|runner|runner-worker|proxy|router|assets|asset|asset-worker|router-worker|functions|index|dev-control|middleware|ssr|rsc)\.worker\.[cm]?js$/.test(file[1])?file.slice(1).join(':'):null;}).filter(Boolean);
- console.log('Previous private integration failure:',JSON.stringify({classification,frames}));
-}
 await query('CREATE TABLE IF NOT EXISTS yg_finance_migrations (id TEXT PRIMARY KEY, source_hash TEXT NOT NULL, completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
 const snapshot=await readFile(root+'/private/database.json');
 const tables=JSON.parse(snapshot),digest=createHash('sha256').update(snapshot).digest('hex');
@@ -109,6 +100,7 @@ if(receiptLinks.length){
  await writeFile(bankSourcePath,source+'\nfor(const {index,document} of '+JSON.stringify(receiptLinks)+'){const row=bankStatement2026.mutations[index];row.evidence=[...(row.evidence||[]).filter(item=>item.label!==document.label),document];}\n');
 }
 const reconciliationUpdates=await query('SELECT setting_value FROM finance_settings WHERE setting_key=?',['finance_reconciliation_v1']);
+let staffRecoveries={};
 if(reconciliationUpdates[0].results.length){
  let config;try{config=JSON.parse(reconciliationUpdates[0].results[0].setting_value);}catch{throw Error('Invalid private reconciliation configuration.');}
  const {canonicalStaffName}=await import('../src/payroll-identity.mjs');
@@ -129,7 +121,7 @@ if(reconciliationUpdates[0].results.length){
  }
  config.staffAllocations.sort((first, second) => first.index - second.index);
  reconciliationUpdates[0].results[0].setting_value=JSON.stringify(config);
- await applyPrivateReconciliationUpdates(root,config);
+ staffRecoveries=await applyPrivateReconciliationUpdates(root,config);
 }
 const archiveFile=resolve(root,'app/closing-august-2026.json');
 const archiveBase=JSON.parse(await readFile(archiveFile,'utf8'));
@@ -143,7 +135,7 @@ for(const move of liveClosing.liveTransfers||[]){
 const archiveAsOf=JSON.stringify(archiveCutoff);
 await writeFile(archiveFile,archiveAsOf);
 await applyAvailableCashDisplay(root);
-await applyAdvanceBreakdown(root,reconciliationUpdates[0].results.length?JSON.parse(reconciliationUpdates[0].results[0].setting_value):{staffAllocations:[]});
+await applyAdvanceBreakdown(root,reconciliationUpdates[0].results.length?JSON.parse(reconciliationUpdates[0].results[0].setting_value):{staffAllocations:[]},staffRecoveries);
 await applyUmReturnIntegration(root,reconciliationUpdates[0].results.length?JSON.parse(reconciliationUpdates[0].results[0].setting_value):{});
 const completedArchiveRows=await query(`SELECT f.*,
  (SELECT json_group_array(json_object('name',e.filename,'url',e.drive_url))
@@ -217,7 +209,6 @@ await writeFile(penabuluDossierPath,penabuluDossier.replaceAll('Januari–Septem
 await copyFile(new URL('../finance-ui/penabulu-workplan.tsx',import.meta.url),resolve(root,'app/penabulu-workplan.tsx'));
 
 await installRestoration(root);
-await writeFile(resolve(root,'instrumentation.ts'),"export function onRequestError(error: Error) {\n const msg=String(error?.message||'');\n const identifier=msg.match(/(?:reading |^)'?([A-Za-z_$][A-Za-z0-9_$]{0,45})'?(?: is not defined| is not a function|$)/)?.[1];\n const category=/is not a function/.test(msg)?'not-a-function':/is not iterable/.test(msg)?'not-iterable':/is not defined/.test(msg)?'undefined-symbol':/reading /.test(msg)?'missing-property':/fetch failed/.test(msg)?'fetch-failed':/Cannot find module/.test(msg)?'missing-module':'unspecified';\n const frames=String(error?.stack||'').split('\\n').slice(1).map(line=>line.match(/\\/([A-Za-z0-9_.-]+\\.[cm]?js:\\d+:\\d+)\\)?$/)?.[1]).filter(Boolean).slice(0,7);\n const name=/^(TypeError|ReferenceError|RangeError|SyntaxError|Error)$/.test(error?.name)?error.name:'Error';\n console.warn('Private Finance render failure',JSON.stringify({name,category,identifier,frames}));\n}\n",{flag:'wx'});
 run('npm',['run','build']);
 // Verify new bank-derived donation archives independently of the fixed historical fixture.
 const updatedBank=(await import(pathToFileURL(resolve(root,'app/bank-statement-2026.ts')).href+'?verified-updates')).bankStatement2026;
@@ -239,14 +230,9 @@ if(addedArchives.length){
 const integrationPath=root+'/migration-test.mjs';
 const integrationSource=await readFile(integrationPath,'utf8');
 await writeFile(integrationPath,integrationSource.replace("assert.equal(home.status,200);","if(home.status===500)await fs.writeFile('home-response.txt',await home.clone().text());assert.equal(home.status,200);"));
-// Emit only structured error metadata during the private integration test.
-const integrationDiagnostics=root+'/integration-diagnostics.mjs';
-await writeFile(integrationDiagnostics,"function report(error) {\n const kind=String(error.name||'');\n if(!/^(TypeError|ReferenceError|RangeError|SyntaxError|Error)$/.test(kind))return;\n const message=String(error.message||'');\n const property=message.match(/reading '([A-Za-z_$][A-Za-z0-9_$]{0,45})'/)?.[1];\n const category=/is not a function/.test(message)?'not-a-function':/is not iterable/.test(message)?'not-iterable':/is not defined/.test(message)?'undefined-symbol':property?'missing-property':/fetch failed/.test(message)?'fetch-failed':'unspecified';\n const frames=String(error.stack||'').split('\\n').slice(1).map(line=>line.match(/\\/([A-Za-z0-9_.-]+\\.[cm]?js:\\d+:\\d+)\\)?$/)?.[1]).filter(Boolean).slice(0,6);\n process.stderr.write('Private Finance integration diagnostic '+JSON.stringify({kind,category,property,frames})+'\\n');\n}\nconst original=console.error;\nconsole.error=(...args)=>{\n for(const entry of args){if(entry instanceof Error)report(entry);}\n if(!args.some(entry=>entry instanceof Error))original(...args);\n};\nfunction responseDiagnostic(response, body) {\n if(response.status!==500)return;\n const source=String(new Error().stack||'').split('\\n').slice(2).map(line=>line.match(/\\/([A-Za-z0-9_.-]+\\.[cm]?js:\\d+:\\d+)\\)?$/)?.[1]).filter(Boolean).slice(0,8);\n const allowed=/^(?:a|an|the|of|for|at|is|are|not|found|missing|invalid|failed|cannot|could|undefined|null|error|server|internal|binding|asset|assets|module|function|configure|configured|database|d1|sqlite|table|column|permission|access|data|finance|private|request|fetch|runtime|timeout|route|render|configuration|environment|parse|syntax|build|storage|authorization|expected|unavailable|application|unsupported|service|key|cache|path|JSON|RSC|SSR|DATABASE|DB|MEDIA|ASSETS|BUCKET|FINANCE_PRIVATE_DATA)$/i;\n const message=typeof body==='string'?body.slice(0,900).split(/([^A-Za-z_]+)/).map((part,i)=>i%2?part.replace(/[0-9]/g,'#').replace(/[^ .,:;()?'\"\\n-]/g,''):allowed.test(part)?part:'_').join(''):'';\n process.stderr.write('Private Finance response construction '+JSON.stringify({source,message})+'\\n');\n}\nconst OriginalResponse=globalThis.Response;\nglobalThis.Response=new Proxy(OriginalResponse,{\n construct(target,args,newTarget){const result=Reflect.construct(target,args,newTarget);responseDiagnostic(result,args[0]);return result;},\n get(target,key,receiver){if(key==='json')return (value,init)=>{const result=target.json(value,init);responseDiagnostic(result,typeof value?.error==='string'?value.error:'');return result;};return Reflect.get(target,key,receiver);}\n});\n");
-const checked=spawnSync('node',['--import',integrationDiagnostics,'migration-test.mjs'],{cwd:root,stdio:'inherit',env:{...process.env,FINANCE_PRIVATE_DATA:root+'/private'}});
+const checked=spawnSync('node',['migration-test.mjs'],{cwd:root,stdio:'inherit',env:{...process.env,FINANCE_PRIVATE_DATA:root+'/private'}});
 if(checked.status!==0){
  const testLines=(await readFile(root+'/migration-test.mjs','utf8')).split('\n');
- const checks=testLines.slice(16,29).flatMap((line,index)=>[...line.matchAll(/assert\.equal\(([A-Za-z][A-Za-z0-9_]*)\.status,\s*(\d{3})\)/g)].map(match=>({line:index+17,check:match[1],expected:Number(match[2])})));
- console.error('Private Finance status assertions:',JSON.stringify(checks));
  const shape=JSON.parse(await readFile(root+'/app/closing-august-2026.json','utf8')).projects;
  const schema=Object.fromEntries(Object.entries(shape[0]||{}).map(([field,value])=>[field,Array.isArray(value)?'array':typeof value]));
  const appDir=resolve(root,'app');
@@ -257,10 +243,6 @@ if(checked.status!==0){
   if(lines.length)snippets[f]=lines.map(l=>l.slice(0,4500)).slice(0,25);
  }
  const response=(await readFile(root+'/home-response.txt','utf8').catch(()=>'' )).slice(-4000);
- console.error('Private Finance response markers:',JSON.stringify({empty:!response,internalServerError:/Internal Server Error/i.test(response),errorDocument:/<html/i.test(response),errorDigest:/["']digest["']/i.test(response)}));
- const safeWords=new Set('a an the of for at is are not found missing invalid failed cannot could undefined null error server internal binding asset assets module function configure configured database d1 sqlite table column permission access data finance private request fetch runtime timeout route render configuration environment parse syntax build storage authorization expected unavailable application unsupported service key cache path json rsc ssr db media bucket timeout exceeded execution context worker middleware origin host check secret ledger duplicate quota limit cpu response read read-only manifest loaded resolving url storage index chunk import dynamic statement request authentication verify verifyToken valid malformed value unrecognized unauthorized argument reference pathname failed-to report unavailable worker protected'.split(' '));
- const masked=response.slice(0,1400).split(/([A-Za-z_-]+)/).map((token,index)=>index%2===1?safeWords.has(token.toLowerCase())?token.toLowerCase():'_':token.replace(/\d/g,'#').replace(/[^ .,:;<>()[\]{}'"?=\n-]/g,'')).join('');
- console.error('Private Finance response classification:',JSON.stringify({length:response.length,masked}));
  const diagnostic=JSON.stringify({testContext:testLines.slice(16,29),projectFields:schema,snippets,response});
  await query('INSERT OR REPLACE INTO finance_settings (setting_key,setting_value) VALUES (?,?)',['private_build_check_context',diagnostic]);
  throw Error('Private finance integration checks failed.');
