@@ -191,6 +191,7 @@ const documentLinks=await query('SELECT setting_value FROM finance_settings WHER
 await applyReviewDisplay(root,documentLinks[0].results.length?JSON.parse(documentLinks[0].results[0].setting_value):{receipts:[],records:[]});
 await (await import('./finance-email-telemetry.mjs')).applyEmailTelemetry(root);
 await applyFinancePresentation(root);
+await (await import('./live-saving.mjs')).installLiveSaving(root);
 await applyDonationSalary(root);
 await writeFile(archiveFile,JSON.stringify(liveClosing));
 await applyLiveFinanceIntegration(root,query);

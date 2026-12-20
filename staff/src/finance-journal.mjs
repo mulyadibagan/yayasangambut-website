@@ -1,3 +1,4 @@
+import {preciseOpening} from './opening-precision.mjs';
 import {groupedPlan} from './finance-grouped-posting.mjs';
 import {applyDocumentDates,splitRealizations} from './finance-document-dates.mjs';
 import {bankNoteSignature,parseAllocation,allocationSignature} from './pjum-match.mjs';
@@ -16,7 +17,7 @@ const accountLabel = name => name === expense ? 'Realisasi kegiatan' : name;
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]);
-const idr = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR'});
+const idr = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR',minimumFractionDigits:0,maximumFractionDigits:2});
 const money = amount => idr.format(amount / 100);
 const dateWib = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Jakarta'});
 function evidenceDate(value) {
@@ -826,6 +827,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
   const bankAccount = '1102 · Bank';
   const bankEntries = entries.filter(entry => [entry.debit, entry.credit].includes(bankAccount));
   const signedAmount = entry => entry.debit === bankAccount ? entry.amount : -entry.amount;
+  opening=preciseOpening(opening);
   const openingRows = opening?.rows?.filter(row => row.code === '1102') ?? [];
   const bookBalance = cutoff && openingRows.length
     ? openingRows.reduce((total, row) => total + Math.round((row.d - row.c) * 100), 0)
@@ -1004,7 +1006,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
   };
   const monthLabel = new Intl.DateTimeFormat('id-ID', {month:'long', year:'numeric', timeZone:'UTC'});
 
-  return `<section><h2>Posisi kas Mandiri</h2>
+  return `<section><h2>Posisi kas Mandiri</h2>${opening?.precisionNote ? "<p>"+escape(opening.precisionNote)+"</p>" : ""}
     <p class="note">Cakupan tanggal transaksi register ${escape(from || '—')} sampai ${escape(to || '—')}.</p>
     <form class="filter" method="get">
       <input type="hidden" name="view" value="rekonsiliasi-bank">
@@ -1139,10 +1141,11 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year) && (!through || through.startsWith(year+'-'));
   const openingRaw = scopedOpening ? await repaymentSetting(env, 'journal_opening_active:'+year) : null;
   const balances = new Map();
-  for (const row of openingRaw ? JSON.parse(openingRaw).rows : []) {
+  const effectiveOpening=preciseOpening(openingRaw ? JSON.parse(openingRaw) : null);
+  for (const row of effectiveOpening?.rows ?? []) {
     const item = balances.get(row.code) ?? {debit:0, credit:0};
-    item.debit += row.d * 100;
-    item.credit += row.c * 100;
+    item.debit += Math.round(row.d * 100);
+    item.credit += Math.round(row.c * 100);
     balances.set(row.code,item);
   }
   const opened = !!openingRaw;
@@ -1194,7 +1197,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       <tbody><tr><th colspan="5" scope="row">${opened ? 'Saldo awal periode' : 'Mutasi sebelum periode'}</th><td>${opening}</td></tr>${rows}</tbody>
       <tfoot><tr><th colspan="5" scope="row">${opened ? 'Saldo akhir berdasarkan jurnal dibukukan' : 'Mutasi kumulatif akhir periode'}</th><td>${netMovement(debit,credit)}</td></tr></tfoot></table></div></details>`;
     }).join('');
-    return `<section><h2>${heading}</h2><p class="note">${opened ? 'Saldo awal '+escape(year)+' digabungkan dengan jurnal yang sudah dibukukan. Lihat <a href="?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a> untuk membandingkan saldo bank.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
+    return `<section><h2>${heading}</h2>${effectiveOpening?.precisionNote ? "<p>"+escape(effectiveOpening.precisionNote)+"</p>" : ""}<p class="note">${opened ? 'Saldo awal '+escape(year)+' digabungkan dengan jurnal yang sudah dibukukan. Lihat <a href="?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a> untuk membandingkan saldo bank.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
       ${filter}${contents || '<p class="note">Belum ada jurnal dibukukan untuk pilihan ini.</p>'}</section>`;
   }
   const batchRows = shown.filter(entry => entry.staffBatch);
