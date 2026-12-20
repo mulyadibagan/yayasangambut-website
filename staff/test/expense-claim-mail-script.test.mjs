@@ -37,4 +37,6 @@ test('the claim mail handler sends one message per event and retains the return 
   assert.equal(messages.length, 3);
   assert.equal(messages[2][0], review.actor);
   assert.match(messages[2][1], /mohon pemeriksaan/);
+  assert.match(messages[2][2], /^Yth\. Bu Riena,/);
+  assert.match(messages[2][2], /Nominal klaim: Rp10\.913\.200/);
 });

@@ -34,12 +34,13 @@ function sendExpenseClaimUpdate_(payload) {
     const returned = decision === 'return';
     const subject = '[YG Finance] ' + number + (submitted ? ' diajukan — mohon pemeriksaan' : returned ? ' dikembalikan' : ' sudah diperiksa — menunggu persetujuan');
     const body = [
+      recipient === 'rienaprasiddha@yayasangambut.org' ? 'Yth. Bu Riena,' : '',
       number + (submitted ? ' diajukan oleh ' : returned ? ' dikembalikan oleh ' : ' sudah diperiksa oleh ') + actor + '.',
-      'Nominal klaim Rp' + String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.'),
+      'Nominal klaim: Rp' + String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.'),
       submitted ? 'Status: Menunggu pemeriksaan.' : returned ? 'Alasan pengembalian: ' + note : 'Status: Menunggu persetujuan.',
-      'https://staff.yayasangambut.org/finance/advances/claims/' + id + '#rincian',
+      'Tautan pemeriksaan: https://staff.yayasangambut.org/finance/advances/claims/' + id + '#rincian',
       'Referensi notifikasi: ' + marker
-    ].join('\n\n');
+    ].filter(Boolean).join('\n\n');
     properties.setProperty(marker, 'sending');
     GmailApp.sendEmail(recipient, subject, body, {name:'YG Finance'});
     properties.setProperty(marker, 'sent');

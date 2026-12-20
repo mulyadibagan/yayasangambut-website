@@ -9,7 +9,7 @@ export function queuePjumReviewEmail(env,row,event,at,note){
 }
 
 export function queueUmApprovalEmail(env,row,event,at){
- const payload={action:'sendUmApproval',notificationKey:'um:'+event,requestId:row.id};
+ const payload={action:'sendUmApproval',notificationKey:'um:'+event,requestId:row.id,amount:row.total};
  return q(env,`INSERT INTO yg_pjum_review_emails (id,request_id,payload,next_attempt_at)
  SELECT ?,id,?,? FROM yg_advance_requests WHERE id=? AND last_event=? AND status='approved'`,
  event,JSON.stringify(payload),at,row.id,event);
@@ -55,7 +55,7 @@ async function sendQueuedEmails(env,table,requestId){
 export function queuePjumSubmissionEmail(env,row,event,at){
  const report=JSON.parse(row.report);
  const number=String(report.report_number||row.id).replace(/[\r\n]+/g,' ').trim().slice(0,120)||row.id;
- const payload={action:'sendPjumSubmission',notificationKey:'pjum:'+event,requestId:row.id,number,recipient:'rienaprasiddha@yayasangambut.org'};
+ const payload={action:'sendPjumSubmission',notificationKey:'pjum:'+event,requestId:row.id,number,amount:report.total,advanceAmount:row.total,recipient:'rienaprasiddha@yayasangambut.org'};
  return q(env,`INSERT INTO yg_pjum_review_emails (id,request_id,payload,next_attempt_at)
  SELECT ?,id,?,? FROM yg_advance_requests WHERE id=? AND last_event=? AND status='pjum_submitted'`,
  event,JSON.stringify(payload),at,row.id,event);

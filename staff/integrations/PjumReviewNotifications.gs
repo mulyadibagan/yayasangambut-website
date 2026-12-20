@@ -27,10 +27,19 @@ function sendPjumReview_(payload) {
       properties.setProperty(marker, 'sent');
       return {ok:true,sent:true,notificationKey:key};
     }
+    const rupiah = value => 'Rp' + String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const amount = Number.isSafeInteger(payload.amount) && payload.amount >= 0 ? payload.amount : null;
+    const advance = Number.isSafeInteger(payload.advanceAmount) && payload.advanceAmount >= 0 ? payload.advanceAmount : null;
+    const difference = advance !== null && amount !== null ? advance - amount : null;
     const body = [
+      recipient === 'rienaprasiddha@yayasangambut.org' ? 'Yth. Bu Riena,' : '',
       submission ? 'PJUM ' + number + ' telah diajukan. Mohon periksa laporan dan bukti pendukung di YG Finance.' : approval ? 'Direktur telah menyetujui pengajuan uang muka. Bu Riena dapat memproses pencairannya di YG Finance.' : 'PJUM ' + number + ' sudah diperiksa oleh Finance.',
+      approval && amount !== null ? 'Nominal UM: ' + rupiah(amount) : '',
+      submission && advance !== null ? 'Nominal UM: ' + rupiah(advance) : '',
+      submission && amount !== null ? 'Realisasi PJUM: ' + rupiah(amount) : '',
+      submission && difference !== null ? (difference < 0 ? 'Kekurangan: ' : 'Sisa UM: ') + rupiah(Math.abs(difference)) : '',
       note ? 'Catatan pemeriksaan: ' + note : '',
-      'Buka pengajuan di https://staff.yayasangambut.org/finance/advances?id=' + requestId,
+      'Tautan pemeriksaan: https://staff.yayasangambut.org/finance/advances?id=' + requestId + (submission ? '&view=review' : ''),
       'Referensi notifikasi: ' + marker
     ].filter(Boolean).join('\n\n');
     properties.setProperty(marker, 'sending');
