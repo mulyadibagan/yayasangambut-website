@@ -8,7 +8,8 @@ import {planTransfer,planArcSalary,arcSalaryId,applyTransfer,reserveId,planSpmMa
 import {financeOwner,financeDashboardAccess} from './finance-access.mjs';
 import {penabuluReceipts} from './penabulu-receipts.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
-import {payrollReport,staffKey} from './payroll-data.mjs';
+import {staffSaving} from './staff-saving.mjs';
+import {payrollReport,staffKey,payrollSource,today,dateKey} from './payroll-data.mjs';
 import {spmReassignment,spmReassignmentKey,spmReassignmentCorrection} from './spm-saving-reassignment.mjs';
 import {fail, sha} from './core.mjs';
 import {compileHistory, isoDate} from '../scripts/finance-history-policy.mjs';
@@ -212,11 +213,20 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   if(view==='register')return response({rows:closing.entries.slice(-30).reverse()});
   const detail=view==='saving-detail';
   if(detail&&!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
-  const report=await payrollReport(env,user).catch(()=>null);
+  const month=today().slice(0,7);
+  const source=await payrollSource(env,user,month).catch(()=>null);
+  const report=source?await payrollReport(env,user,source).catch(()=>null):null;
   const live=report?.sourceAsOf===closing.asOf&&report.salaryReserve!==null&&report.generalSaving!==null&&report.bankBalance===closing.bankClosing;
+  let payroll=null;
+  if(detail&&live&&(financeOwner(user)||user.email?.toLowerCase()===env.PAYROLL_FINANCE_EMAIL?.toLowerCase())){
+   const setting=await q(env,"SELECT setting_value FROM finance_settings WHERE setting_key='payroll_coverage_v1'").first();
+   const archive=source.rows.filter(r=>r.paidAmount>0&&Number(r.year)===Number(source.asOf.slice(0,4))&&dateKey(r.expenseDate)<=source.asOf)
+    .map(r=>({id:staffKey(r.staff),date:dateKey(r.expenseDate),period:r.monthKey||dateKey(r.expenseDate).slice(0,7),amount:Number(r.paidAmount)}));
+   payroll=staffSaving(report,JSON.parse(setting?.setting_value||'{}'),archive,month);
+  }
   const pending=(cents(closing.pendingStaffCash||0)-cents(live?report.donationPendingUsed||0:0))/100;
   return response({to:history.to,closing:{
-   ...(detail?{entries:closing.entries.map(({index,date,description,reference,debit,credit,balance,allocations,bankAllocations})=>({index,date,description,reference,debit,credit,balance,allocations,bankAllocations}))}:{}),
+   ...(detail?{payroll,entries:closing.entries.map(({index,date,description,reference,debit,credit,balance,allocations,bankAllocations})=>({index,date,description,reference,debit,credit,balance,allocations,bankAllocations}))}:{}),
    canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
  }
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');

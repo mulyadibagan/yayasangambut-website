@@ -20,8 +20,10 @@ export async function installLiveSaving(root){
  w=patch(w,'</main>','</main></SavingContext.Provider>');
  const a=w.indexOf(main),b=w.indexOf('</main>',a);
  w=w.slice(0,a)+w.slice(a,b).replace(/\baudit\.(asOf|bankClosing|transactionCount|entries)\b/g,'(bankSnapshot?.$1 as typeof audit.$1 | undefined ?? audit.$1)')+w.slice(b);
- d=patch(d,"import PendingStaffAllocation","import {LiveSaving} from './live-saving';\nimport PendingStaffAllocation");
- const h=d.indexOf('<h2>Saving umum YG tersedia</h2>');
+ d=patch(d,"import PendingStaffAllocation","import {LiveSaving,LiveStaffSaving} from './live-saving';\nimport PendingStaffAllocation");
+ function wrapPanel(h,staff){
+ if(h<0)throw Error('Missing Saving heading');
+
  const panels=[...d.slice(0,h).matchAll(/<(section|article|div)\b[^>]*>/g)].reverse();
  let found=false;
  for(const tag of panels){
@@ -36,12 +38,22 @@ export async function installLiveSaving(root){
   }
   if(!m||m.index<h)continue;
   const legacy=d.slice(body,m.index);
+  if(staff){
+   if(!/Saldo positif tercatat|Total saldo positif staf|Saldo awal/.test(legacy)||legacy.includes('<LiveSaving>'))continue;
+   d=d.slice(0,body)+'<LiveStaffSaving />'+d.slice(m.index);
+   found=true;
+   break;
+  }
   if(!legacy.includes('Saldo jurnal sebelum talangan proyek')||legacy.includes('Dana proyek tersedia</h2>'))continue;
   d=d.slice(0,body)+'<LiveSaving>'+legacy+'</LiveSaving>'+d.slice(m.index);
   found=true;
   break;
  }
  if(!found)throw Error('Missing Saving panel');
+ }
+ wrapPanel(d.indexOf('<h2>Saving umum YG tersedia</h2>'),false);
+ const salaryTitle=d.search(/<h2[^>]*>\s*Saving gaji/i);
+ wrapPanel(salaryTitle>=0?salaryTitle:d.indexOf('Saldo positif staf'),true);
  await copyFile(new URL('../finance-ui/live-saving.tsx',import.meta.url),app('live-saving'));
  await writeFile(app('reconciliation-workspace'),w);
  await writeFile(app('fund-balance-details'),d);

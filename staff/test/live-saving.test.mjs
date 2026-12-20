@@ -29,10 +29,11 @@ test('workspace patch preserves navigation, live balances and historical section
  await mkdir(root+'/app');
  const w=root+'/app/reconciliation-workspace.tsx',d=root+'/app/fund-balance-details.tsx';
  await writeFile(w,'import PendingStaffAllocation from "./a"; function W(){ const linked=linkedSystemPosition(salaryRows); const cash=availableCash(linked,audit.projects);return <main className="recon-workspace" data-tab={tab}>{audit.entries.map(f)}</main>}');
- await writeFile(d,'import PendingStaffAllocation from "./a";function D(){return <section><div><h2>Saving umum YG tersedia</h2></div><table>Saldo jurnal sebelum talangan proyek</table></section>}');
+ await writeFile(d,'import PendingStaffAllocation from "./a";function D(){return <><section><div><h2>Saving gaji tercatat</h2></div><table>Total saldo positif staf</table></section><section><div><h2>Saving umum YG tersedia</h2></div><table>Saldo jurnal sebelum talangan proyek</table></section></>}');
  await installLiveSaving(root);
  await installLiveSaving(root);
  assert.match(await readFile(w,'utf8'),/bankSnapshot\?\.entries/);
+ assert.ok((await readFile(d,'utf8')).includes('<LiveStaffSaving />'));
  assert.match(await readFile(d,'utf8'),/<LiveSaving><div>/);
  }finally{await rm(root,{recursive:true,force:true})}
 });
