@@ -115,11 +115,19 @@ async function createClaim(env, user, form) {
     field(form, 'allocation', 160), pastDate(field(form, 'expense_date', 10)), amount,
     field(form, 'expense_reference', 160), now()];
   return claimAttachments(env, form, async attachments => {
-    const result = await query(env, `INSERT INTO yg_expense_claims
+    const create = query(env, `INSERT INTO yg_expense_claims
       (applicant_email, applicant_name, title, allocation, expense_date, amount, expense_reference,
        evidence_url, submitted_at, attachments, claim_number)
       VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?,
-        (SELECT COALESCE(MAX(claim_number), 0) + 1 FROM yg_expense_claims)) ON CONFLICT DO NOTHING`, ...values, attachments).run();
+        (SELECT COALESCE(MAX(claim_number), 0) + 1 FROM yg_expense_claims)) ON CONFLICT DO NOTHING`, ...values, attachments);
+    const reviewer = advanceFinance(user) ? env.ADMIN_EMAIL || 'mulyadi@yayasangambut.org' : 'rienaprasiddha@yayasangambut.org';
+    const queue = query(env, `INSERT INTO yg_expense_claim_emails (id, request_id, payload, next_attempt_at)
+      SELECT 'kpb:' || id || ':submit', id, json_object(
+        'action', 'sendExpenseClaimUpdate', 'notificationKey', 'kpb:' || id || ':submit',
+        'requestId', id, 'recipient', ?, 'number', 'KPB ' || claim_number,
+        'amount', amount, 'actor', applicant_email, 'decision', 'submit'), submitted_at
+      FROM yg_expense_claims WHERE id=last_insert_rowid() AND changes()>0`, reviewer);
+    const [result] = await env.DB.batch([create, queue]);
     if (!result.meta.changes) fail(409, 'Referensi pembayaran pribadi ini sudah tercatat pada klaim aktif Anda.');
     return result.meta.last_row_id;
   });
@@ -316,6 +324,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
       form = new URLSearchParams(new TextDecoder().decode(bytes));
     }
     const savedId = id === null ? await createClaim(env, user, form) : id;
+    if (id === null && ctx) ctx.waitUntil(sendExpenseClaimEmails(env, savedId));
     if (id !== null) {
       if (form.get('action') === 'attach') await addLegacyAttachments(env, user, form, id);
       else await changeClaim(env, user, form, id, ctx);

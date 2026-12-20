@@ -96,9 +96,14 @@ test('personal tax payment can be claimed without UM and can only be paid after 
     call(finance, suffix, {action: 'review'}), call(finance, suffix, {action: 'review'})
   ]);
   assert.equal(review.filter(result => result.status === 'fulfilled').length, 1);
-  const queued = db.prepare('SELECT payload FROM yg_expense_claim_emails').all();
-  assert.equal(queued.length, 1);
+  const queued = db.prepare('SELECT payload FROM yg_expense_claim_emails ORDER BY id DESC').all();
+  assert.equal(queued.length, 2);
   assert.deepEqual(JSON.parse(queued[0].payload), {
+    action: 'sendExpenseClaimUpdate', notificationKey: 'kpb:1:submit', requestId: 1,
+    recipient: 'rienaprasiddha@yayasangambut.org', number: 'KPB 1',
+    amount: 85000, actor: director.email, decision: 'submit'
+  });
+  assert.deepEqual(JSON.parse(queued[1].payload), {
     action: 'sendExpenseClaimUpdate', notificationKey: 'kpb:1:review', requestId: 1,
     recipient: director.email, number: 'KPB 1', amount: 85000, actor: finance.email, decision: 'review', note: ''
   });
@@ -125,7 +130,7 @@ test('invalid proof and foreign origin are rejected, and returned claims can be 
   const created = await call(staff, '', attachments(sample));
   const suffix = created.headers.get('Location').slice(route.length).split('#')[0];
   await call(finance, suffix, {action: 'return', reason: 'Cocokkan nominal dengan kuitansi.'});
-  const notification = JSON.parse(db.prepare('SELECT payload FROM yg_expense_claim_emails').get().payload);
+  const notification = JSON.parse(db.prepare('SELECT payload FROM yg_expense_claim_emails WHERE id LIKE \'%:return\'').get().payload);
   assert.equal(notification.recipient, staff.email);
   assert.equal(notification.decision, 'return');
   assert.equal(notification.note, 'Cocokkan nominal dengan kuitansi.');

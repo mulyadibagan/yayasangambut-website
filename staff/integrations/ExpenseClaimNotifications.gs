@@ -9,7 +9,7 @@ function sendExpenseClaimUpdate_(payload) {
   const number = String(payload.number || '');
   const note = String(payload.note || '');
   const amount = Number(payload.amount);
-  if (!/^[1-9]\d{0,15}$/.test(id) || !['review', 'return'].includes(decision) ||
+  if (!/^[1-9]\d{0,15}$/.test(id) || !['submit', 'review', 'return'].includes(decision) ||
       payload.notificationKey !== key || !emailPattern.test(recipient) || !emailPattern.test(actor) ||
       !/^(KPB|Arsip) [1-9]\d{0,15}$/.test(number) || !Number.isSafeInteger(amount) ||
       amount <= 0 || amount > 10000000000 || note.length > 1000 || (decision === 'return' && !note)) {
@@ -30,12 +30,13 @@ function sendExpenseClaimUpdate_(payload) {
       properties.setProperty(marker, 'sent');
       return {ok:true,sent:true,notificationKey:key};
     }
+    const submitted = decision === 'submit';
     const returned = decision === 'return';
-    const subject = '[YG Finance] ' + number + (returned ? ' dikembalikan' : ' sudah diperiksa — menunggu persetujuan');
+    const subject = '[YG Finance] ' + number + (submitted ? ' diajukan — mohon pemeriksaan' : returned ? ' dikembalikan' : ' sudah diperiksa — menunggu persetujuan');
     const body = [
-      number + (returned ? ' dikembalikan oleh ' : ' sudah diperiksa oleh ') + actor + '.',
+      number + (submitted ? ' diajukan oleh ' : returned ? ' dikembalikan oleh ' : ' sudah diperiksa oleh ') + actor + '.',
       'Nominal klaim Rp' + String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.'),
-      returned ? 'Alasan pengembalian: ' + note : 'Status: Menunggu persetujuan.',
+      submitted ? 'Status: Menunggu pemeriksaan.' : returned ? 'Alasan pengembalian: ' + note : 'Status: Menunggu persetujuan.',
       'https://staff.yayasangambut.org/finance/advances/claims/' + id + '#rincian',
       'Referensi notifikasi: ' + marker
     ].join('\n\n');
