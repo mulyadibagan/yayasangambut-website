@@ -8,7 +8,7 @@ const money=n=>n===null?'Belum tersedia':new Intl.NumberFormat('id-ID',{style:'c
 const date=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
 function el(tag,text,attrs={}){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;Object.assign(e,attrs);return e;}
 function notice(s){$('#notice').textContent=s;}
-async function request(path='',method='GET',data){const response=await fetch(api+path,{method,headers:data?{'Content-Type':'application/json'}:{},...(data?{body:JSON.stringify(data)}:{})});const out=await response.json();if(!response.ok)throw Error(out.error||'Permintaan belum dapat diproses.');return out;}
+async function request(path='',method='GET',data){const response=await fetch(api+path,{method,headers:data?{'Content-Type':'application/json'}:{},...(data?{body:JSON.stringify(data)}:{})});const out=await response.json();if(!response.ok)throw Object.assign(Error(out.error||'Permintaan belum dapat diproses.'),{status:response.status});return out;}
 async function run(fn){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);notice('');try{await fn();}catch(e){notice(e.message);}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);if(current)permissions();const send=$('#send-pjum');if(send)send.disabled=busy||pjumReadiness(current,date()).blocked||dirty||!$('#preview-confirmed')?.checked;}}
 function own(){return current?.creator===me.id;}
 function editable(){return !current||own()&&['draft','returned'].includes(current.status);}
@@ -229,8 +229,8 @@ async function act(action){if(dirty)throw Error('Simpan perubahan draf sebelum m
  dirty=false;await reload();render();notice(current.workbookSyncWarning||(action==='report_submit'?'PJUM tersimpan untuk pemeriksaan Riena. Buka draf email jika ingin mengirim pemberitahuan.':'Status pengajuan diperbarui.'));}
 $('#new').onclick=()=>run(async()=>{if(dirty&&!confirm('Ada draf belum disimpan. Buat pengajuan baru?'))return;showRequestList('um');current=null;dirty=false;render();$('#quick-pjum').hidden=true;});$('#refresh').onclick=()=>run(async()=>{if(dirty&&!confirm('Muat ulang dan abaikan perubahan belum disimpan?'))return;await reload();if(current){current=await request('/'+current.id);dirty=false;render();}});$('#search').oninput=list;$('#filter').onchange=list;
 $('#add-um').onclick=()=>{addItem('#um-items');dirty=true;};$('#add-pjum').onclick=()=>{addItem('#pjum-items',{},true);dirty=true;};$('#um-form').onsubmit=e=>{e.preventDefault();run(saveUm);};$('#um-form').addEventListener('input',()=>dirty=true);$('#pjum-form').addEventListener('input',e=>{if(e.target.type!=='file')dirty=true;});
-$('#pjum-form').onsubmit=e=>{e.preventDefault();run(async()=>{if(!$('#pjum-form').reportValidity())return;current=await request('/'+current.id+'/report','POST',{version:current.version,items:items('#pjum-items'),report_date:$('#pjum-form').elements.report_date.value,report_number:$('#pjum-form').elements.report_number.value,notes:$('#pjum-form').elements.notes.value});dirty=false;await reload();render();notice('Draf PJUM tersimpan.');});};
-$('#upload').onchange=()=>run(async()=>{const file=$('#upload').files[0];if(!file)return;if(dirty)throw Error('Simpan draf sebelum mengunggah lampiran.');if(file.size>5*1024*1024)throw Error('Berkas maksimal 5 MB.');const response=await fetch(api+'/'+current.id+'/files?'+new URLSearchParams({purpose:$('#purpose').value,name:file.name,version:current.version}),{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});const out=await response.json();if(!response.ok)throw Error(out.error||'Unggah belum berhasil.');current=out;render();notice('Dokumen tersimpan.');});
+$('#pjum-form').onsubmit=e=>{e.preventDefault();run(async()=>{if(!$('#pjum-form').reportValidity())return;current=await request('/'+current.id+'/report','POST',{version:current.version,items:items('#pjum-items'),report_date:$('#pjum-form').elements.report_date.value,report_number:$('#pjum-form').elements.report_number.value,notes:$('#pjum-form').elements.notes.value});dirty=false;await reload();render();notice('Draf PJUM tersimpan.');if(hasReceiptPair(current))await scanSavedReport();});};
+$('#upload').onchange=()=>run(async()=>{const file=$('#upload').files[0];if(!file)return;if(dirty)throw Error('Simpan draf sebelum mengunggah lampiran.');if(file.size>5*1024*1024)throw Error('Berkas maksimal 5 MB.');const response=await fetch(api+'/'+current.id+'/files?'+new URLSearchParams({purpose:$('#purpose').value,name:file.name,version:current.version}),{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream'},body:file});const out=await response.json();if(!response.ok)throw Error(out.error||'Unggah belum berhasil.');current=out;render();notice('Dokumen tersimpan.');if(reportEditable()&&hasReceiptPair(current))await scanSavedReport();});
 function printDocument(kind){
  if(!current)return null;
  const fileUrl=api+'/'+current.id+'/files/';
@@ -379,21 +379,64 @@ $('#import-pjum').onchange=()=>run(async()=>{
  const file=$('#import-pjum').files[0];if(!file)return;if(dirty)throw Error('Simpan perubahan sebelum mengimpor Excel.');
  if(file.size>5*1024*1024)throw Error('Excel maksimal 5 MB.');
  const response=await fetch(api+'/'+current.id+'/import_excel?version='+current.version,{method:'POST',body:file}),parsed=await response.json();if(!response.ok)throw Error(parsed.error||'Excel belum dapat dibaca.');
- if(current.report?.items.length&&!confirm('Ganti rincian draf dengan isi Excel ini?'))return;
- await sendFile(file);render();const proofs=current.files.filter(receiptFile),only=proofs.length===1?proofs[0].id:'';
+ const saved=current.report?.items||[];
+ const matchesDraft=parsed.report_number===current.report?.report_number&&parsed.items.length===saved.length&&parsed.items.every((item,index)=>{
+  const draft=saved[index];
+  return item.receipt_no===draft.receipt_no&&item.date===draft.date&&item.subtotal===draft.subtotal&&item.description===draft.description;
+ });
+ if(!matchesDraft&&saved.length&&!confirm('Ganti rincian draf dengan isi Excel ini?'))return;
+ await sendFile(file);render();
+ if(matchesDraft){
+  notice('Excel tersimpan. Rincian dan tautan kuitansi tetap digunakan.');
+  if(hasReceiptPair(current))await scanSavedReport();
+  return;
+ }
+ const proofs=current.files.filter(receiptFile),only=proofs.length===1?proofs[0].id:'';
  $('#pjum-items').replaceChildren();for(const item of parsed.items)addItem('#pjum-items',{...item,file_id:only},true);$('#pjum-form').elements.report_number.value=parsed.report_number;dirty=true;permissions();notice(parsed.items.length+' rincian diimpor, total '+money(parsed.total)+'. Periksa halaman bukti, isi tanggal laporan, lalu simpan draf.');
 });
-$('#scan-receipts').onclick=()=>run(async()=>{
- if(dirty)throw Error('Simpan rincian PJUM sebelum memeriksa kuitansi.');
- const mapped=current.report?.items||[];if(!mapped.length)throw Error('Isi dan simpan rincian PJUM terlebih dahulu.');
- $('#pjum-form').querySelectorAll('input,textarea,select').forEach(e=>e.disabled=true);const pages=[...new Map(mapped.filter(i=>i.file_id&&i.page).map(i=>[i.file_id+':'+i.page,i])).values()];
- if(!pages.length)throw Error('Tautkan bukti dan halaman pada rincian.');
- for(let i=0;i<pages.length;i+=3){
-  const batch=pages.slice(i,i+3);$('#scan-progress').textContent='Membaca bukti '+(i+1)+'–'+Math.min(i+3,pages.length)+' dari '+pages.length+'. Tetap buka halaman ini.';
-  current=await request('/'+current.id+'/scan','POST',{version:current.version,pages:batch.map(item=>({file_id:item.file_id,page:item.page}))});renderChecks();renderPairSummary();$('#pair-progress').textContent=$('#scan-progress').textContent;
+function hasReceiptPair(row){
+ return row?.files?.some(f=>f.purpose==='pjum'&&f.mime==='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  &&row.report?.items?.some(i=>i.file_id&&i.page&&row.files.some(f=>f.id===i.file_id&&receiptFile(f)));
+}
+function savedReceiptPages(row){
+ return new Map((row.report?.items||[]).filter(i=>i.file_id&&i.page).map(i=>[i.file_id+':'+i.page,{file_id:i.file_id,page:i.page}]));
+}
+async function scanReceiptBatch(row,pages){
+ const key=p=>p.file_id+':'+p.page;
+ const allowed=new Set(['pjum_draft','pjum_returned','pjum_submitted']);
+ for(let attempt=0;attempt<5;attempt++){
+  if(!allowed.has(row.status))throw Error('Tahap PJUM telah berubah.');
+  const mapped=savedReceiptPages(row);
+  const batch=pages.filter(p=>mapped.has(key(p)));
+  if(!batch.length)return row;
+  try{return await request('/'+row.id+'/scan','POST',{version:row.version,pages:batch});}
+  catch(error){if(error.status!==409||attempt===4)throw error;row=await request('/'+row.id);}
  }
- $('#scan-progress').textContent='Pemeriksaan otomatis selesai. Baca catatan setiap kuitansi sebelum mengirim.';await reload();render();$('#pair-progress').textContent=$('#scan-progress').textContent;
-});
+}
+async function scanSavedReport(retry=false){
+ if(dirty)throw Error('Simpan rincian PJUM sebelum memeriksa kuitansi.');
+ const attempted=new Set(),key=p=>p.file_id+':'+p.page;
+ if(!savedReceiptPages(current).size)throw Error('Tautkan bukti dan halaman pada rincian.');
+ $('#pjum-form').querySelectorAll('input,textarea,select').forEach(e=>e.disabled=true);
+ while(true){
+  const pages=savedReceiptPages(current);
+  const read=new Set((current.ocr||[]).filter(p=>!p.result?.error&&(!retry||p.result?.receipt_no)).map(key));
+  const batch=[...pages].filter(([id])=>!read.has(id)&&!attempted.has(id)).slice(0,3);
+  if(!batch.length)break;
+  const message='Membaca kuitansi: '+read.size+' dari '+pages.size+' bukti sudah terbaca. Tetap buka halaman ini.';
+  $('#scan-progress').textContent=message;
+  $('#pair-progress').textContent=message;
+  current=await scanReceiptBatch(current,batch.map(([,p])=>p));
+  for(const [id] of batch)attempted.add(id);
+  renderChecks();renderPairSummary();
+ }
+ const unread=[...savedReceiptPages(current).keys()].filter(id=>!(current.ocr||[]).some(p=>key(p)===id&&!p.result?.error)).length;
+ render();
+ const message=unread?'Ada '+unread+' halaman yang belum berhasil dibaca. Baca ulang halaman tersebut sebelum mengirim.':'Pemeriksaan otomatis selesai. Tinjau kuitansi yang ditandai sebelum mengirim.';
+ $('#scan-progress').textContent=message;
+ $('#pair-progress').textContent=message;
+}
+$('#scan-receipts').onclick=()=>run(()=>scanSavedReport(true));
 let selectedLegacy=null;
 $('#load-legacy').onclick=()=>run(async()=>{
  const records=await request('/legacy'),out=$('#legacy-list');out.replaceChildren();
@@ -500,7 +543,7 @@ $('#pair-form').onsubmit=e=>{e.preventDefault();run(async()=>{
    resolve:async um_number=>(current=await request('/pjum_resolve','POST',{um_number})),
    upload:async(row,file,purpose='pjum')=>{current=row;await sendFile(file,purpose);return current;},
    save:async(row,report)=>(current=await request('/'+row.id+'/report','POST',{version:row.version,...report})),
-   scan:async(row,pages)=>{current=await request('/'+row.id+'/scan','POST',{version:row.version,pages});renderPairSummary();return current;},progress});
+   scan:async(row,pages)=>{current=await scanReceiptBatch(row,pages);renderPairSummary();return current;},progress});
   dirty=false;await reload();render();$('#pjum-manual').open=false;$('#receipt-notes').open=false;notice('Draf PJUM tersimpan. Hasil kelengkapan dan tombol kirim tersedia di atas.');
  }catch(error){if(current){dirty=false;await reload();render();$('#pjum-manual').open=/Jumlah halaman|rincian|Nomor kuitansi|Penerima/i.test(error.message);}progress(error.message);throw error;}finally{$('#quick-pjum').setAttribute('aria-busy','false');$('#pair-form').querySelectorAll('input').forEach(e=>e.disabled=false);}
 });};

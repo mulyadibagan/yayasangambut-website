@@ -76,6 +76,27 @@ test('batch OCR persists three page results once, rejects foreign evidence and r
  await reject(()=>call(env,'director','/'+row.id+'/scan','POST',{version:row.version,pages:[{file_id:fid,page:4}]}),400);assert.equal(db.prepare('SELECT amount FROM finance_transactions').get().amount,123);
 });
 
+test('OCR persists its page when the draft changes just before the OCR commit',async()=>{
+ const {env,db}=setup();
+ let row=await body(await call(env,'director','','POST',sample));
+ db.prepare("UPDATE yg_advance_requests SET status='disbursed' WHERE id=?").run(row.id);
+ row=await upload(env,'director',row,'pjum');
+ const batch=env.DB.batch;
+ let conflicted=false;
+ env.DB.batch=async statements=>{
+  if(!conflicted){
+   conflicted=true;
+   db.prepare("UPDATE yg_advance_requests SET version=version+1,note='Perubahan serentak' WHERE id=?").run(row.id);
+  }
+  return batch(statements);
+ };
+ const scanned=await body(await call(env,'director','/'+row.id+'/scan','POST',{version:row.version,pages:[{file_id:row.files[0].id,page:1}]}));
+ assert.equal(scanned.ocr.length,1);
+ assert.equal(scanned.version,row.version+2);
+ assert.equal(scanned.status,'disbursed');
+ assert.equal(db.prepare('SELECT note FROM yg_advance_requests WHERE id=?').get(row.id).note,'Perubahan serentak');
+});
+
 async function reviewFixture(env,who,row){const item=row.report.items[0];row=await body(await call(env,who,'/'+row.id+'/scan','POST',{version:row.version,pages:[{file_id:item.file_id,page:item.page}]}));assert.equal(row.status,'pjum_draft');const other=who==='finance'?'director':'finance';await reject(()=>call(env,other,'/'+row.id+'/receipt_review','POST',{version:row.version,index:0,status:'matched'}),403);await reject(()=>call(env,who,'/'+row.id+'/receipt_review','POST',{version:row.version,index:0,status:'needs_fix',note:'Perlu koreksi'}),400);await reject(()=>call(env,who,'/'+row.id+'/receipt_review','POST',{version:row.version,index:0,status:'needs_fix',fields:['invalid'],note:'Perlu koreksi'}),400);row=await body(await call(env,who,'/'+row.id+'/receipt_review','POST',{version:row.version,index:0,status:'needs_fix',fields:['receipt_no'],note:'Nomor perlu diperbaiki'}));assert.equal(row.checks.unresolved,1);assert.deepEqual(row.checks.rows[0].manual.fields,['receipt_no']);assert.equal(row.status,'pjum_draft');const stale=row.version;row=await body(await call(env,who,'/'+row.id+'/receipt_review','POST',{version:row.version,index:0,status:'matched'}));assert.equal(row.checks.unresolved,0);assert.equal(row.checks.rows[0].manual.actor_email,users[who].email);assert.equal(row.ocr[0].result.error!==undefined,true);await reject(()=>call(env,who,'/'+row.id+'/receipt_review','POST',{version:stale,index:0,status:'matched'}),409);return row;}
 
 test('reporter can attach refund proof to own draft, including optional zero balance; it never changes expenditure',async()=>{
