@@ -66,7 +66,15 @@ test('legacy link is unique, keeps the original amount and never creates bank tr
  const proof=await upload(env,'director',a,'pjum');let row=await body(await call(env,'director','/'+a.id+'/report','POST',{version:proof.version,report_date:'2099-11-16',items:[{date:'2026-11-15',description:'Honor patroli',recipient:'Penerima',receipt_no:'1',file_id:proof.files[0].id,page:1,quantity:1,times:1,days:1,unit:'orang',rate:55200000}],notes:'Bukti diperiksa manual.'}));
  await reject(()=>call(env,'director','/'+row.id+'/report_submit','POST',{version:row.version}),400);
  row=await body(await call(env,'director','/'+row.id+'/report','POST',{version:row.version,report_date:'2026-11-15',items:row.report.items,notes:'Bukti diperiksa manual.'}));
- row=await reviewFixture(env,'director',row);row=await body(await call(env,'director','/'+row.id+'/report_submit','POST',{version:row.version}));await reject(()=>call(env,'finance','/'+row.id+'/report_check','POST',{version:row.version}),400);
+ row=await reviewFixture(env,'director',row);
+ const submission={version:row.version,sourceEmailId:'abc123456789abcd'};
+ row=await body(await call(env,'director','/'+row.id+'/report_submit','POST',submission));
+ await reject(()=>call(env,'director','/'+row.id+'/report_submit','POST',submission),409);
+ const notices=db.prepare("SELECT payload FROM yg_pjum_review_emails WHERE request_id=?").all(row.id);
+ assert.equal(notices.length,1);
+ assert.equal(JSON.parse(notices[0].payload).sourceEmailId,submission.sourceEmailId);
+ assert.equal(JSON.parse(notices[0].payload).action,'notifyEmailReview');
+ await reject(()=>call(env,'finance','/'+row.id+'/report_check','POST',{version:row.version}),400);
  assert.equal(row.status,'pjum_submitted');assert.equal(db.prepare('SELECT amount FROM finance_transactions').get().amount,123);
 });
 

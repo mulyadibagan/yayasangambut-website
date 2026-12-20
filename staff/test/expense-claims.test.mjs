@@ -188,3 +188,21 @@ test('KPB numbering starts at one after the old withdrawn claim and is never reu
   assert.deepEqual(db.prepare('SELECT claim_number FROM yg_expense_claims ORDER BY id').all()
     .map(row => row.claim_number), [null, 1, 2, 3]);
 });
+
+test('director imports an emailed KPB exactly once even with a changed reference',async()=>{
+ const {call,db}=setup();
+ const data={...sample,source_sender:staff.email,source_name:staff.name,source_email_id:'abc123456789abcd'};
+ await reject(()=>call(staff,'',attachments(data)),403);
+ await call(director,'',attachments(data));
+ await reject(()=>call(director,'',attachments({...data,expense_reference:'OTHER'})),409);
+ const rows=db.prepare('SELECT * FROM yg_expense_claims').all();
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].status,'submitted');
+ assert.equal(rows[0].applicant_email,staff.email);
+ const emails=db.prepare('SELECT payload FROM yg_expense_claim_emails').all();
+ assert.equal(emails.length,1);
+ const p=JSON.parse(emails[0].payload);
+ assert.equal(p.sourceEmailId,data.source_email_id);
+ assert.equal(p.recipient,finance.email);
+ assert.equal(p.action,'notifyEmailReview');
+});

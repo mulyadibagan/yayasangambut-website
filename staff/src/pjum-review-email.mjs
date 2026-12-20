@@ -42,6 +42,16 @@ async function sendQueuedEmails(env,table,requestId){
   let delivered=false;
   try{
    const payload=JSON.parse(row.payload);
+   if(payload.action==='notifyEmailReview'){
+    const sql=payload.kind==='PJUM'
+     ? "SELECT id FROM yg_advance_requests WHERE id=? AND status='pjum_submitted' AND ?=(SELECT id FROM yg_advance_events WHERE request_id=yg_advance_requests.id AND action='report_submit' ORDER BY version DESC LIMIT 1)"
+     : "SELECT id FROM yg_expense_claims WHERE id=? AND status='submitted'";
+    const active=await q(env,sql,row.request_id,...(payload.kind==='PJUM'?[row.id]:[])).first();
+    if(!active){
+     await q(env,`UPDATE ${table} SET attempts=5,lease_until=NULL,payload=json_set(payload,'$.outcome','obsolete') WHERE id=? AND lease_until=?`,row.id,lease).run();
+     continue;
+    }
+   }
    if(payload.action==='notifyUmReview'){
     const active=await q(env,"SELECT id FROM yg_advance_requests WHERE id=? AND status='submitted'",row.request_id).first();
     if(!active){
@@ -51,7 +61,7 @@ async function sendQueuedEmails(env,table,requestId){
    }
    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,webhookSecret:config.webhook_secret}),signal:AbortSignal.timeout(25000)});
    const data=await response.json();
-   if(payload.action==='notifyUmReview'&&payload.channel==='email'&&response.ok&&data.ok===true&&data.notificationKey===payload.notificationKey&&data.skipped===true&&data.sent===false){
+   if(['notifyUmReview','notifyEmailReview'].includes(payload.action)&&payload.channel==='email'&&response.ok&&data.ok===true&&data.notificationKey===payload.notificationKey&&data.skipped===true&&data.sent===false){
     await q(env,`UPDATE ${table} SET attempts=5,lease_until=NULL,payload=json_set(payload,'$.outcome','already_addressed') WHERE id=? AND lease_until=?`,row.id,lease).run();
     continue;
    }
@@ -63,10 +73,10 @@ async function sendQueuedEmails(env,table,requestId){
 }
 
 
-export function queuePjumSubmissionEmail(env,row,event,at){
+export function queuePjumSubmissionEmail(env,row,event,at,sourceEmailId=null){
  const report=JSON.parse(row.report);
  const number=String(report.report_number||row.id).replace(/[\r\n]+/g,' ').trim().slice(0,120)||row.id;
- const payload={action:'sendPjumSubmission',notificationKey:'pjum:'+event,requestId:row.id,number,amount:report.total,advanceAmount:row.total,recipient:'rienaprasiddha@yayasangambut.org'};
+ const payload={...(sourceEmailId?{action:'notifyEmailReview',channel:'email',kind:'PJUM',sourceEmailId}:{action:'sendPjumSubmission'}),notificationKey:'pjum:'+event,requestId:row.id,number,amount:report.total,advanceAmount:row.total,recipient:'rienaprasiddha@yayasangambut.org'};
  return q(env,`INSERT INTO yg_pjum_review_emails (id,request_id,payload,next_attempt_at)
  SELECT ?,id,?,? FROM yg_advance_requests WHERE id=? AND last_event=? AND status='pjum_submitted'`,
  event,JSON.stringify(payload),at,row.id,event);
@@ -82,4 +92,11 @@ export function queueUmReview(env,id,event,at){
  FROM yg_advance_requests WHERE id=? AND last_event=? AND status='submitted'
  AND NOT EXISTS (SELECT 1 FROM yg_pjum_review_emails WHERE request_id=? AND json_extract(payload,'$.action')='notifyUmReview')`,
  event,at,id,event,id);
+}
+
+export function reviewMessageId(raw){
+ const value=String(raw??'').trim().toLowerCase();
+ if(!value)return '';
+ const match=/^(?:https:\/\/mail\.google\.com\/mail\/[^#]*#[^\s]*\/)?([a-f0-9]{12,32})$/.exec(value);
+ return match?.[1]||null;
 }
