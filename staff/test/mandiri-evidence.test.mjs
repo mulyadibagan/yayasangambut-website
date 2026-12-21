@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bankDocumentIndex} from '../src/finance-journal.mjs';
+import {bankDocumentIndex,attachEmailAdvanceEvidence} from '../src/finance-journal.mjs';
 const date='2026-11-01',url=new URL('https://example.org/finance');
 const bank='1102 · Bank';
 const row={id:'2026:80:0',project:'ARC3',debit:500,credit:0,date,evidence:[{url:'https://drive.google.com/file/d/example/view'}]};
@@ -32,4 +32,18 @@ test('combined debit evidence stays with the allocated project',()=>{
  assert.deepEqual(idx.links('2026:80','APRIL',date,-300).map(x=>x.url),[mail]);
  assert.deepEqual(idx.links('2026:80','ARC3',date,-800),[]);
  assert.equal(bankDocumentIndex([row,second],[a],url).byEntry.size,0);
+});
+test('a paid email advance contributes one document to its own split only',()=>{
+ const a={paid:'2026-12-21',project:'PENABULU',number:'07/YG_PPR/12/26',total:45300000,document:'https://docs.google.com/spreadsheets/d/example/edit'};
+ const r={id:'2026:159:0',project:a.project,date:a.paid,credit:0,debit:a.total*100,description:'CA Cash Withdrawal 699042'};
+ const parts=[r,{...r,id:'2026:159:1',project:'APRIL'}];
+ const linked=attachEmailAdvanceEvidence(parts,[a]);
+ assert.equal(linked[0].evidence[0].url,a.document);
+ assert.equal(linked[1].evidence,undefined);
+ assert.deepEqual(attachEmailAdvanceEvidence(linked,[a]),linked);
+ assert.deepEqual(attachEmailAdvanceEvidence(parts,[a,a]),parts);
+ assert.deepEqual(attachEmailAdvanceEvidence(parts,[{...a,number:'UM 08'}]),parts);
+ const next={...r,id:'2026:162:0',description:'CK 123456'};
+ assert.equal(attachEmailAdvanceEvidence([next],[{...a,ref:'123456'}])[0].evidence.length,1);
+ assert.equal(attachEmailAdvanceEvidence([next],[{...a,ref:'345678'}])[0].evidence,undefined);
 });
