@@ -6,7 +6,7 @@ import {registerHooks} from 'node:module';
 // The advance workflow does not call HTML sanitization. Isolate that unrelated
 // dependency so these API tests can also run in a dependency-free checkout.
 const hook=registerHooks({resolve(specifier,context,next){if(specifier==='sanitize-html')return {url:'data:text/javascript,export default function(){throw Error("Sanitizer must not be used in advance API tests");}',shortCircuit:true};return next(specifier,context);}});
-const {advancesRoute,advanceInput,advanceAccess}=await import('../src/advances.mjs');
+const {advancesRoute,advanceInput,advanceAccess,syncPaidAdvances}=await import('../src/advances.mjs');
 hook.deregister();
 const origin='https://staff.yayasangambut.org',prefix='/finance/advances/api';
 const users={director:{id:'mul',name:'Mulyadi',email:'mulyadi@yayasangambut.org',role:'admin'},finance:{id:'riena',name:'Riena',email:'rienaprasiddha@yayasangambut.org',role:'staff'},staff:{id:'ariel',name:'Zamharir',email:'zamharier@yayasangambut.org',role:'editor'},other:{id:'other',name:'Other',email:'other@yayasangambut.org',role:'admin'}};
@@ -128,3 +128,20 @@ test('reporter can attach refund proof to own draft, including optional zero bal
  row=await body(await send('staff',jpeg));assert.equal(row.actual,row.total);
 });
 
+
+test('bank reconciliation changes status and logs one event without posting a journal',async()=>{
+ const {env,db}=setup();
+ db.exec('CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT)');
+ const entry={index:1,date:'2025-01-15',description:'CK 990011 UM 01/YG_P/01/25',debit:100,credit:0,balance:50,allocations:[{bucket:'P',amount:-100}]};
+ const raw=JSON.stringify({closing:{asOf:'2025-01-15',entries:[entry]}});
+ db.prepare('INSERT INTO finance_settings VALUES(?,?)').run('finance_bank_history_v1',raw);
+ db.prepare("INSERT INTO yg_advance_requests(id,creator,creator_email,creator_name,status,payload,total,last_event,created_at,updated_at) VALUES('one','mul','test@example.org','Test','submitted',?,100,'old','2025-01-01','2025-01-01')").run(JSON.stringify({project_id:'P',document_number:'01/YG_P/01/2025'}));
+ await syncPaidAdvances(env);await syncPaidAdvances(env);
+ const r=db.prepare("SELECT * FROM yg_advance_requests WHERE id='one'").get();
+ assert.deepEqual([r.status,r.paid_date,r.payment_reference,r.version],['disbursed','2025-01-15','00990011',2]);
+ const events=db.prepare('SELECT action,snapshot FROM yg_advance_events').all();
+ assert.equal(events.length,1);assert.equal(events[0].action,'disburse');
+ assert.equal(JSON.parse(events[0].snapshot).previousStatus,'submitted');
+ assert.equal(db.prepare('SELECT setting_value FROM finance_settings').get().setting_value,raw);
+ assert.equal(db.prepare('SELECT count(*) n FROM finance_transactions').get().n,1);
+});

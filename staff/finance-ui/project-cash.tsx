@@ -194,10 +194,10 @@ function ActivityPanel({project,asOf}:{project:Project;asOf:string}){
    <div>UM dalam proses ({d.documents.length})<b>{money(d.pending)}</b></div>
    <div>Proyeksi tambahan talangan<b>{money(d.extra)}</b></div>
   </div>
-  {!!d.reserved&&<p>Cek 699042 · UM 07 sudah mengurangi kas sebesar {money(d.reserved)}. Menunggu PJUM. Pemeriksaan dokumen tetap terpisah.</p>}
+  {!!d.reserved&&<p>UM yang sudah cair telah mengurangi kas sebesar {money(d.reserved)}. Menunggu PJUM. Pemeriksaan dokumen tetap terpisah.</p>}
   <details><summary>Penyerapan per kode kegiatan · {d.rows.length} pos</summary>
    {d.source&&<p>{(d.url?.startsWith('https://docs.google.com/')||d.url?.startsWith('https://drive.google.com/'))?<a href={d.url} target="_blank" rel="noreferrer">{d.source} ↗</a>:d.source}</p>}
-   {d.historical?<p>Realisasi dari laporan historis. Nilai UM dan mutasi tidak ditambahkan lagi.</p>:d.unavailable?null:<p>Realisasi berdasarkan PJUM dilaporkan, termasuk {money(d.review)} yang belum disetujui. Sisa setelah UM memperhitungkan pengajuan aktif dan dana cek yang belum dilaporkan.</p>}
+   {d.historical?<p>Realisasi dari laporan historis. Nilai UM dan mutasi tidak ditambahkan lagi.</p>:d.unavailable?null:<p>Realisasi berdasarkan PJUM dilaporkan, termasuk {money(d.review)} yang belum disetujui. Sisa setelah UM memperhitungkan pengajuan aktif dan UM cair yang belum dilaporkan.</p>}
    {d.rows.length?<div className="yg-by-code"><table aria-label="Penyerapan per kode kegiatan"><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead>
     <tbody>{d.rows.map(row)}</tbody>
     <tfoot>{row({code:'Total',name:'',budget:d.budget,reported:d.reported,pending:d.pending,reserved:d.reserved,review:d.review})}</tfoot></table></div>:<p>Belum ada rincian kode pada periode ini.</p>}

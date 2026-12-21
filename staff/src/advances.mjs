@@ -1,3 +1,5 @@
+import {matchPayments} from './advance-payment-match.mjs';
+import {sheetReport} from './finance-sheet.mjs';
 import {matchPjum,cleanPjum} from './pjum-match.mjs';
 import {financeProject,advanceProjectCode,officialAdvanceNumber,lastOriginalAdvanceSequence,readIntegratedFinance,savingGatheringAdvanceId} from './finance-integration.mjs';
 import {advanceFilename} from './advance-filename.mjs';
@@ -191,7 +193,8 @@ export function advanceTransition(u,row,action){
 async function mutate(env,row,u,action,changes,snapshot={},allocation=null,guard=null){
  const source=action==='report_submit'?snapshot.sourceEmailId:null;
  const emailGuard=source?" AND NOT EXISTS (SELECT 1 FROM yg_advance_events WHERE action='report_submit' AND json_extract(snapshot,'$.sourceEmailId')=?)":'';
- const guardSql=guard?" AND status IN ('pjum_checked','pjum_submitted') AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1')=? AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1') IS ?":'';
+ const guardSql=guard&&action==='disburse'?
+  " AND status IN ('submitted','checked','approved') AND paid_date IS NULL AND payment_reference IS NULL AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1')=?":guard?" AND status IN ('pjum_checked','pjum_submitted') AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1')=? AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1') IS ?":'';
  const event=crypto.randomUUID(),at=now(),fields=Object.keys(changes);const allowed=new Set(['status','payload','total','report','actual','paid_date','payment_reference','settlement_reference','note']);if(fields.some(k=>!allowed.has(k)))throw Error('Invalid advance mutation');
  const assignment=key=>key==='payload'&&allocation?`payload=json_set(?, '$.document_number', printf('%02d', 1+MAX(?, (
   SELECT COALESCE(MAX(CASE WHEN json_extract(a.payload,'$.document_number') IS NOT NULL
@@ -258,39 +261,50 @@ async function autoApproveReports(env,rows){
  }
 }
 const bankKey=v=>String(v).trim().replace(/^(CK|JM)[ -]*/i,'').replace(/^0+(?=\d+$)/,'').toUpperCase();
+export function advancePaymentItems(rows){
+ let ordinal=0;
+ return rows.map(row=>{
+  const data=JSON.parse(row.payload);
+  const april=row.seq<=lastOriginalAdvanceSequence&&data.project_id==='APRIL'?++ordinal:null;
+  return {kind:'UM',project:data.project_id||financeProject(data.project),id:row.id,name:row.creator_name,title:data.activity,
+   number:officialAdvanceNumber(row,data,april),amount:row.total,status:row.status,paid:row.paid_date,
+   reference:row.payment_reference,from:row.created_at.slice(0,10)};
+ });
+}
+
+export async function paidClaimItems(env,rows){
+ if(!rows.some(r=>/\bKPB[ /-]*\d/i.test(r.description)))return [];
+ const claims=await env.DB.prepare("SELECT claim_number,amount,allocation,payment_date FROM yg_expense_claims WHERE payment_date IS NOT NULL AND claim_number IS NOT NULL").all();
+ return claims.results.map(r=>({kind:'KPB',number:r.claim_number,amount:r.amount,paid:r.payment_date,
+  project:r.allocation?financeProject(r.allocation.split('·')[0].trim()):null}));
+}
+export async function syncPaidAdvances(env){
+ const bank=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();
+ if(!bank?.setting_value)return;
+ const history=JSON.parse(bank.setting_value);
+ if(!history.closing?.entries?.length)return;
+ const rows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
+ if(!rows.some(r=>['submitted','checked','approved'].includes(r.status)&&!r.payment_reference))return;
+ const bankRows=sheetReport(history.closing).rows;
+ const claims=await paidClaimItems(env,bankRows);
+ const {matches}=matchPayments([...advancePaymentItems(rows),...claims],bankRows,today());
+ for(const m of matches){
+  const row=rows.find(r=>r.id===m.id);
+  const changes={status:'disbursed',paid_date:m.date,payment_reference:m.reference};
+  try{
+   await mutate(env,row,{email:'bank-reconciliation@system.invalid'},'disburse',changes,{
+    amount:m.amount,date:m.date,reference:m.reference,bankTransactionId:m.bankId,bankReference:m.bankReference,
+    source:'bank_reconciliation',previousStatus:row.status,split:m.split,number:m.number,project:m.project
+   },null,[bank.setting_value]);
+  }catch(error){if(error.status!==409&&error.statusCode!==409)throw error;}
+ }
+}
 export async function reconcileAdvanceDisbursements(env,history){
  if(history===undefined)history=await advanceBankHistory(env);
  if(!history?.rows?.length)return;
  const rows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
  await autoApproveReports(env,rows);
- const normalizeRef=value=>String(value??'').trim().replace(/^(?:CK|JM)[ -]*/i,'').replace(/^0+(?=\d+$)/,'').toUpperCase();
- const used=new Set(rows.map(row=>normalizeRef(row.payment_reference)).filter(Boolean));
- const known=new Map([['02/YG-APRDYN/11/2026','699038'],['03/YG_Sav/11/2026','699039']]);
- const candidates=[];
- for(const row of rows.filter(row=>row.status==='approved'&&!row.payment_reference)){
-  const {number}=await numberedAdvance(env,row);
-  if(!number||!/^\d+\/[^/]+\/\d{2}\/\d{4}$/.test(number))continue;
-  const matches=[];
-  for(const bank of history.rows){
-   if(!bank.id||!bank.date||bank.dateIssue||bank.date>today()||bank.credit!==0||bank.debit<=0||bank.debit!==Math.round(row.total*100))continue;
-   const reference=bankPaymentReference(bank);
-   const key=normalizeRef(reference);
-   if(!key||used.has(key))continue;
-   const tokens=String(bank.description??'').toUpperCase().match(/[A-Z0-9_/-]+/g)||[];
-   const knownPayment=known.get(number)===key&&bank.date==='2026-11-25';
-   if(knownPayment||(bank.date>=row.created_at.slice(0,10)&&tokens.includes(number.toUpperCase())))matches.push({bank,reference,key});
-  }
-  if(matches.length===1)candidates.push({row,...matches[0]});
- }
- for(const {row,bank,reference,key} of candidates){
-  if(candidates.some(other=>other.row.id!==row.id&&(other.key===key||other.bank.id===bank.id)))continue;
-  const changes={status:'disbursed',paid_date:bank.date,payment_reference:reference};
-  try{
-   await mutate(env,row,{email:'bank-reconciliation@system.invalid'},'disburse',changes,{
-    amount:row.total,date:bank.date,reference,bankTransactionId:bank.id,source:'bank_reconciliation'
-   });
-  }catch(error){if(error.status!==409&&error.statusCode!==409)throw error;}
- }
+ if(history.closing?.entries?.length)await syncPaidAdvances(env);
 }
 const uploadAllowed=(u,row,purpose)=>purpose==='um'?own(u,row)&&['draft','returned'].includes(row.status):purpose==='pjum'?own(u,row)&&['disbursed','pjum_returned','pjum_draft'].includes(row.status):purpose==='payment'?advanceFinance(u)&&row.status==='approved':purpose==='settlement'?(advanceFinance(u)&&row.status==='settlement'||own(u,row)&&['pjum_draft','pjum_returned'].includes(row.status)):false;
 async function proof(env,id,purpose){if(!await q(env,'SELECT id FROM yg_advance_files WHERE request_id=? AND purpose=?'+(purpose==='pjum'?" AND mime IN ('application/pdf','image/jpeg','image/png')":''),id,purpose).first())fail(400,'Unggah dokumen pendukung '+({pjum:'PJUM',payment:'pencairan',settlement:'penyelesaian'}[purpose]||'UM')+' terlebih dahulu.');}

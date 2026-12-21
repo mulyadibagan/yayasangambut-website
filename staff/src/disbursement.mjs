@@ -21,7 +21,7 @@ export function disbursement(items,bank,today){
   if(item.paid)continue;
   if(conflicts.has(key)||!Number.isSafeInteger(item.amount)||item.amount<=0){report.verify++;continue;}
   const matches=new Set();
-  for(const row of bank){
+  for(const row of item.bankChecked?[]:bank){
    if(!row.id||!row.date||row.dateIssue||row.date>today||row.date<item.from||row.credit!==0||row.debit!==item.amount*100)continue;
    const description=String(row.description||'').toUpperCase();
    const match=item.kind==='KPB'

@@ -1,3 +1,4 @@
+import {matchPayments,combinedAllocation} from './advance-payment-match.mjs';
 import {activitySummary} from './project-activity.mjs';
 import {projectSource} from './advance-projects.mjs';
 import {savingAudit} from './saving-audit.mjs';
@@ -5,7 +6,7 @@ import {bankSummary} from './finance-journal.mjs';
 import {sheetReport} from './finance-sheet.mjs';
 import {disbursement,reconcileSplit} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
-import {financeProject,officialAdvanceNumber,lastOriginalAdvanceSequence} from './finance-integration.mjs';
+import {financeProject} from './finance-integration.mjs';
 import {projectRegister} from './project-register.mjs';
 import {financeCashConsistency} from './finance-cash-consistency.mjs';
 import {readAramco} from './aramco-register.mjs';
@@ -24,7 +25,7 @@ import {fail, sha} from './core.mjs';
 import {compileHistory, isoDate} from '../scripts/finance-history-policy.mjs';
 import {reconcileBankUpdates} from './finance-bank-reconcile.mjs';
 import {integrateFinance,readIntegratedFinance} from './finance-integration.mjs';
-import {bankPaymentReference, reconcileAdvanceDisbursements} from './advances.mjs';
+import {bankPaymentReference, reconcileAdvanceDisbursements,advancePaymentItems,paidClaimItems} from './advances.mjs';
 import {savedDonations} from './donation-ledger.mjs';
 
 export const historyKey='finance_bank_history_v1';
@@ -124,7 +125,7 @@ export function appendLiveBank(history,rows,choices,actor){
   const archiveIndex=closing.entries.length+index;
   const update={expectedCount:archiveIndex,expectedBalance,asOf:row.date,period:'Mandiri hingga '+row.date,source:'Mutasi rekening Mandiri',note:'Impor Tempel Mutasi '+row.postedAt,actor,
    row:{archiveIndex,postedAt:row.postedAt,description:row.description,reference:row.reference,debit:row.debit,credit:row.credit,balance:row.balance,statementOnly:false,...(isCheck699042(row)?{funding:'activities'}:funding?{funding}:{})},
-   allocations:isCheck699042(row)?check699042.allocations:[{bucket,amount:(cents(row.credit)-cents(row.debit))/100}]};
+   allocations:isCheck699042(row)?check699042.allocations:row.combined?.allocations??[{bucket,amount:(cents(row.credit)-cents(row.debit))/100}]};
   expectedBalance=row.balance;
   return update;
  });
@@ -194,22 +195,26 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const analysis=view==='project-activity';
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    const [advances,claims]=await env.DB.batch([
-    env.DB.prepare(analysis?'SELECT * FROM yg_advance_requests ORDER BY seq':'SELECT id,seq,payload,total,status,paid_date,created_at,creator_name FROM yg_advance_requests ORDER BY seq'),
+    env.DB.prepare(analysis?'SELECT * FROM yg_advance_requests ORDER BY seq':'SELECT id,seq,payload,total,status,paid_date,payment_reference,created_at,creator_name FROM yg_advance_requests ORDER BY seq'),
     env.DB.prepare('SELECT id,claim_number,amount,allocation,status,applicant_email,submitted_at,payment_date,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL')
    ]);
-   let ordinal=0;
-   const items=advances.results.map(row=>{
-    const data=JSON.parse(row.payload);
-    const april=row.seq<=lastOriginalAdvanceSequence&&data.project_id==='APRIL'?++ordinal:null;
-    return {kind:'UM',project:data.project_id,id:row.id,name:row.creator_name,title:data.activity,number:officialAdvanceNumber(row,data,april),amount:row.total,
-     status:row.status,paid:row.paid_date,from:row.created_at.slice(0,10)};
-   });
+   const items=advancePaymentItems(advances.results);
+   const bankRows=sheetReport(closing).rows;
+   const {matches,blocked}=matchPayments([...items,...claims.results.map(r=>({kind:'KPB',number:r.claim_number,amount:r.amount,paid:r.payment_date,project:r.allocation?financeProject(r.allocation.split('·')[0].trim()):null}))],bankRows,today());
+   const matched=new Set(matches.map(m=>m.id));
+   for(const item of items){
+    item.bankChecked=true;
+    if(matched.has(item.id))item.paid=true;
+   }
    for(const row of claims.results)items.push({kind:'KPB',id:row.id,name:row.applicant_name,title:row.title,number:row.claim_number,amount:row.amount,
     status:row.status,paid:row.payment_date,from:row.submitted_at.slice(0,10),
     direct:row.applicant_email.toLowerCase()==='rienaprasiddha@yayasangambut.org'});
    const bank=history.rows.map(row=>({...row,id:bankIdentity(row.id)||row.id}));
-   const splitPaid=reconcileSplit(items,sheetReport(closing).rows,check699042,today());
-   const queue=disbursement([...items,...splitPaid],bank,today());
+   const reviewed=reconcileSplit(items,bankRows,check699042,today());
+   const reserved=items.filter(i=>i.kind==='UM'&&i.paid&&(matched.has(i.id)||['disbursed','pjum_draft','pjum_returned'].includes(i.status)));
+   const splitPaid=[...new Map([...reserved,...reviewed].map(i=>[i.id,i])).values()];
+   const queue=disbursement([...items.filter(i=>i.kind!=='UM'||!blocked.has(i.id)),...reviewed],bank,today());
+   queue.verify+=blocked.size;
    if(!analysis)return response({...queue,asOf:history.to});
    const key=new URL(req.url).searchParams.get('project');
    const project=projectRegister(history).projects.find(p=>p.key===key);
@@ -424,11 +429,23 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(projects.some(p=>p.key==='APRIL'))projects.push({key:'APRIL_SERVICES',label:'APRIL Dayun · Dana Jasa'},{key:'APRIL_ACTIVITIES',label:'APRIL Dayun · Dana Kegiatan'});
  const draft=planBankRows(parseMandiriPaste(data.text),history.closing).map(row=>isCheck699042(row)?{...row,bucket:check699042.key}:suggest(row,projects,advances,donations));
  if(draft.some(isCheck699042))projects.push({key:check699042.key,label:check699042.label});
+ const paymentItems=[...advancePaymentItems(workflows.results),...await paidClaimItems(env,draft.filter(r=>r.status==='new'&&!isCheck699042(r)))];
+ for(const [i,row] of draft.entries()){
+  if(row.status!=='new'||isCheck699042(row)||!row.debit)continue;
+  const combined=combinedAllocation(paymentItems,{...row,debit:cents(row.debit)});
+  if(!combined||!combined.allocations.every(a=>projects.some(p=>p.key===a.bucket)))continue;
+  // Bind the preview choice to the exact document set and allocations.
+  row.combined=combined;
+  row.bucket='UM_GROUP_'+i+'_'+(await sha(JSON.stringify(combined))).slice(0,16);
+  row.um=combined.docs.join(' + ');
+  projects.push({key:row.bucket,label:'UM gabungan · '+combined.allocations.map(a=>a.bucket+' Rp'+(-a.amount).toLocaleString('id-ID')).join(' + ')});
+ }
  const revision=await sha(rawHistory);
  if(data.action==='preview')return response({rows:draft,projects,revision,balance:history.closing.bankClosing});
  if(data.revision!==revision)fail(409,'Register sudah berubah. Periksa ulang sebelum menyimpan.');
  const rows=draft.filter(row=>row.status==='new');
  if(!rows.length)return response({saved:0,balance:history.closing.bankClosing});
+ if(rows.some(row=>String(data.choices?.[row.key]).startsWith('UM_GROUP_')&&(!row.combined||row.bucket!==data.choices[row.key])))fail(409,'Alokasi UM berubah. Ulangi pratinjau.');
  if(!data.choices||rows.some(row=>isCheck699042(row)?data.choices[row.key]!==check699042.key:data.choices[row.key]===check699042.key||row.debit>0&&data.choices[row.key]==='STAFF_PENDING'||!projects.some(p=>p.key===data.choices[row.key])||row.bucket&&(row.um||row.donation)&&data.choices[row.key]!==row.bucket&&!(row.bucket==='APRIL'&&['APRIL_SERVICES','APRIL_ACTIVITIES'].includes(data.choices[row.key]))))fail(400,'Pilih pos dana untuk setiap mutasi baru.');
  const previousUpdates=JSON.parse(rawUpdates);
  if(previousUpdates.some(update=>update.row.archiveIndex>=history.closing.entries.length))fail(409,'Register memiliki impor yang sedang diterapkan. Periksa kembali setelah register sinkron.');
