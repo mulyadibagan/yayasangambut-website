@@ -505,6 +505,23 @@ $('#load-legacy').onclick=()=>run(async()=>{
 $('#legacy-form').onsubmit=e=>{e.preventDefault();run(async()=>{const f=e.target;if(!f.reportValidity())return;current=await request('/legacy','POST',{id:selectedLegacy.id,owner_email:f.elements.owner_email.value,paid_date:f.elements.paid_date.value,reference:f.elements.reference.value,confirm_existing_payment:f.elements.confirmed.checked});dirty=false;f.hidden=true;await reload();render();notice('UM lama terhubung. Unggah PDF kuitansi dan impor Excel PJUM.');});};
 
 $('#view-submitted').onclick=()=>$('#submitted-pjum').scrollIntoView({behavior:'smooth',block:'start'});
+// Keep archived UM evidence on its existing PJUM card, including reports that cover multiple advances.
+const archivedPjumAdvanceEmails=new Map([
+ ['1a06b5dd51c7687d',[['08/YG_ARC3/07/2026','19fbc20daeb03096']]],
+ ['1a08c402ef4a9bc6',[['09/YG_ARC3/07/2026','19fb8d8143718991']]],
+ ['19cd47d29218fae1',[['10/YG_PF/II/2026','19c5755600fd5744']]],
+ ['19cbe58780d72908',[
+  ['PUM Lima Kegiatan','19c770a541b7ca91'],
+  ['PUM Bibit dan Pakan Ikan','19c90982c674b229'],
+ ]],
+ ['19c74dcde28d8c33',[
+  ['PUM Asesmen Awal','19bb798f7464e9d2'],
+  ['PUM Pembuatan Kaos','19bcb6bf153db44c'],
+  ['PUM Pembuatan Kolam','19c1cdb8642c195f'],
+  ['PUM Pendampingan Budidaya Ikan','19c4258668b315ac'],
+ ]],
+]);
+
 function renderSubmittedPjum(){
  const reports=pjumRegister(rows,integratedPjum),box=$('#submitted-pjum-list');
  const search=$('#pjum-register-search');
@@ -530,9 +547,16 @@ function renderSubmittedPjum(){
     card.append(el('strong',r.number+' · '+r.title),
      el('p',[r.project,r.submitter,labels[r.status]||r.status,r.amount==null?'Nominal belum tercatat':money(r.amount/100)].filter(Boolean).join(' · ')));
     const links=el('div',undefined,{className:'pjum-register-links'});
+    const emailAdvances=archivedPjumAdvanceEmails.get(r.source.sourceEmailId)||[];
     const umLabel=r.um?'UM asal '+r.um.number:'UM asal belum terverifikasi';
-    if(r.um?.url?.startsWith('/finance/'))links.append(el('a',umLabel,{href:r.um.url}));
-    else if(!archiveLink(links,umLabel,r.um?.url))links.append(el('span',umLabel));
+    if(r.um?.url?.startsWith('/finance/')){
+     links.append(el('a',umLabel,{href:r.um.url}));
+    }else if(!archiveLink(links,umLabel,r.um?.url)){
+     if(!emailAdvances.length)links.append(el('span',umLabel));
+     for(const [label,emailId] of emailAdvances){
+      archiveLink(links,'UM asal '+label,'https://mail.google.com/mail/u/0/#all/'+emailId);
+     }
+    }
     if(r.row){
      const button=el('button','Pratinjau laporan',{type:'button',className:'secondary'});
      button.onclick=()=>run(async()=>{
