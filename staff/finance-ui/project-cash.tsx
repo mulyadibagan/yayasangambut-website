@@ -132,7 +132,7 @@ export function CashStyles(){
 }
 
 type Activity={code:string;name:string;budget:number|null;reported:number;pending:number;review:number};
-type Analysis={key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;
+type Analysis={historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;
  claims:number;review:number;projected:number;extra:number;debt:number;after:number;warnings:string[];source:string|null;url:string|null;
  documents:{step:'director'|'review'|'ready';id:string;number:string;amount:number}[]};
 const pct=(a:number,b:number|null)=>b&&b>0?format.format(a*100/b)+'%':'—';
@@ -164,10 +164,11 @@ function ActivityPanel({project,asOf}:{project:Project;asOf:string}){
  },[key,balance,asOf]);
  const d=result;
  if(!d||d.key!==key||d.asOf!==asOf||d.balance!==balance)return <p role="status">{failed?'Penyerapan belum dapat dicocokkan dengan register. Mencoba kembali otomatis.':'Memeriksa pagu, UM dan PJUM…'}</p>;
- const columns=['Kode dan kegiatan','Pagu','Realisasi PJUM','Serapan','Sisa pagu','UM dalam proses','Sisa setelah UM'];
+ const label=d.historical?'Realisasi laporan':d.unavailable?'Belum ada laporan':'Realisasi PJUM';
+ const columns=['Kode dan kegiatan','Pagu',label,'Serapan','Sisa pagu','UM dalam proses','Sisa setelah UM'];
  function row(a:Activity){
   const b=a.budget;
-  const values=[b===null?'—':money(b),money(a.reported),pct(a.reported,b),b===null?'—':money(b-a.reported),money(a.pending),b===null?'—':money(b-a.reported-a.pending)];
+  const values=[b===null?'—':money(b),d.unavailable?'—':money(a.reported),d.unavailable?'—':pct(a.reported,b),d.unavailable||b===null?'—':money(b-a.reported),money(a.pending),d.unavailable||b===null?'—':money(b-a.reported-a.pending)];
   return <tr key={a.code}><th scope="row">{a.code==='?'?'':a.code} {a.name}</th>
    {values.map((v,i)=><td key={i} data-title={columns[i+1]} style={{color:v.startsWith('−')?'#9e341b':undefined}}>{v}</td>)}</tr>;
  }
@@ -189,13 +190,13 @@ function ActivityPanel({project,asOf}:{project:Project;asOf:string}){
    }
   `}</style>
   <div className="cash-metrics">
-   <div>Realisasi PJUM · {pct(d.reported,d.budget)}<b>{money(d.reported)}</b></div>
+   <div>{label} · {d.unavailable?'—':pct(d.reported,d.budget)}<b>{d.unavailable?'—':money(d.reported)}</b></div>
    <div>UM dalam proses ({d.documents.length})<b>{money(d.pending)}</b></div>
    <div>Proyeksi tambahan talangan<b>{money(d.extra)}</b></div>
   </div>
   <details><summary>Penyerapan per kode kegiatan · {d.rows.length} pos</summary>
-   {d.source&&<p>{d.url?.startsWith('https://docs.google.com/')?<a href={d.url} target="_blank" rel="noreferrer">{d.source} ↗</a>:d.source}</p>}
-   <p>Realisasi berdasarkan PJUM dilaporkan, termasuk {money(d.review)} yang belum disetujui. Sisa setelah UM hanya memperhitungkan UM yang belum cair.</p>
+   {d.source&&<p>{(d.url?.startsWith('https://docs.google.com/')||d.url?.startsWith('https://drive.google.com/'))?<a href={d.url} target="_blank" rel="noreferrer">{d.source} ↗</a>:d.source}</p>}
+   {d.historical?<p>Realisasi dari laporan historis. Nilai UM dan mutasi tidak ditambahkan lagi.</p>:d.unavailable?null:<p>Realisasi berdasarkan PJUM dilaporkan, termasuk {money(d.review)} yang belum disetujui. Sisa setelah UM hanya memperhitungkan UM yang belum cair.</p>}
    {d.rows.length?<div className="yg-by-code"><table aria-label="Penyerapan per kode kegiatan"><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead>
     <tbody>{d.rows.map(row)}</tbody>
     <tfoot>{row({code:'Total',name:'',budget:d.budget,reported:d.reported,pending:d.pending,review:d.review})}</tfoot></table></div>:<p>Belum ada rincian kode pada periode ini.</p>}
