@@ -3,6 +3,7 @@ import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
 type Project={key:string;opening:number;incoming:number;outgoing:number;internal:number;closeout:number;balance:number;matched:boolean;rows:Entry[];fundingPosition?:{outstanding:number;net:number};managementBudget?:{budget:number;allocated:number;remaining:number}};
+const projectBalance=(p:Project)=>p.fundingPosition?.net??p.balance;
 type Report={asOf:string;projects:Project[]};
 const format=new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
 const money=(n:number)=>(n<0?'−':'')+'Rp'+format.format(Math.abs(n)/100);
@@ -63,25 +64,26 @@ export function ProjectCash({state}:{state:State}){
  const difference=p.opening+p.incoming-p.outgoing+(p.internal||0)-(p.closeout||0)-p.balance;
  const incoming=p.rows.filter(r=>r.amount>0);
  const metrics:[string,number][]=[['Saldo awal',p.opening],['Dana masuk',p.incoming],['Dana keluar',-p.outgoing]];
- if(p.internal)metrics.push(['Alokasi internal bersih',p.internal]);
+ metrics.push(['Alokasi internal bersih',p.internal||0]);
  if(p.closeout)metrics.push(['Dipindahkan ke saving umum',-p.closeout]);
  return <section data-source="register" className={'cash-register '+(archive||p.key==='APRIL'?'':'cash-current')} aria-label={'Lembar Kas '+name} data-live-spm-management={p.managementBudget&&!archive?'true':undefined}>
-  <div className="cash-title yg-balance"><div><h3>{name}{p.closeout>0&&p.balance===0&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>{p.fundingPosition?'Kas tersedia':'Saldo proyek'}</small><strong>{money(p.balance)}</strong></div></div>
-  {p.fundingPosition&&<div className="cash-metrics" aria-label="Posisi bersih pendanaan SPM-CLS">
+  <div className="cash-title yg-balance"><div><h3>{name}{p.closeout>0&&p.balance===0&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>Saldo proyek</small><strong>{money(projectBalance(p))}</strong></div></div>
+  {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
+  <div className="cash-metrics yg-totals">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
+  <ActivityPanel project={p} asOf={asOf}/>
+  {p.fundingPosition&&<details><summary>Rincian saldo proyek dan talangan</summary>
+   <div className="cash-metrics"><div>Saldo register<b>{money(p.balance)}</b></div>
    <div>Talangan Saving Umum belum kembali<b>{money(p.fundingPosition.outstanding)}</b></div>
    <div>Posisi bersih setelah talangan<b>{money(p.fundingPosition.net)}</b></div>
-  </div>}
-  {p.managementBudget&&<section aria-label="Pagu manajemen SPM-CLS terkini">
-   <h4>Pagu manajemen SPM-CLS</h4>
+  </div></details>}
+  {p.managementBudget&&<details aria-label="Pagu manajemen SPM-CLS terkini">
+   <summary>Pagu manajemen SPM-CLS</summary>
    <div className="cash-metrics">
     <div>Pagu manajemen<b>{money(p.managementBudget.budget)}</b></div>
     <div>Total alokasi manajemen<b>{money(p.managementBudget.allocated)}</b></div>
     <div>Sisa pagu manajemen<b>{money(p.managementBudget.remaining)}</b></div>
    </div>
-  </section>}
-  {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
-  <div className="cash-metrics yg-totals">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
-  <ActivityPanel project={p} asOf={asOf}/>
+  </details>}
   {difference!==0&&<p role="alert">Selisih antara perhitungan mutasi dan saldo register {money(difference)}. Periksa Lembar Kas.</p>}
   {!p.matched&&<p role="alert">Total alokasi transaksi berbeda dari register. Periksa pembagian mutasi di Lembar Kas.</p>}
   <details><summary>Rincian dana masuk · {incoming.length} transaksi</summary>
@@ -106,7 +108,7 @@ export function CurrentMovements({state}:{state:State}){
  const p=state.project;
  if(!p||!state.mutations)return null;
  return <section className="cash-register"><h3>Mutasi Lembar Kas · {p.rows.length} transaksi</h3>
-  <Lines rows={p.rows}/><p>Saldo per {date(state.asOf)} <b>{money(p.balance)}</b></p>
+  <Lines rows={p.rows}/><p>Saldo register per {date(state.asOf)} <b>{money(p.balance)}</b></p>
   <h4>Arsip dan bukti sebelumnya</h4></section>;
 }
 
@@ -141,6 +143,7 @@ function ActivityPanel({project,asOf}:{project:Project;asOf:string}){
  const [result,set]=useState<Analysis|null>(null);
  const [failed,fail]=useState(false);
  const {key,balance}=project;
+ const net=projectBalance(project);
  useEffect(()=>{
   const ctrl=new AbortController();
   let busy=false;
@@ -202,9 +205,9 @@ function ActivityPanel({project,asOf}:{project:Project;asOf:string}){
     <tbody>{d.rows.map(row)}</tbody>
     <tfoot>{row({code:'Total',name:'',budget:d.budget,reported:d.reported,pending:d.pending,reserved:d.reserved,review:d.review})}</tfoot></table></div>:<p>Belum ada rincian kode pada periode ini.</p>}
   </details>
-  <details><summary>UM dalam proses dan proyeksi kas · {money(d.projected)}</summary>
+  <details><summary>UM dalam proses dan proyeksi saldo proyek · {money(net-d.pending-d.claims)}</summary>
    {d.documents.map(r=><p key={r.id}><a href={'/finance/advances?view=um&id='+encodeURIComponent(r.id)}>{r.number}</a> · {stage[r.step]} · {money(r.amount)}</p>)}
-   <p>Saldo {money(balance)} − UM {money(d.pending)} − KPB proyek {money(d.claims)} = {money(d.projected)}.</p>
+   <p>Saldo proyek {money(net)} − UM {money(d.pending)} − KPB proyek {money(d.claims)} = {money(net-d.pending-d.claims)}.</p>
    <p>Talangan berjalan {money(d.debt)} · Tambahan {money(d.extra)} · Total setelah pencairan {money(d.after)}.</p>
    <small>Simulasi jika seluruh pengajuan aktif dibayar. Saldo dan jurnal tidak berubah.</small>
   </details>
