@@ -4,6 +4,12 @@ const total=(rows,key)=>rows.reduce((n,r)=>n+r[key],0);
 const clean=v=>String(v??'').trim().toUpperCase();
 const single=v=>/^[A-Z0-9]+(?:[._-][A-Z0-9]+)*$/.test(clean(v))?clean(v):'';
 const parse=v=>typeof v==='string'?JSON.parse(v):v;
+// Keep correspondence in the archive database, outside the financial request list.
+export function isProjectReply(r){
+ return /^MAIL-/i.test(r.id)&&/^Penabulu(?:\s|$)/i.test(r.project)&&
+  ['UM','PJUM'].includes(r.type)&&/^\s*re\s*:/i.test(r.title)&&!r.workflowId&&
+  Number(r.amount)===0&&![r.actualAmount,r.advanceAmount,r.bankAmount].some(v=>Number(v));
+}
 const unknown='?';
 
 export function activitySummary({project,activities,config={},requests,records,workflows,queue,claimIds,projectId=project.key}){
@@ -28,13 +34,30 @@ export function activitySummary({project,activities,config={},requests,records,w
   }
   for(const p of parts){
    if(!p.amount)continue;
-   const r=line(p.code,p.name);
+   const key=clean(p.code);
+   const target=config.aliases?.[key];
+   const r=line(target&&map.has(target)?target:key,p.name);
    r[kind]+=p.amount;
    if(review)r.review+=p.amount;
   }
  }
  function split(items,rule){
   return items.map(i=>({code:clean(i.activity_code)||(rule?.descriptions?.includes(i.description)?rule.defaultCode:unknown),amount:sen(i.subtotal)}));
+ }
+ // Project-specific links also cover a shared UM whose parent is outside this project.
+ // Route only its individual reports. Never charge the combined advance.
+ for(const [id,[parent,code]] of Object.entries(config.links||{})){
+  const src=sources.get(id);
+  if(!src||src.type!=='PJUM'||src.archiveCopyOf||['Ditolak','Dibatalkan','Draf'].includes(src.status))continue;
+  if(src.parentUmId&&src.parentUmId!==parent){
+   warnings.add('Tautan UM berubah. Periksa kembali pemetaan laporan.');continue;
+  }
+  const amount=sen(src.actualAmount??src.amount);
+  if(!amount||amount<0||!map.has(code))continue;
+  const approved=['Disetujui','Selesai','Ditutup'].includes(src.status);
+  if(!approved&&!src.verifiedProjectSubmission)continue;
+  distribute('reported',amount,[{code,amount}],!approved);
+  seen.add(id);
  }
  for(const um of requests){
   const wf=byParent.get(um.id);
@@ -56,6 +79,15 @@ export function activitySummary({project,activities,config={},requests,records,w
    }
    distribute('reported',r.amount,parts,!r.approved);
   }
+ }
+ let historical=false;
+ if(config.historical){
+  if(!seen.size){
+   for(const [code,value] of Object.entries(config.historical)){
+    if(map.has(code)&&sen(value)>0)line(code).reported=sen(value);
+   }
+   historical=true;
+  }else warnings.add('PJUM tersedia. Laporan historis tidak ditambahkan. Periksa cakupan periode.');
  }
  let claims=0;
  for(const step of ['review','director','ready']){
@@ -79,16 +111,19 @@ export function activitySummary({project,activities,config={},requests,records,w
  }
  const rows=[...map.values()];
  const pending=total(rows,'pending'),reported=total(rows,'reported'),review=total(rows,'review');
+ const unavailable=!!config.noReport&&!reported;
  const complete=rows.length>0&&rows.every(r=>r.budget!=null);
  if(!complete)warnings.add('Pagu atau kode belum lengkap. Persentase total belum tersedia.');
  if(map.has(unknown))warnings.add('Biaya tanpa rincian kode ditampilkan sekali di baris Belum terpetakan.');
  if(queue.verify)warnings.add('Ada transaksi ambigu di antrean Finance. Periksa sebelum pencairan.');
+ if(config.note)warnings.add(config.note);
+ for(const r of rows)if(r.budget!=null&&r.reported>r.budget)warnings.add("Realisasi melebihi pagu kode "+r.code+".");
  const existing=project.fundingPosition?.outstanding??0;
  const projected=project.balance-pending-claims;
  // A previously booked advance is already included in the register balance.
  const extra=Math.max(0,-projected)-Math.max(0,-project.balance);
  const debt=existing+Math.max(0,-project.balance);
- return {key:project.key,balance:project.balance,rows,reported,review,pending,claims,documents,projected,
+ return {historical,unavailable,key:project.key,balance:project.balance,rows,reported,review,pending,claims,documents,projected,
   budget:complete?total(rows,'budget'):null,extra,debt,after:debt+extra,warnings:[...warnings],
   source:config.source||null,url:config.url||null};
 }

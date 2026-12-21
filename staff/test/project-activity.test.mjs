@@ -42,3 +42,28 @@ test('already disbursed parent and unrelated projects excluded',()=>{
  v.requests.pop();v.workflows[0].payload.project_id='other';
  assert.equal(activitySummary(v).pending,0);
 });
+
+import {isProjectReply} from '../src/project-activity.mjs';
+test('zero-value replies are correspondence, never suppress an active workflow',()=>{
+ const r={id:'MAIL-A',title:'Re: budget',project:'Penabulu Green Transition',amount:0,type:'UM'};
+ assert.equal(isProjectReply(r),true);
+ assert.equal(isProjectReply({...r,type:'PJUM'}),true);
+ for(const change of [{amount:1},{workflowId:'w'},{title:'Budget'},{actualAmount:40},{project:'Elsewhere'}])
+  assert.equal(isProjectReply({...r,...change}),false);
+});
+test('alias and split reports use only one ceiling and one amount',()=>{
+ const v=sample();
+ v.config.aliases={OLD:'A'};v.config.reports.r.parts={OLD:60};
+ const s=activitySummary(v);assert.equal(s.rows.length,2);assert.equal(s.rows[0].reported,6000);
+ v.config.links={r:['u','A']};
+ v.records=[{type:'PJUM',id:'r',amount:60,status:'Disetujui',parentUmId:'u'}];
+ assert.equal(activitySummary(v).reported,6000);v.requests=[];
+ assert.equal(activitySummary(v).reported,6000);
+ v.records[0].archiveCopyOf='x';assert.equal(activitySummary(v).reported,0);
+});
+test('historical totals and live reports never stack',()=>{
+ const v=sample();v.config.historical={A:80};
+ assert.equal(activitySummary(v).reported,6000);
+ v.requests=[];assert.equal(activitySummary(v).reported,8000);
+ delete v.config.historical;v.config.noReport=true;assert.equal(activitySummary(v).unavailable,true);
+});

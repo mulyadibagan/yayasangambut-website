@@ -1,3 +1,4 @@
+import {isProjectReply} from './project-activity.mjs';
 import {postManualJournal} from './finance-manual-journal.mjs';
 import {postInvoiceSettlement} from './invoice-settlement.mjs';
 import {bankImportRoute} from './finance-bank-import.mjs';
@@ -389,7 +390,7 @@ async function route(req,env,ctx){
     if(req.method==='GET'&&url.pathname==='/finance/api/requests'&&response.ok&&response.headers.get('Content-Type')?.includes('application/json')){
       const data=await response.json();if(!Array.isArray(data.requests))fail(503,'Arsip Finance belum dapat dibaca.');
       const integrated=await readIntegratedFinance(env,data.requests);
-      return Response.json({...data,requests:integrated.records},{headers:{'Cache-Control':'private, no-store'}});
+      return Response.json({...data,requests:integrated.records.filter(r=>!isProjectReply(r)),correspondence:integrated.records.filter(isProjectReply)},{headers:{'Cache-Control':'private, no-store'}});
     }
     if(!response.headers.get('Content-Type')?.includes('text/html'))return response;
     // React hydrates the Finance document, including its body and head. Its UI
