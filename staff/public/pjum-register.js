@@ -13,7 +13,7 @@ export function pjumRegister(workflows,integrated){
  function add(report,um,project,source={}){
   // The revised APRIL Dayun email documents paid claim KPB 2.
   if(report.id==='MAIL-1A25BBA2C98F977A'||source.sourceEmailId==='1a25bba2c98f977a')return;
-  if(source.archiveCopyOf||statusKey(report.workflowStatus||report.status)==='dibatalkan')return;
+  if(!um||source.type==='KPB'||source.archiveCopyOf||statusKey(report.workflowStatus||report.status)==='dibatalkan')return;
   const workflow=source.workflowId||report.id?.match(/^PJUM-WORKFLOW-(.+)$/)?.[1];
   const key=workflow?'workflow:'+workflow:report.id;
   if(!key||reports.has(key))return;
