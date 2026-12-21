@@ -191,7 +191,7 @@ export async function controls(req,env,user,owner,read){
    const saved=await db.prepare(`INSERT INTO finance_settings(setting_key,setting_value)
     SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)
     WHERE (?)=(${revision})`).bind(JSON.stringify(plan),rev).run();
-   if(saved.meta.changes!==plan.length)return reply('Data berubah. Muat ulang.',409);
+   if(!saved.meta.changes)return reply('Data berubah. Muat ulang.',409);
    return new Response(null,{status:303,headers:{Location:url.pathname+'#pjums'}});
   }
   if(!eligible(m)||data.get('confirm')!==m||data.get('rev')!==String(rev))return reply('Periksa periode, temuan dan versi data.',409);
