@@ -506,6 +506,30 @@ function splitRequests(projects,project,parts){
  }));
 }
 
+// The approved claims and the verified statement are the basis of this compound posting.
+const chequeId='2026:159';
+const chequeDate='2026-12-21';
+const chequeParts=[
+ {project:'PENABULU',amount:4530000000,account:'117 · Uang muka kegiatan',stage:'UM 07 Penabulu Q3'},
+ {project:'YG',amount:1091320000,account:'Utang penggantian biaya',stage:'Pelunasan KPB 1 PPh 21',claim:1},
+ {project:'APRIL',amount:2733400000,account:'5201 · Beban kegiatan program',stage:'KPB 2 APRIL Dayun · realisasi pertama',claim:2},
+];
+export function cheque699042Plan(rows,existing,id){
+ if(id!==chequeId)return [];
+ const parts=rows.filter(r=>bankIdentity(r.id)===id);
+ if(parts.length!==3||new Set(parts.map(r=>r.id)).size!==3||
+    parts.some(r=>r.date!==chequeDate||r.dateIssue||r.credit!==0||!/cash withdrawal 699042/i.test(r.description||''))||
+    !chequeParts.every(p=>parts.some(r=>financeProject(r.project)===p.project&&r.debit===p.amount))||
+    existing.some(e=>bankIdentity(e.bankId)===id||
+      (e.credit==='1102 · Bank'&&e.date===chequeDate&&
+       (e.amount===8354720000||chequeParts.some(p=>e.amount===p.amount)))||
+      (financeProject(e.project)==='APRIL'&&e.amount===2733400000&&
+       ['5201 · Beban kegiatan program','Utang penggantian biaya','2121 · Beban yang masih harus dibayar'].includes(e.debit))))return [];
+ return chequeParts.map(p=>({source:'JV-699042-'+p.project,stage:'Cek 699042 · '+p.stage,date:chequeDate,
+  project:p.project,amount:p.amount,debit:p.account,credit:'1102 · Bank',bankId:id,splitCount:3,
+  requestId:'check-699042-'+p.project,...(p.claim?{url:'/finance/advances/claims/'+(p.claim+1)+'#rincian'}:{})}));
+}
+
 export function splitAdvancePlan(projects,rows,existing,id,notes) {
  if(!id || bankIdentity(id)!==id || notes.get(id)?.some(n=>n.parts?.length))return [];
  const parts=rows.filter(r=>bankIdentity(r.id)===id);
@@ -735,7 +759,14 @@ async function postArchiveJournal(env,user,body,reply){
   }
   return reply('Muat ulang pratinjau.',409);
  }
- if(body.has('splitAdvance')){
+ if(body.has('cheque699042')){
+  if(!raw||body.get('confirmed')!=='yes')return reply('Periksa rincian cek dan bukti pembayaran.',400);
+  const {results}=await env.DB.prepare("SELECT claim_number,amount,status,payment_date FROM yg_expense_claims WHERE id IN (2,3)").all();
+  if(results.length!==2||!chequeParts.filter(p=>p.claim).every(p=>results.some(r=>
+   Number(r.claim_number)===p.claim&&r.amount*100===p.amount&&r.status==='paid'&&r.payment_date===chequeDate)))
+   return reply('KPB 1 dan KPB 2 belum cocok dengan bukti bayar.',409);
+  plan=cheque699042Plan(JSON.parse(raw).rows,existing,body.get('cheque699042'));
+ }else if(body.has('splitAdvance')){
   if(body.get('confirmed')!=='yes')return reply('Periksa rincian pencairan.',400);
   plan=splitAdvancePlan(projects,JSON.parse(raw).rows,existing,body.get('splitAdvance'),await readBankNotes(env));
  }else if(body.has('refundBank')){
@@ -762,7 +793,7 @@ export async function postBankNote(req, env, user) {
   if (!financeDashboardAccess(user) || req.headers.get('Origin') !== new URL(req.url).origin) return reply('Akses ditolak.', 403);
   if (!req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return reply('Formulir tidak valid.', 400);
   const body = new URLSearchParams(await req.text());
-  if(body.has('splitAdvance')||body.has('archiveBank')||body.has('salaryBank')||body.has('refundBank'))return postArchiveJournal(env,user,body,reply);
+  if(body.has('cheque699042')||body.has('splitAdvance')||body.has('archiveBank')||body.has('salaryBank')||body.has('refundBank'))return postArchiveJournal(env,user,body,reply);
   const bankId = body.get('bankId');
   const token = body.get('token') ?? '';
   const text = body.get('note')?.trim();
@@ -944,6 +975,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     const signature = bankNoteSignature(row.allocations);
     const history = [...(notes.get(row.id) ?? [])].sort((a,b) => b.at.localeCompare(a.at));
     const plan=owner&&!row.matched&&history.some(n=>n.parts?.length)?archiveJournalPlan(projects,statementRows,entries,row.id):[];
+    const cheque=owner&&!row.matched?cheque699042Plan(historyRows,entries,row.id):[];
     const split=owner&&!row.matched&&!plan.length&&row.allocations.length>1
       ?splitAdvancePlan(projects,historyRows,entries,row.id,notes):[];
     let refund=owner&&!row.matched&&row.credit&&!plan.length?refundReview(projects,historyRows,entries,row.id):null;
@@ -964,6 +996,12 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
         const candidates=splitRequests(projects,financeProject(a.project),row.allocations).filter(r=>r.amount===a.debit);
         return '<li>'+escape(a.project)+' · '+bankMoney(a.debit)+' · '+(candidates.map(r=>escape([r.number,r.paid?'Dicairkan':'Belum dicairkan',r.paymentDate||'Tanggal kosong',r.paymentReference||'Tanpa referensi',r.url?'Dokumen tersedia':'Dokumen kosong'].join(' · '))).join('<br>')||'Tidak ada UM dengan nominal yang sama')+'</li>';
       }).join('')}</ul></details>`:''}
+      ${cheque.length?`<details><summary>Jurnal gabungan cek 699042</summary>
+      <ul>${cheque.map(e=>`<li>${escape(e.stage)} · Debit ${escape(e.debit)} · ${bankMoney(e.amount)}</li>`).join('')}</ul>
+      <p>Kredit 1102 Bank · ${bankMoney(row.debit)} · satu mutasi ${escape(row.id)}</p>
+      <form method="post" action="/finance/journal/bank-note">${hidden('cheque699042',row.id)}${hidden('preview',JSON.stringify(cheque))}
+      <label><input type="checkbox" name="confirmed" value="yes" required> Bukti pembayaran dan akun jurnal sudah diperiksa</label>
+      <button type="submit">Bukukan jurnal gabungan cek</button></form></details>`:''}
       ${split.length?`<details><summary>Pencairan UM lintas proyek</summary>
       <p>Debit 117 Uang muka kegiatan · Kredit 1102 Bank · ${bankMoney(row.debit)}. Status PJUM tetap.</p>
       <ul>${split.map(e=>`<li>${escape(e.date)} · ${escape(e.project)}${e.archiveProject?' (arsip '+escape(e.archiveProject)+')':''} · <a href="${escape(e.url)}" target="_blank" rel="noopener">${escape(e.advance)}</a> · ${bankMoney(e.amount)}</li>`).join('')}</ul>
