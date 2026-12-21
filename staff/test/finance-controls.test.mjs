@@ -79,3 +79,23 @@ test('KPB shared payment retains separate references and a duplicate is refused'
  assert.throws(pay,/YG_LOCK/);
  assert.equal(db.prepare('SELECT count(*) n FROM yg_book_log').get().n,2);
 });
+test('distinct instalments reconcile only to one paid UM with exact evidence and approved total',()=>{
+ const movements=[3050000000,1980000000].map((debit,i)=>({id:'2026:'+[90,98][i],date,project:'PENABULU',debit,credit:0}));
+ const payments=movements.map(x=>({date,stage:'Pencairan UM',bankId:x.id,source:'JV-'+x.id,project:x.project,credit:'1102 · Bank',debit:'117',requestId:'um',advance:'04',amount:x.debit}));
+ const docs=new Map(payments.map(p=>[p,new Set(['proof'])]));
+ const request={id:'um',number:'04',paid:true,amount:5030000000};
+ const run=()=>inspect(movements,payments,docs,undefined,{projects:[{id:'PENABULU',requests:[request]}]}).issues;
+ assert.deepEqual(run(),[]);
+ request.amount--;
+ assert.ok(run().some(x=>x.reason.includes('duplikasi')));
+ request.amount++;
+ payments[1].bankId=payments[0].bankId;
+ assert.ok(run().some(x=>x.reason.includes('duplikasi')));
+});
+test('staff receivable and staff reserve labels preserve unrelated project differences',()=>{
+ const check=(project,e)=>inspect([{id:'2026:1',date,project,credit:100,debit:0}],[e],new Map([[e,new Set(['proof'])]])).issues;
+ const e={date,bankId:'2026:1',debit:'1102 · Bank',credit:'1121 · Piutang staf',amount:100,staffBatch:true,project:'Piutang'};
+ assert.deepEqual(check('YG',e),[]);
+ assert.equal(check('ARC3',e).length,1);
+ assert.deepEqual(check('Gaji staf · alokasi menunggu rincian',{...e,staffBatch:false,project:'Gaji staf'}),[]);
+});
