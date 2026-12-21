@@ -67,3 +67,12 @@ test('historical totals and live reports never stack',()=>{
  v.requests=[];assert.equal(activitySummary(v).reported,8000);
  delete v.config.historical;v.config.noReport=true;assert.equal(activitySummary(v).unavailable,true);
 });
+
+test('split cheque reserves once without another cash deduction and clears on reporting',()=>{
+ const v=sample();v.queue=disbursement([],[],'2026-12-20');
+ v.project.balance=-2000;const paid={...item,project:'P',paid:true};v.splitPaid=[paid,paid];
+ const s=activitySummary(v);
+ assert.deepEqual([s.pending,s.reserved,s.extra,s.after,s.projected],[0,7000,0,2000,-2000]);
+ v.requests.push({id:'mail',paid:true,reports:[{id:'new',submitted:true,amount:7000}]});
+ assert.equal(activitySummary(v).reserved,0);
+});
