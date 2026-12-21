@@ -866,12 +866,13 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
         .reduce((total, entry) => total + signedAmount(entry), 0)
     : null;
 
-  const addDocument = (documents, evidence) => {
+  const addDocument = (documents, evidence, journal=false) => {
     const target = URL.parse(evidence.url, url.origin);
     if (target?.protocol !== 'https:' || target.username || target.password) return;
     const internal = target.origin === url.origin && target.pathname.startsWith('/finance/');
-    if (!internal && !['drive.google.com', 'docs.google.com'].includes(target.hostname)) return;
-    const origin = evidence.origin === 'email' ? 'Email'
+    const mail=journal&&journalMailLink(target);
+    if (!internal && !mail && !['drive.google.com', 'docs.google.com'].includes(target.hostname)) return;
+    const origin = mail || evidence.origin === 'email' ? 'Email'
       : evidence.origin === 'system' || internal ? 'Finance WEBYG' : 'Arsip · asal belum tercatat';
     const current = documents.get(target.href);
     if (!current || current.origin === 'Arsip · asal belum tercatat') {
@@ -908,7 +909,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     const status = matched ? 'Cocok dengan jurnal'
       : row.dateIssue || !row.date || matches.length ? 'Perlu verifikasi' : 'Belum tertaut ke jurnal';
     if (matched) for(const entry of matches) {
-      addDocument(row.documents, {url:entry.url, label:entry.advance || 'Dokumen transaksi'});
+      addDocument(row.documents, {url:entry.url, label:entry.advance || 'Dokumen transaksi'},true);
       for (const report of entry.reports ?? []) {
         addDocument(row.documents, {url:report.url, label:report.number, origin:report.origin});
       }
@@ -1152,6 +1153,33 @@ export function arcCloseoutJournal(closing,existing=[]){
     advance:'Riwayat pemindahan di Lembar Kas',url:'/finance/bank',reference:id}]};
 }
 
+// Accept only direct Gmail message links on reconciled journal entries.
+export function journalMailLink(target){
+  return target?.origin==='https://mail.google.com'&&!target.username&&!target.password&&
+    /^\/mail\/u\/(?:\d+\/)?$/.test(target.pathname)&&/^#all\/[0-9a-f]{12,32}$/i.test(target.hash)&&
+    (!target.search||/^\?authuser=[\w.+%-]+$/i.test(target.search));
+}
+
+// Pair a legacy refund preview with exactly one posted bank receipt.
+// Preserve ambiguous drafts for review and never mutate the source UM.
+export function pendingRefunds(proposed,posted){
+  const pairs=new Map();
+  for(const draft of proposed){
+    if(draft.stage!=='Setoran kembali terverifikasi'||!draft.date||!draft.project||draft.amount<=0)continue;
+    const reports=(draft.reports??[]).map(r=>r.number?.trim().toUpperCase()).filter(n=>/^PJUM[-/]\d/.test(n));
+    if(!reports.length)continue;
+    const matches=posted.filter(e=>e.posted&&e.project===draft.project&&e.date===draft.date&&e.amount===draft.amount&&
+      e.debit==='1102 · Bank'&&e.credit==='117 · Uang muka kegiatan'&&bankIdentity(e.bankId)&&
+      (!draft.bankReference||draft.bankReference===e.bankReference)&&
+      reports.some(n=>String(e.stage).toUpperCase().split(/[\s·,;()]+/).includes(n)));
+    if(matches.length!==1)continue;
+    const id=bankIdentity(matches[0].bankId);
+    pairs.set(id,pairs.has(id)?null:draft);
+  }
+  const covered=new Set(pairs.values());
+  return proposed.filter(d=>!covered.has(d));
+}
+
 async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const {posted,postedCash,settlements,pjum:postedPjum,manual,entries:postedEntries}=await postedJournalSources(env);
   if (view === 'rekonsiliasi-bank') {
@@ -1206,7 +1234,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   });
   const statusOf = entry => entry.posted ? 'posted' : entry.date || entry.underReview ? 'draft' : 'review';
   for (const entry of [...settlements,...manual,...postedPjum]) if(entry.bankId) used.add(bankIdentity(entry.bankId));
-  const entries = [...postedEntries, ...internal.entries, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const entries = [...postedEntries, ...internal.entries, ...pendingRefunds(proposed,postedEntries)].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const year = (from || through || data.bankAsOf || dateWib.format(new Date())).slice(0,4);
   const inYear = entry => entry.date?.slice(0,4) === year;
   const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year) && (!through || through.startsWith(year+'-'));
