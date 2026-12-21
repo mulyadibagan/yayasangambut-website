@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {activitySummary} from '../src/project-activity.mjs';
+import {disbursement} from '../src/disbursement.mjs';
+
+const item={id:'w',number:'07/YG_X/12/2026',kind:'UM',status:'submitted',amount:70,from:'2026-12-01'};
+function sample(bank=[],more=[]){
+ const report={id:'r',amount:6000,submitted:true,approved:false};
+ return {project:{key:'P',balance:5000},activities:[{code:'A',budget:100},{code:'II',budget:50}],
+ config:{reports:{r:{um:'u',parts:{A:50,II:10}}},pending:{mail:{defaultCode:'II',descriptions:['Honor']}}},
+ requests:[{id:'u',paid:true,reports:[report,report,{...report,id:'draft',submitted:false}]}],
+ records:[],workflows:[{id:'w',legacy_id:'mail',payload:{project_id:'P',items:[{activity_code:'A',subtotal:30},{description:'Honor',subtotal:40}]}}],
+ queue:disbursement([item,{...item,number:'07/YG_X/12/26'},...more],bank,'2026-12-20'),claimIds:new Set()};
+}
+test('one report and one pending workflow across aliases',()=>{
+ const s=activitySummary(sample());
+ assert.deepEqual([s.reported,s.review,s.pending,s.budget,s.extra,s.documents.length],[6000,6000,7000,15000,2000,1]);
+ assert.deepEqual(s.rows.map(r=>[r.reported,r.pending]),[[5000,3000],[1000,4000]]);
+ assert.deepEqual(s.warnings,[]);
+});
+test('bank or paid workflow clears forecast only',()=>{
+ for(const v of [sample([{id:'b',date:'2026-12-11',description:item.number,debit:7000,credit:0}]),sample([],[{...item,status:'paid'}])]){
+ const s=activitySummary(v);
+ assert.deepEqual([s.pending,s.reported,s.extra],[0,6000,0]);
+ }
+});
+test('inconsistent split remains visible once',()=>{
+ const v=sample();v.config.reports.r.parts.A=45;
+ const s=activitySummary(v);
+ assert.equal(s.rows.find(r=>r.code==='?').reported,6000);
+ assert.equal(s.reported,6000);assert.equal(s.budget,null);
+});
+test('claims affect cash only and prior debt is carried once',()=>{
+ const v=sample([],[{...item,kind:'KPB',number:'1',id:'k',amount:10},{...item,kind:'KPB',number:'2',id:'other'}]);
+ v.claimIds.add('k');v.project.fundingPosition={outstanding:200};
+ const s=activitySummary(v);
+ assert.deepEqual([s.claims,s.extra,s.after,s.pending],[1000,3000,3200,7000]);
+});
+test('already disbursed parent and unrelated projects excluded',()=>{
+ const v=sample();v.requests.push({id:'mail',paid:true,reports:[]});
+ assert.equal(activitySummary(v).pending,0);
+ v.requests.pop();v.workflows[0].payload.project_id='other';
+ assert.equal(activitySummary(v).pending,0);
+});
