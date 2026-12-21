@@ -1126,6 +1126,32 @@ export async function bankSummary(env,history){
   return bankReconciliation(history,opening?JSON.parse(opening):null,
     entries,[],new URL('https://staff.yayasangambut.org/finance/journal'),null,true);
 }
+// Derive the analytical posting from the original transfer only.
+export function arcCloseoutJournal(closing,existing=[]){
+  const moves=new Map();
+  const issue={entries:[],warning:'Periksa pemindahan ARC3 ke Saving Umum di Lembar Kas. Reklasifikasi belum dapat dicocokkan.'};
+  for(const t of closing?.liveTransfers??[]){
+    if(t.from!=='ARC3'||t.to!=='YG')continue;
+    const amount=Math.round(t.value*100);
+    if(typeof t.id!=='string'||!t.id.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(t.date)||!Number.isFinite(t.value)||!Number.isSafeInteger(amount)||amount<=0)return issue;
+    const saved=moves.get(t.id);
+    if(saved&&(saved.amount!==amount||saved.date!==t.date))return issue;
+    moves.set(t.id,{amount,date:t.date});
+  }
+  const project=closing?.projects?.find(p=>p.key==='ARC3');
+  if(!moves.size&&!project?.closeoutToYG)return {entries:[]};
+  if(moves.size!==1)return issue;
+  const [[id,{amount,date}]]=[...moves];
+  if(Math.round(project?.closeoutToYG*100)!==amount)return issue;
+  const source='JV-INT-ARC3-'+id;
+  if(existing.some(e=>e.source===source||e.reference===id||
+    (e.amount===amount&&!e.bankId&&['ARC3','YG','Internal'].includes(e.project)&&/tutup buku|penutupan|saving umum/i.test(e.stage))))return issue;
+  return {entries:[{source,date,amount,project:'ARC3',posted:true,internalCloseout:true,
+    stage:'Tutup buku Aramco Phase 3 → Saving Umum YG · Reklasifikasi internal',
+    debit:'Dana internal · ARC3',credit:'Dana internal · Saving Umum YG',
+    advance:'Riwayat pemindahan di Lembar Kas',url:'/finance/bank',reference:id}]};
+}
+
 async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const {posted,postedCash,settlements,pjum:postedPjum,manual,entries:postedEntries}=await postedJournalSources(env);
   if (view === 'rekonsiliasi-bank') {
@@ -1161,8 +1187,11 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const labels = {posted:'Dibukukan', draft:'Draf', review:'Perlu verifikasi', all:'Semua status'};
   const archiveIds=new Set(postedPjum.filter(e=>e.archiveBatch).map(e=>e.requestId));
   const draftIds = new Set(postedCash.filter(entry=>entry.stage===umStage).map(entry=>entry.requestId));
-  const bankRaw = canPost && !isLedger ? await repaymentSetting(env,staffBankKey) : null;
-  const statements = bankRaw ? JSON.parse(bankRaw).rows ?? [] : [];
+  const bankRaw = await repaymentSetting(env,staffBankKey);
+  const history = bankRaw ? JSON.parse(bankRaw) : null;
+  const statements = canPost && !isLedger ? history?.rows ?? [] : [];
+  const internal = arcCloseoutJournal(history?.closing,postedEntries);
+  if(internal.entries.length)for(const key of ['ARC3','YG'])if(!projects.includes(key))projects.push(key);
   const used = new Set([...posted,...postedCash].map(entry=>bankIdentity(entry.bankId)));
   const draftKey = entry => JSON.stringify([entry.requestId, entry.stage, entry.date, entry.amount, entry.bankReference ?? '']);
   const recognizedIds=new Set(postedPjum.map(e=>e.requestId));
@@ -1177,7 +1206,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   });
   const statusOf = entry => entry.posted ? 'posted' : entry.date || entry.underReview ? 'draft' : 'review';
   for (const entry of [...settlements,...manual,...postedPjum]) if(entry.bankId) used.add(bankIdentity(entry.bankId));
-  const entries = [...postedEntries, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const entries = [...postedEntries, ...internal.entries, ...proposed].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const year = (from || through || data.bankAsOf || dateWib.format(new Date())).slice(0,4);
   const inYear = entry => entry.date?.slice(0,4) === year;
   const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year) && (!through || through.startsWith(year+'-'));
@@ -1202,7 +1231,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       accountOptions.push(code+' · '+name.replace(/ (Kaleka|Aramco|PPCF|SPM)$/,''));
     }
   }
-  const selected = entries.filter(entry => (!projectId || entry.project === projectId) &&
+  const selected = entries.filter(entry => (!projectId || entry.project === projectId || (entry.internalCloseout && projectId === 'YG')) &&
     (!accountName || [entry.debit, entry.credit].includes(accountName)));
   const shown = selected.filter(entry => within(entry) && (isLedger || status === 'all' || statusOf(entry) === status));
   const select = (name, label, values, value) => `<label>${label}<select name="${name}">${values.map(([key, title]) =>
@@ -1215,6 +1244,8 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
     ${isLedger ? '' : select('status','Status',Object.entries(labels),status)}<button type="submit">Tampilkan</button></form>`;
   const postedSource = entry => sourceLink(entry.source, entry.staffBatch
     ? '/finance/journal?project=Piutang#pelunasan-piutang' : '/finance/journal?view=jurnal&status=posted#'+encodeURIComponent(entry.source), url.origin);
+  const transferNote=internal.warning?'<p role="alert">'+escape(internal.warning)+'</p>':
+    shown.some(e=>e.internalCloseout)?'<p class="note">Dana internal · Mutasi alokasi dari Lembar Kas. Kedua sisi memakai satu nomor jurnal. Saldo Mandiri dan total dana tetap. <a href="/finance/bank">Riwayat pemindahan ↗</a></p>':'';
   const heading = isLedger ? 'Buku Besar' : 'Jurnal Umum';
   if (isLedger) {
     const eligible = opened ? selected.filter(inYear) : selected;
@@ -1240,7 +1271,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       <tfoot><tr><th colspan="5" scope="row">${opened ? 'Saldo akhir berdasarkan jurnal dibukukan' : 'Mutasi kumulatif akhir periode'}</th><td>${netMovement(debit,credit)}</td></tr></tfoot></table></div></details>`;
     }).join('');
     return `<section><h2>${heading}</h2>${effectiveOpening?.precisionNote ? "<p>"+escape(effectiveOpening.precisionNote)+"</p>" : ""}<p class="note">${opened ? 'Saldo awal '+escape(year)+' digabungkan dengan jurnal yang sudah dibukukan. Lihat <a href="?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a> untuk membandingkan saldo bank.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
-      ${filter}${contents || '<p class="note">Belum ada jurnal dibukukan untuk pilihan ini.</p>'}</section>`;
+      ${filter}${transferNote}${contents || '<p class="note">Belum ada jurnal dibukukan untuk pilihan ini.</p>'}</section>`;
   }
   const batchRows = shown.filter(entry => entry.staffBatch);
   const batch = batchRows.length ? `<tr><td class="journal-date">${escape(batchRows[0].date)} – ${escape(batchRows.at(-1).date)}</td>
@@ -1268,7 +1299,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       <td>${escape(entry.project)}</td><td>${labels[statusOf(entry)]}</td><td class="amount">${money(entry.amount)}</td></tr>`;
   }).join('');
   const total = shown.reduce((sum,entry)=>sum+entry.amount,0);
-  return `${canPost ? manualJournalForm(projects, escape, statements, used) : ''}${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${filter}<div class="table-wrap"><table>
+  return `${canPost ? manualJournalForm(projects, escape, statements, used) : ''}${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${filter}${transferNote}<div class="table-wrap"><table>
     <thead><tr><th>Tanggal transaksi</th><th>Nomor jurnal</th><th>Uraian</th><th>Proyek</th><th>Status</th><th>Nominal per sisi</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="6">Belum ada entri untuk pilihan ini.</td></tr>'}</tbody>
     <tfoot><tr><th scope="row" colspan="5">Total per sisi</th><td>${money(total)}</td></tr></tfoot></table></div></section>`;
