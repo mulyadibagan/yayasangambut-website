@@ -1,0 +1,164 @@
+const bank='1102 · Bank';
+const identity=id=>/^20\d\d:\d+(?::\d+)?$/.test(id||'')?id.split(':').slice(0,2).join(':'):'';
+export function inspect(rows,entries,documents,project=x=>x,register={}){
+ const issues=[],groups=new Map(),seen=new Map();
+ function flag(date,id,reason){issues.push({month:date?.slice(0,7)||'',id,reason})}
+ function once(key,date,id){
+  if(seen.has(key)){
+   const old=seen.get(key);
+   flag(date,id,'Potensi duplikasi dengan '+old.id);
+   if(old.date?.slice(0,7)!==date?.slice(0,7))flag(old.date,old.id,'Potensi duplikasi dengan '+id);
+  }else seen.set(key,{date,id});
+ }
+ for(const r of rows){
+  const id=identity(r.id);
+  if(!id||r.dateIssue||!r.date){flag(null,r.id,'Periksa identitas atau tanggal mutasi');continue}
+  once('row:'+r.id,r.date,id);
+  if(!groups.has(id))groups.set(id,{parts:[],lines:[]});
+  groups.get(id).parts.push(r);
+ }
+ for(const e of entries){
+  const id=identity(e.bankId),ref=id||e.source;
+  if(!e.date||!e.credit||!e.debit||e.credit===e.debit||!Number.isSafeInteger(e.amount)||e.amount<=0)
+   flag(e.date,ref,'Periksa tanggal, akun dan nominal jurnal');
+  if(e.source&&!e.staffBatch)once('source:'+e.source,e.date,ref);
+  if(e.stage==='Pencairan UM'&&e.requestId)once('advance:'+e.requestId,e.date,ref);
+  if(e.stage==='Realisasi PJUM'){
+   if(!e.requestId)flag(e.date,ref,'PJUM tanpa UM asal');
+   for(const r of e.reports||[])if(r.id)once('report:'+r.id,e.date,ref);
+  }
+  if(e.debit!==bank&&e.credit!==bank)continue;
+  if(!groups.has(id))flag(e.date,ref,'Jurnal bank tanpa mutasi');
+  else groups.get(id).lines.push(e);
+ }
+ for(const [id,{parts,lines}] of groups){
+  const date=parts[0].date;
+  if(!lines.length){flag(date,id,'Belum ada jurnal bank');continue}
+  const delta=new Map(),add=(p,v)=>delta.set(project(p),(delta.get(project(p))||0)+v);
+  for(const p of parts)add(p.project,p.credit-p.debit);
+  for(const e of lines){
+   add(e.project,e.debit===bank?-e.amount:e.amount);
+   if(!documents.has(e))flag(date,id,'Jurnal tidak cocok atau pembagian tidak sah');
+   else if(!documents.get(e).size)flag(date,id,'Bukti belum tertaut · '+e.project);
+  }
+  if([...delta.values()].some(v=>v!==0))flag(date,id,'Selisih nominal per proyek');
+ }
+ for(const c of register.claims||[]){
+  const key='KPB '+c.claim_number;
+  const claimFlag=(date,reason)=>{flag(date,key,reason);issues.at(-1).claim=Number(c.id)};
+  const links=entries.filter(e=>e.url==='/finance/advances/claims/'+c.id+'#rincian'||
+   (e.stage||'').match(new RegExp('(?:^| )KPB '+Number(c.claim_number)+'(?: |$)')));
+  if(c.status==='paid'){
+   if(c.payment_reference)once('kpb:'+c.payment_date+':'+c.payment_reference.trim().toUpperCase(),c.payment_date,key);
+   if(!c.payment_url)claimFlag(c.payment_date,'Bukti pencairan KPB belum tertaut');
+   if(links.length!==1||links[0].date!==c.payment_date||links[0].amount!==c.amount*100||links[0].credit!==bank||
+      !documents.has(links[0]))claimFlag(c.payment_date,'Periksa jurnal pembayaran KPB dan mutasi');
+  }else if(links.length)claimFlag(links[0].date,'Status KPB belum dibayar tetapi sudah ada jurnal');
+ }
+ const records=new Map((register.records||[]).map(r=>[r.id,r]));
+ for(const w of register.warnings||[])flag(records.get(w.id)?.date,w.id,w.reason);
+ for(const w of register.allocationIssues||[])flag(groups.get(w.bank)?.parts[0]?.date,w.bank,w.reason);
+ const approved=new Set(entries.flatMap(e=>e.stage==='Realisasi PJUM'?(e.reports||[]).map(r=>r.id):[]));
+ for(const p of register.projects||[])for(const r of p.requests){
+  for(const report of r.reports||[]){
+   if(report.approved&&!approved.has(report.id))flag(report.approvalDate||report.date,report.number,'PJUM disetujui, periksa jurnal realisasi');
+  }
+  if(r.emailEvidence?.remaining>0)flag(r.date,r.number,'Bukti email belum mencakup seluruh UM');
+ }
+ return {issues,count:groups.size};
+}
+
+const posted="(NEW.setting_key GLOB 'journal_bank_posting:*' OR NEW.setting_key GLOB 'journal_manual:*' OR NEW.setting_key GLOB 'journal_pjum_posting:*' OR NEW.setting_key GLOB 'journal_staff_repayments_*')";
+const lines="json_each(CASE json_type(NEW.setting_value) WHEN 'array' THEN NEW.setting_value ELSE coalesce(json_extract(NEW.setting_value,'$.rows'),json_array(json(NEW.setting_value))) END)";
+export const schema=[
+ 'CREATE TABLE IF NOT EXISTS yg_close(month TEXT PRIMARY KEY,actor TEXT,stamp TEXT DEFAULT CURRENT_TIMESTAMP,total INTEGER)',
+ 'CREATE TABLE IF NOT EXISTS yg_book_log(seq INTEGER PRIMARY KEY,stamp TEXT DEFAULT CURRENT_TIMESTAMP,actor TEXT,ref TEXT,operation TEXT,before_value TEXT,after_value TEXT)',
+ ...['INSERT','UPDATE'].flatMap(op=>[
+ `CREATE TRIGGER IF NOT EXISTS yg_guard_${op} BEFORE ${op} ON finance_settings WHEN ${posted} BEGIN
+ SELECT RAISE(ABORT,'YG_LOCK') WHERE EXISTS(SELECT 1 FROM ${lines} l JOIN yg_close c ON c.month IN
+ (substr(l.value->>'$.date',1,7),substr(l.value->>'$.invoiceDate',1,7),substr(l.value->>'$.taxDate',1,7)));
+ SELECT RAISE(ABORT,'YG_DUP') WHERE NEW.setting_key GLOB 'journal_manual:*' AND EXISTS(
+ SELECT 1 FROM finance_settings f JOIN json_each(f.setting_value,'$.reports') a JOIN json_each(NEW.setting_value,'$.reports') b
+ ON a.value->>'$.url'=b.value->>'$.url'
+ WHERE f.setting_key GLOB 'journal_manual:*' AND f.setting_key<>NEW.setting_key
+ AND f.setting_value->>'$.date'=NEW.setting_value->>'$.date'
+ AND f.setting_value->>'$.project'=NEW.setting_value->>'$.project'
+ AND f.setting_value->>'$.amount'=NEW.setting_value->>'$.amount'
+ AND f.setting_value->>'$.debit'=NEW.setting_value->>'$.debit'
+ AND f.setting_value->>'$.credit'=NEW.setting_value->>'$.credit');
+ SELECT RAISE(ABORT,'YG_DUP') WHERE NEW.setting_key GLOB 'journal_bank_posting:*' AND EXISTS(
+ SELECT 1 FROM finance_settings f WHERE f.setting_key GLOB 'journal_bank_posting:*' AND f.setting_key<>NEW.setting_key AND
+ ((f.setting_value->>'$.requestId'=NEW.setting_value->>'$.requestId' AND f.setting_value->>'$.stage'='Pencairan UM' AND NEW.setting_value->>'$.stage'='Pencairan UM')
+ OR f.setting_value->>'$.source'=NEW.setting_value->>'$.source'));
+ END`,
+ `CREATE TRIGGER IF NOT EXISTS yg_opening_${op} BEFORE ${op} ON finance_settings WHEN NEW.setting_key GLOB 'journal_opening_active:*' AND EXISTS(SELECT 1 FROM yg_close WHERE substr(month,1,4)=substr(NEW.setting_key,-4)) BEGIN SELECT RAISE(ABORT,'YG_LOCK'); END`,
+ `CREATE TRIGGER IF NOT EXISTS yg_log_${op} AFTER ${op} ON finance_settings WHEN ${posted} OR NEW.setting_key GLOB 'journal_opening_active:*' OR NEW.setting_key='finance_bank_history_v1' OR NEW.setting_key GLOB 'journal_bank_note:*' BEGIN
+ INSERT INTO yg_book_log(actor,ref,operation,before_value,after_value) VALUES(coalesce(NEW.setting_value->>'$.postedBy',NEW.setting_value->>'$[0].postedBy',NEW.setting_value->>'$.by',NEW.setting_value->>'$.approvedBy',NEW.setting_value->>'$.actor','—'),NEW.setting_key,'${op}',${op==='UPDATE'?'OLD.setting_value':'NULL'},NEW.setting_value); END`
+ ]),
+ `CREATE TRIGGER IF NOT EXISTS yg_bank_lock BEFORE UPDATE ON finance_settings WHEN OLD.setting_key='finance_bank_history_v1' AND EXISTS(SELECT 1 FROM yg_close) BEGIN
+ SELECT RAISE(ABORT,'YG_LOCK') WHERE
+ (SELECT json_group_array(json(r.value)) FROM json_each(OLD.setting_value,'$.rows') r JOIN yg_close c ON c.month=substr(r.value->>'$.date',1,7))
+ <> (SELECT json_group_array(json(r.value)) FROM json_each(NEW.setting_value,'$.rows') r JOIN yg_close c ON c.month=substr(r.value->>'$.date',1,7)); END`,
+ `CREATE TRIGGER IF NOT EXISTS yg_no_delete BEFORE DELETE ON finance_settings WHEN ${posted.replaceAll('NEW.','OLD.')} OR OLD.setting_key='finance_bank_history_v1' OR OLD.setting_key GLOB 'journal_opening_active:*' BEGIN SELECT RAISE(ABORT,'YG_LOCK'); END`,
+ `CREATE TRIGGER IF NOT EXISTS yg_no_rewrite BEFORE UPDATE ON finance_settings WHEN ${posted.replaceAll('NEW.','OLD.')} BEGIN SELECT RAISE(ABORT,'YG_LOCK'); END`
+];
+export const claimSchema=[
+ `CREATE TRIGGER IF NOT EXISTS yg_claim_payment BEFORE UPDATE OF status,payment_date,payment_reference,amount ON yg_expense_claims
+ WHEN NEW.status='paid' OR OLD.status='paid' BEGIN
+ SELECT RAISE(ABORT,'YG_LOCK') WHERE EXISTS(SELECT 1 FROM yg_close WHERE month IN (substr(NEW.payment_date,1,7),substr(OLD.payment_date,1,7)));
+ SELECT RAISE(ABORT,'YG_DUP') WHERE NEW.status='paid' AND EXISTS(SELECT 1 FROM yg_expense_claims c WHERE c.id<>NEW.id AND c.status='paid' AND c.payment_date=NEW.payment_date AND upper(trim(c.payment_reference))=upper(trim(NEW.payment_reference)));
+ END`,
+ `CREATE TRIGGER IF NOT EXISTS yg_claim_log AFTER UPDATE OF status,payment_date,payment_reference,amount ON yg_expense_claims
+ WHEN NEW.status='paid' OR OLD.status='paid' BEGIN
+ INSERT INTO yg_book_log(actor,ref,operation,before_value,after_value) VALUES(NEW.closed_by,'KPB '||NEW.claim_number,'UPDATE',
+ json_object('status',OLD.status,'amount',OLD.amount,'date',OLD.payment_date,'reference',OLD.payment_reference),
+ json_object('status',NEW.status,'amount',NEW.amount,'date',NEW.payment_date,'reference',NEW.payment_reference));
+ END`
+];
+// Avoid repeating DDL for new Worker request bindings once all guards exist.
+const installed=new WeakMap();
+export async function install(db){
+ if(!installed.has(db))installed.set(db,(async()=>{
+  const claims=await db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='yg_expense_claims'").first();
+  const statements=[...schema,...(claims?.present?claimSchema:[])];
+  const names=statements.map(sql=>sql.match(/IF NOT EXISTS (\w+)/)[1]);
+  const count=await db.prepare('SELECT count(*) AS n FROM sqlite_master WHERE name IN ('+names.map(()=>'?').join(',')+')').bind(...names).first();
+  if(count?.n!==names.length)return db.batch(statements.map(sql=>db.prepare(sql)));
+ })().catch(e=>{installed.delete(db);throw e}));
+ await installed.get(db);
+}
+
+const escape=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const revision='SELECT coalesce(max(seq),0) AS rev FROM yg_book_log';
+export async function controls(req,env,user,owner,read){
+ const db=env.DB,url=new URL(req.url);
+ const reply=(message,status)=>new Response(message,{status,headers:{'Cache-Control':'private, no-store'}});
+ if(req.method!=='GET'&&(req.method!=='POST'||!owner||req.headers.get('Origin')!==env.APP_ORIGIN))return reply('Akses ditolak',403);
+ await install(db);
+ const {rev}=await db.prepare(revision).first();
+ const {rows,entries,documents,project,register}=await read();
+ const {issues,count}=inspect(rows,entries,documents,project,register);
+ const months=[...new Set(rows.map(r=>r.date?.slice(0,7)).filter(m=>/^20\d\d-(0[1-9]|1[012])$/.test(m)))].sort().reverse();
+ const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date()).slice(0,7);
+ const closed=(await db.prepare('SELECT * FROM yg_close ORDER BY month DESC').all()).results;
+ const eligible=m=>months.includes(m)&&m<current&&!issues.some(x=>!x.month||x.month===m)&&!closed.some(x=>x.month===m);
+ if(req.method==='POST'){
+  const data=await req.formData(),m=data.get('month');
+  if(!eligible(m)||data.get('confirm')!==m||data.get('rev')!==String(rev))return reply('Periksa periode, temuan dan versi data.',409);
+  const result=await db.prepare(`INSERT OR IGNORE INTO yg_close(month,actor,total) SELECT ?,?,? WHERE (?)=(${revision})`)
+   .bind(m,user.email,entries.filter(e=>e.date?.startsWith(m+'-')).length,rev).run();
+  if(!result.meta.changes)return reply('Data berubah. Muat ulang.',409);
+  return new Response(null,{status:303,headers:{Location:url.pathname}});
+ }
+ const log=(await db.prepare('SELECT stamp,actor,ref,operation FROM yg_book_log ORDER BY seq DESC LIMIT 50').all()).results;
+ return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Kontrol pembukuan YG</title><style>body{max-width:980px;margin:3% auto;padding:16px;color:#153b37;font:16px/1.55 system-ui}a{color:#00675b}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}input,button,select{font:inherit;padding:8px;margin:5px}button{background:#00584c;color:white;border:0}section{overflow:auto}</style>
+ <a href="/finance/journal">Jurnal</a> · <a href="/finance/journal?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a>
+ <h1>Kontrol pembukuan YG</h1><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
+ <p>Diperiksa saat halaman dibuka. Cocokkan juga rekening koran asli dan isi bukti sebelum menutup bulan.</p>
+ <section><table><tr><th>Bulan</th><th>Referensi</th><th>Perlu diperiksa</th></tr>${issues.map(x=>`<tr><td>${escape(x.month)}</td><td><a href="${x.claim?'/finance/advances/claims/'+x.claim+'#rincian':'/finance/journal?'+(identity(x.id)?'view=rekonsiliasi-bank&mutasi=semua#mutasi-':'view=jurnal&status=posted#')+encodeURIComponent(x.id)}">${escape(x.id)}</a></td><td>${escape(x.reason)}</td></tr>`).join('')}</table></section>
+ <h2>Tutup buku</h2><p>Penguncian berlaku pada jurnal tersimpan, baris Mandiri dan saldo awal tahun terkait. Tidak ada pembukaan ulang melalui halaman ini.</p>
+ ${owner&&months.some(eligible)?`<form method="post"><input type="hidden" name="rev" value="${rev}"><select name="month" required><option value="">Pilih bulan</option>${months.filter(eligible).map(m=>'<option>'+m+'</option>').join('')}</select><label>Ketik ulang bulan <input name="confirm" required placeholder="YYYY-MM"></label><button>Kunci bulan</button></form>`:''}
+ ${closed.map(c=>`<p>${escape(c.month)} · ${escape(c.actor)} · ${escape(c.stamp)} UTC · ${c.total} baris</p>`).join('')}
+ <h2>50 perubahan terakhir</h2><section><table><tr><th>Waktu UTC</th><th>Pelaksana</th><th>Aksi</th><th>Referensi</th></tr>${log.map(l=>`<tr>${[l.stamp,l.actor,l.operation,l.ref].map(x=>'<td>'+escape(x)+'</td>').join('')}</tr>`).join('')}</table></section></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'private, no-store'}});
+}

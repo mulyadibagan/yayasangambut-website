@@ -111,6 +111,7 @@ export async function postManualJournal(req, env, email) {
   const source = 'JV-M-' + crypto.randomUUID();
   const bankId = field('bankId');
   let target = key;
+  if(!bankId && [debit,credit].includes('1102 · Bank'))return error('Pilih mutasi Mandiri untuk jurnal bank agar tidak dibukukan dua kali.',409);
   const args = [key];
   let guard = "NOT EXISTS (SELECT 1 FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.manualKey')=?)";
   if (bankId) {

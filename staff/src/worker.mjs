@@ -1,8 +1,9 @@
+import {controls,install} from './finance-controls.mjs';
 import {isProjectReply} from './project-activity.mjs';
 import {postManualJournal} from './finance-manual-journal.mjs';
 import {postInvoiceSettlement} from './invoice-settlement.mjs';
 import {bankImportRoute} from './finance-bank-import.mjs';
-import {financeJournalRoute,postStaffRepayments,postVerifiedAdvance,postPriorMonthJournals,postBankNote} from './finance-journal.mjs';
+import {bookInputs,financeJournalRoute,postStaffRepayments,postVerifiedAdvance,postPriorMonthJournals,postBankNote} from './finance-journal.mjs';
 import {proposals} from './proposals.mjs';
 import {syncDonationDrive} from './donation-drive.mjs';
 import {donationsRoute} from './donations.mjs';
@@ -290,6 +291,7 @@ async function route(req,env,ctx){
     }
     if(url.pathname==='/finance/projects/april/cash')return aprilProjectCashRoute(req,env,u);
     if(url.pathname==='/finance/donations'||url.pathname.startsWith('/finance/donations/'))return donationsRoute(req,env,u,{readLimited,payload,ctx});
+    if(req.method==='POST'&&url.pathname.startsWith('/finance/advances/claims/'))await install(env.DB);
     if(url.pathname==='/finance/advances/claims'||url.pathname.startsWith('/finance/advances/claims/'))return expenseClaimsRoute(req,env,u,readLimited,ctx);
     if(url.pathname==='/finance/advances'||url.pathname.startsWith('/finance/advances/'))return advancesRoute(req,env,u,ctx);
     if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&aprilCashAccess(u)&&advanceAccess(u)&&!financeDashboardAccess(u)&&!payrollAccess(u,env))return redirect(env.APP_ORIGIN+'/finance/advances');
@@ -299,6 +301,8 @@ async function route(req,env,ctx){
     if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&payrollOperator(u,env)&&!financeDashboardAccess(u))return redirect(env.APP_ORIGIN+'/finance/payroll');
     if(!financeDashboardAccess(u))fail(403,'Menu Keuangan hanya dapat diakses oleh staf Finance yang ditunjuk dan Direktur.');
     if(url.pathname.startsWith('/api/finance'))fail(404,'Halaman tidak ditemukan.');
+    if(url.pathname==='/finance/controls')return controls(req,env,u,financeOwner(u),()=>bookInputs(env,url));
+    if(['POST','PUT'].includes(req.method)&&(url.pathname.startsWith('/finance/journal/')||url.pathname==='/finance/bank/api'))await install(env.DB);
     if(url.pathname==='/finance/bank/api')return bankImportRoute(req,env,u,payload,ctx);
     if(url.pathname==='/finance/project-income/api'){
       const key='project_receipt_history_v1';
@@ -419,11 +423,11 @@ async function route(req,env,ctx){
 }
 export default {async scheduled(event,env,ctx){
   if(event?.cron==='0 19 * * *'){
-    ctx.waitUntil(postPriorMonthJournals(env,event.scheduledTime));
+    ctx.waitUntil(install(env.DB).then(()=>postPriorMonthJournals(env,event.scheduledTime)));
     return;
   }
   ctx.waitUntil(syncPaidAdvances(env));ctx.waitUntil(syncInvoiceDrive(env));ctx.waitUntil(syncAdvanceDrive(env));ctx.waitUntil(syncDonationDrive(env));ctx.waitUntil(syncCalendars(env));ctx.waitUntil(sendPayrollNotifications(env));ctx.waitUntil(sendPjumReviewEmails(env));ctx.waitUntil(sendExpenseClaimEmails(env));ctx.waitUntil(syncTeamTimesheets(env));},async fetch(req,env,ctx){
-  let r;try{r=await route(req,env,ctx);}catch(e){r=json({error:e instanceof HttpError?e.message:'Layanan sementara tidak tersedia. Coba kembali atau hubungi administrator.'},e instanceof HttpError?e.status:500);}
+  let r;try{r=await route(req,env,ctx);}catch(e){if(/YG_LOCK|YG_DUP/.test(e.message))e=new HttpError(409,'Periode terkunci atau jurnal sudah tercatat. Periksa kontrol pembukuan.');r=json({error:e instanceof HttpError?e.message:'Layanan sementara tidak tersedia. Coba kembali atau hubungi administrator.'},e instanceof HttpError?e.status:500);}
   const out=new Response(r.body,r);out.headers.set('X-Content-Type-Options','nosniff');out.headers.set('Referrer-Policy','same-origin');out.headers.set('X-Frame-Options','DENY');out.headers.set('X-Robots-Tag','noindex, nofollow');out.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
   if(new URL(req.url).pathname==='/finance'||new URL(req.url).pathname.startsWith('/finance/'))out.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://drive.google.com https://lh3.googleusercontent.com; font-src 'self' data:; connect-src 'self' https://docs.google.com https://script.google.com https://script.googleusercontent.com; worker-src 'self' blob:; frame-src 'self' blob: https://drive.google.com https://docs.google.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
   if(!new URL(req.url).pathname.startsWith('/media/'))out.headers.set('Cache-Control','no-store');return out;
