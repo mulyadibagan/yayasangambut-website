@@ -213,7 +213,7 @@ async function changeClaim(env, user, form, id, ctx) {
             JSON.stringify({...file, reference:ref, claims:pair?[id,second]:[id]}),
             id, second, id, second, row.applicant_email, paid, count,
             paid, ref, pair ? ref+' / KPB '+pair.claim_number : ref).run();
-          if (saved.meta.changes !== count) fail(409, 'Status berubah atau resi sudah tercatat.');
+          if (![count, 2 * count].includes(saved.meta.changes)) fail(409, 'Status berubah atau resi sudah tercatat.');
         }, {payment: {...attachmentTypes.receipts, label:'Bukti pencairan'}});
       }
       update = ["status='paid', closed_by=?, closed_at=?, payment_date=?, payment_reference=?, payment_url=?",
