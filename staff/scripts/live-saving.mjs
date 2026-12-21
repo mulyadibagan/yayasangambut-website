@@ -10,7 +10,7 @@ export async function installLiveSaving(root){
  };
  let w=await read('reconciliation-workspace'),d=await read('fund-balance-details');
  if(w.includes('useSavingSnapshot'))return;
- w=patch(w,'import PendingStaffAllocation',"import {useSavingSnapshot,SavingContext} from './live-saving';\nimport PendingStaffAllocation");
+ w=patch(w,'import PendingStaffAllocation',"import {useSavingSnapshot,SavingContext,SavingChecks} from './live-saving';\nimport PendingStaffAllocation");
  w=patch(w,' const linked=linkedSystemPosition(salaryRows);',` const bankSnapshot=useSavingSnapshot();
  const archivedPosition=linkedSystemPosition(salaryRows);
  const linked=bankSnapshot?{...archivedPosition,...bankSnapshot,bank:bankSnapshot.bankClosing,ygAdvance:bankSnapshot.staffAdvance}:archivedPosition;`);
@@ -20,6 +20,30 @@ export async function installLiveSaving(root){
  w=patch(w,'</main>','</main></SavingContext.Provider>');
  const a=w.indexOf(main),b=w.indexOf('</main>',a);
  w=w.slice(0,a)+w.slice(a,b).replace(/\baudit\.(asOf|bankClosing|transactionCount|entries)\b/g,'(bankSnapshot?.$1 as typeof audit.$1 | undefined ?? audit.$1)')+w.slice(b);
+ // Replace the archived diagnostics together, preserving opening notes and evidence.
+ if(w.includes('Hasil pemeriksaan')){
+  const {parse}=await import('@babel/parser');
+  const ast=parse(w,{sourceType:'module',plugins:['typescript','jsx']});
+  const edits=[];
+  function visit(node){
+   if(!node||typeof node!=='object')return;
+   if(node.type==='JSXElement'){
+    const children=node.children;
+    const markup=n=>w.slice(n.start,n.end);
+    const index=children.findIndex(n=>n.type==='JSXElement'&&/className=["']recon-checks["']/.test(markup(n.openingElement)));
+    if(index>=0){
+     const warning=children.find((n,i)=>i>index&&markup(n).includes('recon-live-warning'));
+     if(!warning)throw Error('Missing salary reconciliation warning');
+     edits.push([children[index].start,warning.end]);
+    }
+   }
+   for(const v of Object.values(node))if(v&&typeof v==='object')visit(v);
+  }
+  visit(ast.program);
+  if(edits.length!==1)throw Error('Unexpected salary reconciliation panel');
+  const [[start,end]]=edits;
+  w=w.slice(0,start)+'<SavingChecks />'+w.slice(end);
+ }
  d=patch(d,"import PendingStaffAllocation","import {LiveSaving,LiveStaffSaving} from './live-saving';\nimport PendingStaffAllocation");
  function wrapPanel(h,staff){
  if(h<0)throw Error('Missing Saving heading');

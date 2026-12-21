@@ -7,7 +7,8 @@ type Part={bucket:string;amount:number};
 type Entry={index:number;date:string;description:string;debit:number;credit:number;allocations:Part[];bankAllocations?:Part[]};
 type StaffLine={id:string;name:string;wage:number;position:number;opening:number;allocation:number;paid:number;usage:number;due:number;thr:number;review:boolean;free:number;through:string|null;end?:string};
 type StaffPlan={month:string;rows:StaffLine[];obligation:number;reserve:number;free:number};
-type Snapshot={payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number;bookedAdvance?:number}[]};
+type Audit={gap:number|null;book:number|null;count:number;remaining:number;transfers:{from:string;value:number}[];problems:string[]};
+type Snapshot={audit?:Audit|null;payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number;bookedAdvance?:number}[]};
 export const SavingContext=createContext<Snapshot|null>(null);
 export function useSavingSnapshot(){
  return useRegisterFeed<Snapshot|null>('/finance/bank/api?view=saving-detail',null,true);
@@ -77,4 +78,25 @@ export function LiveStaffSaving(){
  </div>)}</div>
  <p>Saldo aktual menjumlahkan posisi positif. Klik nama untuk rincian. Proyeksi per staf memakai gaji penuh dan asumsi THR dari Gaji Tim, tanpa memakai saving umum. Pembayaran yang sudah tercatat tidak dicadangkan lagi.</p>
  </div>;
+}
+
+export function SavingChecks(){
+ const data=useContext(SavingContext);
+ const audit=data?.audit;
+ if(!audit||!data)return <p role="status">Pemeriksaan saldo aktif belum tersedia. <a href="/finance/journal?view=rekonsiliasi-bank">Periksa jurnal Mandiri</a></p>;
+ const ok=audit.problems.length===0&&audit.gap===0;
+ const labels:Record<string,string>={YG:'Saving umum YG',ARC3:'Aramco III',SPMCLS:'SPM-CLS'};
+ return <>
+  <div className="recon-checks">
+   <div><b>Buku Besar · 1102</b><span>{audit.book===null?'Belum tersedia':money(audit.book)}</span></div>
+   <div><b>Mutasi Mandiri</b><span>{audit.count} transaksi · {audit.remaining} perlu ditelusuri</span></div>
+   <div><b>Rincian gaji &amp; proyek</b><span>{ok?'Cocok':'Perlu diperiksa'}</span></div>
+   <div><b>Sumber aktif terhadap bank</b><span>{ok?'Cocok':'Perlu diperiksa'} · Selisih {audit.gap===null?'belum tersedia':money(audit.gap)}</span></div>
+  </div>
+  {!ok&&<p role="alert" className="recon-live-warning">Jangan posting otomatis. {audit.problems.join(' ')}</p>}
+  {audit.transfers.length>0&&<details><summary>Alokasi internal ke staf · {money(audit.transfers.reduce((n,t)=>n+t.value,0))}</summary>
+   {audit.transfers.map((t,i)=><p key={i}>{labels[t.from]||t.from} · {money(t.value)}</p>)}
+   <p>Alokasi ini sudah tercakup dalam saldo dan tidak menambah mutasi Mandiri.</p>
+  </details>}
+ </>;
 }

@@ -1,3 +1,5 @@
+import {savingAudit} from './saving-audit.mjs';
+import {bankSummary} from './finance-journal.mjs';
 import {disbursement} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
 import {officialAdvanceNumber,lastOriginalAdvanceSequence} from './finance-integration.mjs';
@@ -252,7 +254,14 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    payroll=staffSaving(report,JSON.parse(setting?.setting_value||'{}'),archive,month);
   }
   const pending=(cents(closing.pendingStaffCash||0)-cents(live?report.donationPendingUsed||0:0))/100;
+  let audit=null;
+  if(detail&&live){
+   try{
+    audit=savingAudit(closing,report,source,staffKey,await bankSummary(env,history),projectRegister(history).projects,pending);
+   }catch{audit=null;} // Keep balances accessible, never report a failed check as matched.
+  }
   return response({to:history.to,closing:{
+   ...(detail?{audit}:{}),
    ...(detail?{payroll,entries:closing.entries.map(({index,date,description,reference,debit,credit,balance,allocations,bankAllocations})=>({index,date,description,reference,debit,credit,balance,allocations,bankAllocations}))}:{}),
    canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,...(p.key==='SPMCLS'?{bookedAdvance:spmManagementStatus(history).remaining}:{}),name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
  }
