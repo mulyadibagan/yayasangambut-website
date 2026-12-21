@@ -291,6 +291,7 @@ async function route(req,env,ctx){
     }
     if(url.pathname==='/finance/projects/april/cash')return aprilProjectCashRoute(req,env,u);
     if(url.pathname==='/finance/donations'||url.pathname.startsWith('/finance/donations/'))return donationsRoute(req,env,u,{readLimited,payload,ctx});
+    if(req.method==='POST'&&url.pathname.startsWith('/finance/advances/claims/'))await install(env.DB);
     if(url.pathname==='/finance/advances/claims'||url.pathname.startsWith('/finance/advances/claims/'))return expenseClaimsRoute(req,env,u,readLimited,ctx);
     if(url.pathname==='/finance/advances'||url.pathname.startsWith('/finance/advances/'))return advancesRoute(req,env,u,ctx);
     if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&aprilCashAccess(u)&&advanceAccess(u)&&!financeDashboardAccess(u)&&!payrollAccess(u,env))return redirect(env.APP_ORIGIN+'/finance/advances');
