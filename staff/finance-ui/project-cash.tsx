@@ -58,7 +58,7 @@ function Lines({rows}:{rows:Entry[]}){
 export function ProjectCash({state}:{state:State}){
  const {project:p,asOf,name,error}=state;
  const [archive,setArchive]=useState(false);
- if(state.key==='ARC3')return null;
+ if(state.key==='ARC3')return p?<section className="cash-register"><ActivityPanel project={p} asOf={asOf}/></section>:null;
  if(!p)return error?<p role="alert">Lembar Kas belum dapat dimuat. Periksa tanggal arsip. Informasi di bawah berasal dari arsip.</p>:!asOf?<p className="yg-cash-loading" role="status">Memuat saldo dari Lembar Kas…</p>:<p role="status">Arsip proyek · Saldo terkini tidak tersedia untuk periode ini.</p>;
  const difference=p.opening+p.incoming-p.outgoing+(p.internal||0)-(p.closeout||0)-p.balance;
  const incoming=p.rows.filter(r=>r.amount>0);
@@ -81,6 +81,7 @@ export function ProjectCash({state}:{state:State}){
   </section>}
   {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
   <div className="cash-metrics yg-totals">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
+  <ActivityPanel project={p} asOf={asOf}/>
   {difference!==0&&<p role="alert">Selisih antara perhitungan mutasi dan saldo register {money(difference)}. Periksa Lembar Kas.</p>}
   {!p.matched&&<p role="alert">Total alokasi transaksi berbeda dari register. Periksa pembagian mutasi di Lembar Kas.</p>}
   <details><summary>Rincian dana masuk · {incoming.length} transaksi</summary>
@@ -95,9 +96,9 @@ export function ProjectCash({state}:{state:State}){
   </details>
   {!state.mutations&&<details><summary>Seluruh mutasi · {p.rows.length} transaksi</summary><Lines rows={p.rows}/></details>}
   <div className="cash-links"><a href="/finance/bank">Lembar Kas ↗</a>
-   {p.key!=='APRIL'&&<button type="button" aria-expanded={archive} onClick={()=>setArchive(!archive)}>{archive?'Tutup arsip':'Arsip, rencana kerja dan proyeksi'}</button>}
+   {p.key!=='APRIL'&&<button type="button" aria-expanded={archive} onClick={()=>setArchive(!archive)}>{archive?'Tutup arsip':'Arsip dan rencana kerja'}</button>}
   </div>
-  {archive&&<p>{p.managementBudget?'Arsip dan rencana kerja · Untuk total alokasi dan sisa pagu manajemen terkini, gunakan angka pada Lembar Kas di atas.':'Arsip dan proyeksi · Angka berikut mengikuti tanggal masing-masing laporan.'}</p>}
+  {archive&&<p>{p.managementBudget?'Arsip dan rencana kerja · Untuk total alokasi dan sisa pagu manajemen terkini, gunakan angka pada Lembar Kas di atas.':'Arsip historis · Gunakan proyeksi UM dan talangan pada register di atas.'}</p>}
  </section>;
 }
 
@@ -113,6 +114,7 @@ export function CashStyles(){
  return <style>{`
   .project-dossier>[data-live-spm-management='true']~.spm-cls-activity-review,
   .project-dossier>[data-live-spm-management='true']~.spm-workplan{display:none!important}
+  .project-dossier>.cash-register[data-source]~header+.dossier-rollforward,
   .project-dossier>.cash-current~header .dossier-balance,
   .project-dossier>.cash-current~header+.dossier-rollforward,
   .project-dossier>.cash-current~.linked-project-status{display:none!important}
@@ -127,4 +129,83 @@ export function CashStyles(){
   .cash-register a,.cash-links button{color:#075b45;text-decoration:underline}
   .cash-links button{background:none;border:0;padding:6px 0;cursor:pointer;font:inherit;text-align:left}
  `}</style>;
+}
+
+type Activity={code:string;name:string;budget:number|null;reported:number;pending:number;review:number};
+type Analysis={key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;
+ claims:number;review:number;projected:number;extra:number;debt:number;after:number;warnings:string[];source:string|null;url:string|null;
+ documents:{step:'director'|'review'|'ready';id:string;number:string;amount:number}[]};
+const pct=(a:number,b:number|null)=>b&&b>0?format.format(a*100/b)+'%':'—';
+const stage={review:'Pemeriksaan',director:'Persetujuan Direktur',ready:'Siap cair'};
+function ActivityPanel({project,asOf}:{project:Project;asOf:string}){
+ const [result,set]=useState<Analysis|null>(null);
+ const [failed,fail]=useState(false);
+ const {key,balance}=project;
+ useEffect(()=>{
+  const ctrl=new AbortController();
+  let busy=false;
+  async function load(){
+   if(busy||document.hidden)return;
+   busy=true;
+   try{
+    const r=await fetch('/finance/bank/api?view=project-activity&project='+encodeURIComponent(key),{cache:'no-store',signal:ctrl.signal});
+    if(!r.ok)throw Error();
+    const d:Analysis=await r.json();
+    if(d.key!==key||d.balance!==balance||d.asOf!==asOf||!Array.isArray(d.rows))throw Error();
+    if(!ctrl.signal.aborted){set(d);fail(false);}
+   }catch{if(!ctrl.signal.aborted){fail(true);set(null);}}
+   finally{busy=false;}
+  }
+  load();
+  const timer=setInterval(load,60000);
+  window.addEventListener('focus',load);
+  document.addEventListener('visibilitychange',load);
+  return ()=>{ctrl.abort();clearInterval(timer);window.removeEventListener('focus',load);document.removeEventListener('visibilitychange',load);};
+ },[key,balance,asOf]);
+ const d=result;
+ if(!d||d.key!==key||d.asOf!==asOf||d.balance!==balance)return <p role="status">{failed?'Penyerapan belum dapat dicocokkan dengan register. Mencoba kembali otomatis.':'Memeriksa pagu, UM dan PJUM…'}</p>;
+ const columns=['Kode dan kegiatan','Pagu','Realisasi PJUM','Serapan','Sisa pagu','UM dalam proses','Sisa setelah UM'];
+ function row(a:Activity){
+  const b=a.budget;
+  const values=[b===null?'—':money(b),money(a.reported),pct(a.reported,b),b===null?'—':money(b-a.reported),money(a.pending),b===null?'—':money(b-a.reported-a.pending)];
+  return <tr key={a.code}><th scope="row">{a.code==='?'?'':a.code} {a.name}</th>
+   {values.map((v,i)=><td key={i} data-title={columns[i+1]} style={{color:v.startsWith('−')?'#9e341b':undefined}}>{v}</td>)}</tr>;
+ }
+ return <div className="yg-activity">
+  <style>{`
+   .yg-activity{border-top:1px solid #dbe7e3;padding-top:6px;min-width:0}
+   .yg-activity table{width:100%;font-size:12px;border-collapse:collapse;table-layout:auto}
+   .yg-activity :is(td,th){text-align:right;padding:8px 5px;border-bottom:1px solid #dbe7e3}
+   .yg-activity th:first-child{text-align:left}
+   .yg-activity td{white-space:nowrap}
+   .yg-activity tfoot,.yg-activity thead{background:#eff6f2;font-weight:650}
+   .yg-activity .yg-by-code{container-type:inline-size;overflow:auto}
+   @container (max-width:950px){
+    .yg-by-code :is(table,tbody,tfoot,tr,th){display:block;width:auto;min-width:0}
+    .yg-by-code thead{display:none}
+    .yg-by-code th{background:#e9f4ed}
+    .yg-by-code td{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+    .yg-by-code td::before{content:attr(data-title);white-space:normal;text-align:left}
+   }
+  `}</style>
+  <div className="cash-metrics">
+   <div>Realisasi PJUM · {pct(d.reported,d.budget)}<b>{money(d.reported)}</b></div>
+   <div>UM dalam proses ({d.documents.length})<b>{money(d.pending)}</b></div>
+   <div>Proyeksi tambahan talangan<b>{money(d.extra)}</b></div>
+  </div>
+  <details><summary>Penyerapan per kode kegiatan · {d.rows.length} pos</summary>
+   {d.source&&<p>{d.url?.startsWith('https://docs.google.com/')?<a href={d.url} target="_blank" rel="noreferrer">{d.source} ↗</a>:d.source}</p>}
+   <p>Realisasi berdasarkan PJUM dilaporkan, termasuk {money(d.review)} yang belum disetujui. Sisa setelah UM hanya memperhitungkan UM yang belum cair.</p>
+   {d.rows.length?<div className="yg-by-code"><table aria-label="Penyerapan per kode kegiatan"><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead>
+    <tbody>{d.rows.map(row)}</tbody>
+    <tfoot>{row({code:'Total',name:'',budget:d.budget,reported:d.reported,pending:d.pending,review:d.review})}</tfoot></table></div>:<p>Belum ada rincian kode pada periode ini.</p>}
+  </details>
+  <details><summary>UM dalam proses dan proyeksi kas · {money(d.projected)}</summary>
+   {d.documents.map(r=><p key={r.id}><a href={'/finance/advances?view=um&id='+encodeURIComponent(r.id)}>{r.number}</a> · {stage[r.step]} · {money(r.amount)}</p>)}
+   <p>Saldo {money(balance)} − UM {money(d.pending)} − KPB proyek {money(d.claims)} = {money(d.projected)}.</p>
+   <p>Talangan berjalan {money(d.debt)} · Tambahan {money(d.extra)} · Total setelah pencairan {money(d.after)}.</p>
+   <small>Simulasi jika seluruh pengajuan aktif dibayar. Saldo dan jurnal tidak berubah.</small>
+  </details>
+  {d.warnings.map(w=><p key={w} role="alert">{w}</p>)}
+ </div>;
 }
