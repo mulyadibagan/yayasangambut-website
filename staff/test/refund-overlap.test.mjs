@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pendingRefunds,journalMailLink} from '../src/finance-journal.mjs';
+import {pendingRefunds,journalMailLink,addMatchedDocuments,addBankDocument} from '../src/finance-journal.mjs';
 
 test('one bank posting covers one matching legacy PJUM refund only',()=>{
  const draft={project:'ARC3',date:'2026-01-06',amount:50000,stage:'Setoran kembali terverifikasi',reports:[{number:'PJUM-2025-020'}]};
@@ -17,4 +17,16 @@ test('journal evidence allows only direct Gmail message links',()=>{
   assert.ok(journalMailLink(new URL('https://mail.google.com/mail/u/'+prefix+'#all/0123456789abcdef')));
  for(const url of ['https://mail.google.com.example.org/mail/u/0/#all/0123456789abcdef','https://mail.google.com/mail/u/0/#inbox','https://mail.google.com/mail/u/0/?redirect=x#all/0123456789abcdef'])
   assert.ok(!journalMailLink(new URL(url)));
+});
+
+test('manual journal evidence stored in reports reaches matched bank rows exactly once',()=>{
+ const url=new URL('https://example.org/finance/journal');
+ const links=['https://mail.google.com/mail/u/0/#all/0123456789abcdef','https://mail.google.com/mail/u/?authuser=test%40example.org#all/1234567890abcdef'];
+ const documents=new Map();
+ addBankDocument(documents,{url:links[0]},url);
+ assert.equal(documents.size,0);
+ const entries=links.map(href=>({reports:[{number:'Bukti pembayaran',url:href}]}));
+ addMatchedDocuments(documents,[...entries,...entries,{url:links[0]}],url);
+ assert.deepEqual([...documents.keys()],links);
+ assert.equal(documents.get(links[0]).origin,'Email');
 });

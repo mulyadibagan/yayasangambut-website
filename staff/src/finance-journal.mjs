@@ -836,6 +836,30 @@ export async function postBankNote(req, env, user) {
     Location:'/finance/journal?' + query + '#mutasi-' + encodeURIComponent(bankId)}});
 }
 
+export function addBankDocument(documents, evidence, url, journal=false) {
+    if(!evidence.url)return;
+    const target = URL.parse(evidence.url, url.origin);
+    if (target?.protocol !== 'https:' || target.username || target.password) return;
+    const internal = target.origin === url.origin && target.pathname.startsWith('/finance/');
+    const mail=journal&&journalMailLink(target);
+    if (!internal && !mail && !['drive.google.com', 'docs.google.com'].includes(target.hostname)) return;
+    const origin = mail || evidence.origin === 'email' ? 'Email'
+      : evidence.origin === 'system' || internal ? 'Finance WEBYG' : 'Arsip · asal belum tercatat';
+    const current = documents.get(target.href);
+    if (!current || current.origin === 'Arsip · asal belum tercatat') {
+      documents.set(target.href, {label:evidence.label?.trim() || 'Buka bukti', origin});
+    }
+  }
+
+export function addMatchedDocuments(documents, matches, url){
+  for(const entry of matches){
+    addBankDocument(documents,{url:entry.url??entry.request?.url,label:entry.advance||'Dokumen transaksi'},url,true);
+    for(const report of entry.reports??[]){
+      addBankDocument(documents,{url:report.url,label:report.number,origin:report.origin},url,true);
+    }
+  }
+}
+
 function bankReconciliation(history, opening, entries, projects, url, notes, summaryOnly=false, owner=false, issues=[]) {
   const format = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', minimumFractionDigits: 2});
   const bankMoney = amount => format.format(amount / 100);
@@ -866,19 +890,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
         .reduce((total, entry) => total + signedAmount(entry), 0)
     : null;
 
-  const addDocument = (documents, evidence, journal=false) => {
-    const target = URL.parse(evidence.url, url.origin);
-    if (target?.protocol !== 'https:' || target.username || target.password) return;
-    const internal = target.origin === url.origin && target.pathname.startsWith('/finance/');
-    const mail=journal&&journalMailLink(target);
-    if (!internal && !mail && !['drive.google.com', 'docs.google.com'].includes(target.hostname)) return;
-    const origin = mail || evidence.origin === 'email' ? 'Email'
-      : evidence.origin === 'system' || internal ? 'Finance WEBYG' : 'Arsip · asal belum tercatat';
-    const current = documents.get(target.href);
-    if (!current || current.origin === 'Arsip · asal belum tercatat') {
-      documents.set(target.href, {label:evidence.label?.trim() || 'Buka bukti', origin});
-    }
-  };
+  const addDocument = (documents,evidence)=>addBankDocument(documents,evidence,url);
 
   const transactions = new Map();
   for (const row of statementRows) {
@@ -908,12 +920,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
       && matches.every(e=>e.date===row.date)&&matches.reduce((n,e)=>n+signedAmount(e),0)===row.credit-row.debit;
     const status = matched ? 'Cocok dengan jurnal'
       : row.dateIssue || !row.date || matches.length ? 'Perlu verifikasi' : 'Belum tertaut ke jurnal';
-    if (matched) for(const entry of matches) {
-      addDocument(row.documents, {url:entry.url, label:entry.advance || 'Dokumen transaksi'},true);
-      for (const report of entry.reports ?? []) {
-        addDocument(row.documents, {url:report.url, label:report.number, origin:report.origin});
-      }
-    }
+    if (matched) addMatchedDocuments(row.documents,matches,url);
     return {...row, matched, status, matches};
   });
   const remaining = rows.filter(row => !row.matched);
