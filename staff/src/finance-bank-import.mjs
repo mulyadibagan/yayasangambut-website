@@ -1,8 +1,10 @@
+import {activitySummary} from './project-activity.mjs';
+import {projectSource} from './advance-projects.mjs';
 import {savingAudit} from './saving-audit.mjs';
 import {bankSummary} from './finance-journal.mjs';
 import {disbursement} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
-import {officialAdvanceNumber,lastOriginalAdvanceSequence} from './finance-integration.mjs';
+import {financeProject,officialAdvanceNumber,lastOriginalAdvanceSequence} from './finance-integration.mjs';
 import {projectRegister} from './project-register.mjs';
 import {financeCashConsistency} from './finance-cash-consistency.mjs';
 import {readAramco} from './aramco-register.mjs';
@@ -174,11 +176,12 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method==='GET'){
   const closing=history.closing;
   const view=new URL(req.url).searchParams.get('view');
-  if(view==='disbursement'){
+  if(view==='disbursement'||view==='project-activity'){
+   const analysis=view==='project-activity';
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    const [advances,claims]=await env.DB.batch([
-    env.DB.prepare('SELECT id,seq,payload,total,status,paid_date,created_at,creator_name FROM yg_advance_requests ORDER BY seq'),
-    env.DB.prepare('SELECT id,claim_number,amount,status,applicant_email,submitted_at,payment_date,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL')
+    env.DB.prepare(analysis?'SELECT * FROM yg_advance_requests ORDER BY seq':'SELECT id,seq,payload,total,status,paid_date,created_at,creator_name FROM yg_advance_requests ORDER BY seq'),
+    env.DB.prepare('SELECT id,claim_number,amount,allocation,status,applicant_email,submitted_at,payment_date,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL')
    ]);
    let ordinal=0;
    const items=advances.results.map(row=>{
@@ -191,7 +194,26 @@ export async function bankImportRoute(req,env,user,payload,ctx){
     status:row.status,paid:row.payment_date,from:row.submitted_at.slice(0,10),
     direct:row.applicant_email.toLowerCase()==='rienaprasiddha@yayasangambut.org'});
    const bank=history.rows.map(row=>({...row,id:bankIdentity(row.id)||row.id}));
-   return response({...disbursement(items,bank,today()),asOf:history.to});
+   const queue=disbursement(items,bank,today());
+   if(!analysis)return response({...queue,asOf:history.to});
+   const key=new URL(req.url).searchParams.get('project');
+   const project=projectRegister(history).projects.find(p=>p.key===key);
+   if(!project)fail(404,'Proyek tidak ada di register aktif.');
+   const id=financeProject(key);
+   const saved=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?','project_activity_v1:'+id).first();
+   const config=saved?JSON.parse(saved.setting_value):{};
+   let activities=config.activities;
+   if(!activities){
+    const source=await projectSource(env,user,id).catch(()=>null);
+    activities=(source?.activities||[]).filter(a=>id!=='APRIL'||a.group!=='JASA');
+    if(id==='APRIL')config.source='Pagu termin kegiatan dan jasa APRIL';
+   }
+   const docs=await readIntegratedFinance(env,undefined,{register:history,reconcileAdvances:false,workflowRows:advances.results});
+   const requests=docs.projects.find(p=>p.id===id)?.requests||[];
+   const claimIds=new Set(claims.results.filter(r=>financeProject(String(r.allocation||'').split('·')[0].trim())===id).map(r=>r.id));
+   const summary=activitySummary({project,activities,config,requests,records:docs.records,
+    workflows:advances.results,queue,claimIds,projectId:id});
+   return response({...summary,asOf:closing.asOf});
   }
   if(view==='finance-consistency'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
