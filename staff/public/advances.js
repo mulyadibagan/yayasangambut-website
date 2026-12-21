@@ -160,6 +160,11 @@ function list(){
    item.append(el('strong',um.title),el('small',um.number+' · '+(um.submitter||projectId)),
     el('small','PJUM dikirim via email · '+money(evidence.covered)+' · Realisasi '+money(evidence.actual)),
     el('a','Lihat email PJUM',{href:'https://mail.google.com/mail/u/0/#all/'+evidence.message,target:'_blank',rel:'noopener'}));
+   const doc=evidence.driveReport;
+   if(doc){
+    item.append(el('small',doc.submitter+' · '+doc.title+' · '+money(doc.amount)));
+    archiveLink(item,'Lihat PJUM Drive · '+doc.number,doc.url);
+   }
    if(evidence.remaining)item.append(el('small','Komponen lain perlu diperiksa terpisah · '+money(evidence.remaining)));
   }else item.append(el('strong',um.title),el('small',um.number+' · '+(um.submitter||projectId)),el('small',
    (completed?'Selesai':missing?'Sudah cair · PJUM belum dilaporkan':um.reportingStatus||um.status)+' · '+money(um.amount/100)));
