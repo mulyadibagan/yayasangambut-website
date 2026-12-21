@@ -50,3 +50,27 @@ test('only director can book once and no bank record changes',async()=>{
  assert.deepEqual(db.prepare('SELECT setting_key FROM finance_settings').all().map(x=>x.setting_key),['journal_pjum_posting:um1']);
  assert.equal(db.prepare('SELECT actor FROM yg_book_log').get().actor,'director');
 });
+test('a residual opening is settled by the existing receipt only',()=>{
+ const v=fixture();
+ v.request.id='UM-2025-022';v.report.id='PJUM-2025-020';v.entries[1].bankId='2026:0';v.entries[1].source='receipt';
+ v.register.opening={rows:[{date:'2026-01-01',code:'117',d:1,c:0,notes:v.request.id}]};
+ assert.equal(reviewReports(v)[0].settled,'receipt');
+ assert.equal(reviewReports(v)[0].line,undefined);
+ v.register.opening.rows[0].d=100;
+ assert.equal(reviewReports(v)[0].settled,undefined);
+});
+test('combined opening requires both confirmed allocations, separate projects and no prior expense',()=>{
+ const v=fixture(),r=v.request;
+ r.id='UM-2025-023';r.amount=30000;r.approved=29700;r.refund=300;
+ v.report.id='PJUM-2026-EMAIL-022';v.report.date='22 Jan 2026';
+ r.reports.push({...v.report,id:'PJUM-2025-SPM25-04',date:'8 Jan 2026',amount:19800,url:'https://example.org/second'});
+ v.register.opening={rows:['PPCF','SPM'].map((name,i)=>({date:'2026-01-01',code:'117',d:100*(i+1),c:0,notes:r.id,name}))};
+ v.entries=['PPCF','SPM25'].map((project,i)=>({...v.entries[1],date:'2026-01-22',bankId:'2026:'+[8,2][i],amount:100*(i+1),project}));
+ v.documents=new Map(v.entries.map(e=>[e,new Set(['proof'])]));
+ const pair=reviewReports(v);
+ assert.deepEqual(pair.map(x=>x.line?.project),['PPCF','SPM25']);
+ v.entries.push(...pair.map(x=>x.line));
+ assert.ok(reviewReports(v).every(x=>x.journal&&!x.line));
+ v.entries.length=1;
+ assert.ok(reviewReports(v).every(x=>!x.line));
+});
