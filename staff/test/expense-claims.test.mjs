@@ -107,7 +107,14 @@ test('personal tax payment can be claimed without UM and can only be paid after 
     action: 'sendExpenseClaimUpdate', notificationKey: 'kpb:1:review', requestId: 1,
     recipient: director.email, number: 'KPB 1', amount: 85000, actor: finance.email, decision: 'review', note: ''
   });
-  await call(director, suffix, {action: 'approve'});
+  const approvals=await Promise.allSettled([call(director,suffix,{action:'approve'}),call(director,suffix,{action:'approve'})]);
+  assert.equal(approvals.filter(r=>r.status==='fulfilled').length,1);
+  const notices=db.prepare("SELECT payload FROM yg_expense_claim_emails WHERE id LIKE '%:approve'").all();
+  assert.equal(notices.length,1);
+  assert.deepEqual(JSON.parse(notices[0].payload),{
+    action:'sendExpenseClaimUpdate',notificationKey:'kpb:1:approve',requestId:1,recipient:finance.email,
+    number:'KPB 1',amount:85000,actor:director.email,decision:'approve',note:''
+  });
   await reject(() => call(finance, suffix, {action: 'pay', payment_date: '2025-11-11', payment_reference: 'YG-01'}), 400);
   await call(finance, suffix, {
     action: 'pay', payment_date: '2025-11-11', payment_reference: 'YG-01', payment_url: sample.evidence_url
