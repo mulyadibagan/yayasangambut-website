@@ -67,3 +67,15 @@ test('alerts include unposted approved reports and unmatched allocations',()=>{
  const register={projects:[{requests:[{reports:[{id:'pj1',approved:true,number:'01'}]}]}],allocationIssues:[{bank:'2025:159',reason:'Periksa pembagian'}]};
  assert.equal(inspect(rows,entries,documents,undefined,register).issues.length,2);
 });
+import {claimSchema} from '../src/finance-controls.mjs';
+test('KPB shared payment retains separate references and a duplicate is refused',()=>{
+ const {db}=setup();
+ db.exec("CREATE TABLE yg_expense_claims(id INTEGER PRIMARY KEY,claim_number INTEGER,amount INTEGER,status TEXT,payment_date TEXT,payment_reference TEXT,closed_by TEXT); INSERT INTO yg_expense_claims(id,claim_number,status) VALUES(1,1,'approved'),(2,2,'approved'),(3,3,'approved')");
+ for(const sql of claimSchema)db.exec(sql);
+ db.exec("UPDATE yg_expense_claims SET status='paid',payment_date='2025-01-08',payment_reference=CASE WHEN id=1 THEN 'r' ELSE 'r / KPB 2' END WHERE id<3");
+ const pay=()=>db.exec("UPDATE yg_expense_claims SET status='paid',payment_date='2025-01-08',payment_reference=' R ' WHERE id=3");
+ assert.throws(pay,/YG_DUP/);
+ db.exec("INSERT INTO yg_close(month) VALUES('2025-01')");
+ assert.throws(pay,/YG_LOCK/);
+ assert.equal(db.prepare('SELECT count(*) n FROM yg_book_log').get().n,2);
+});
