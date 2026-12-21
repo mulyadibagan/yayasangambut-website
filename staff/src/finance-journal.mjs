@@ -1,3 +1,4 @@
+import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
 import {preciseOpening} from './opening-precision.mjs';
 import {groupedPlan} from './finance-grouped-posting.mjs';
 import {applyDocumentDates,splitRealizations} from './finance-document-dates.mjs';
@@ -836,6 +837,93 @@ export async function postBankNote(req, env, user) {
     Location:'/finance/journal?' + query + '#mutasi-' + encodeURIComponent(bankId)}});
 }
 
+// Resolve evidence at read time so attachments added after import are immediately available.
+// Never turn a bank match into a new journal posting or cash movement.
+export function bankDocumentIndex(rows,entries,url){
+  const groups=new Map(),byEntry=new Map();
+  for(const row of rows){
+    const id=bankIdentity(row.id);
+    if(!id)continue;
+    if(!groups.has(id))groups.set(id,{rows:[],entries:[]});
+    groups.get(id).rows.push(row);
+  }
+  const bank='1102 · Bank';
+  for(const e of entries){
+    if(e.posted && (e.debit===bank)!==(e.credit===bank))groups.get(bankIdentity(e.bankId))?.entries.push(e);
+  }
+  const projectKey=k=>financeProject(k);
+  const amount=r=>r.credit-r.debit;
+  const value=e=>e.debit===bank?e.amount:-e.amount;
+  const sum=(list,fn)=>list.reduce((n,x)=>n+fn(x),0);
+  const projects=new Map();
+  for(const [id,g] of groups){
+    const {rows:parts,entries:lines}=g;
+    const date=parts[0].date;
+    if(!date||parts.some(r=>r.dateIssue||r.date!==date||!Number.isSafeInteger(amount(r)))||
+       new Set(parts.map(r=>r.id)).size!==parts.length)continue;
+    const total=sum(parts,amount);
+    if(!total||parts.some(r=>Math.sign(amount(r))!==Math.sign(total)))continue;
+    const split=lines.length>1;
+    const valid=lines.length&&lines.every(e=>e.date===date&&e.amount>0&&Number.isSafeInteger(e.amount)&&Math.sign(value(e))===Math.sign(total))&&
+      sum(lines,value)===total&&(split?lines.every(e=>e.archiveBatch&&e.splitCount===lines.length&&e.requestId&&e.credit===bank&&
+       (e.stage===umStage||id===chequeId&&e.stage?.startsWith('Cek 699042 · ')))&&new Set(lines.map(e=>e.requestId)).size===lines.length:!(lines[0].splitCount>1));
+    const bankDocs=(allocations)=>{
+      const docs=new Map();
+      for(const part of allocations)for(const doc of part.evidence??[])addBankDocument(docs,doc,url);
+      return docs;
+    };
+    if(valid)for(const e of lines){
+      let selected=parts;
+      if(split){
+        const related=lines.filter(x=>projectKey(x.project)===projectKey(e.project));
+        selected=parts.filter(r=>projectKey(r.project)===projectKey(e.project));
+        if(sum(selected,amount)!==sum(related,value))selected=[];
+        if(related.length>1)selected=selected.filter(r=>r.id===e.bankId&&amount(r)===value(e));
+      }
+      const docs=bankDocs(selected);
+      addMatchedDocuments(docs,[e],url);
+      byEntry.set(e,docs);
+    }
+    projects.set(id,(key,when,cents)=>{
+      if(when!==date)return [];
+      const single=parts.length===1&&total===cents&&(!parts[0].project||projectKey(parts[0].project)===projectKey(key));
+      const selected=single?parts:parts.filter(r=>projectKey(r.project)===projectKey(key));
+      if(sum(selected,amount)!==cents)return [];
+      const docs=bankDocs(selected);
+      if(valid){
+        const related=lines.filter(e=>projectKey(e.project)===projectKey(key));
+        if(sum(related,value)===cents)addMatchedDocuments(docs,related,url);
+      }
+      return Array.from(docs,([url,{label}])=>({url,label}));
+    });
+  }
+  return {byEntry,links:(id,key,date,cents)=>projects.get(id)?.(key,date,cents)??[]};
+}
+
+export async function withBankEvidence(env,history,url){
+  if(!history?.rows?.length)return history;
+  const [archive,receipts]=await Promise.all([
+    repaymentSetting(env,'finance_restoration_v1'),
+    env.DB.prepare(donationDocumentsQuery).all()
+  ]);
+  const restored=archive?projectEvidence(history,parseRestoration(archive)):history;
+  const linked=new Map();
+  for(const receipt of receipts.results??[]){
+    linked.set(receipt.bankId,linked.has(receipt.bankId)?null:receipt);
+  }
+  return {...restored,rows:restored.rows.map(row=>{
+    const receipt=linked.get(bankIdentity(row.id));
+    if(!receipt||row.date!==receipt.date||row.debit||row.credit!==Math.round(receipt.amount*100))return row;
+    const doc=receiptEvidence(receipt,new URL('/finance/donations/'+encodeURIComponent(receipt.id)+'/receipt',url.origin).href);
+    return {...row,evidence:[...(row.evidence??[]).filter(e=>e.url!==doc.url&&e.label!==doc.label),doc]};
+  })};
+}
+
+export async function projectEvidenceIndex(env,history,url){
+  const [data,{entries}]=await Promise.all([withBankEvidence(env,history,url),postedJournalSources(env)]);
+  return bankDocumentIndex(data.rows,entries,url);
+}
+
 export function addBankDocument(documents, evidence, url, journal=false) {
     if(!evidence.url)return;
     const target = URL.parse(evidence.url, url.origin);
@@ -845,6 +933,10 @@ export function addBankDocument(documents, evidence, url, journal=false) {
     if (!internal && !mail && !['drive.google.com', 'docs.google.com'].includes(target.hostname)) return;
     const origin = mail || evidence.origin === 'email' ? 'Email'
       : evidence.origin === 'system' || internal ? 'Finance WEBYG' : 'Arsip · asal belum tercatat';
+    if(mail&&Array.from(documents.keys()).some(href=>{
+      const other=URL.parse(href);
+      return journalMailLink(other)&&other.hash.toLowerCase()===target.hash.toLowerCase();
+    }))return;
     const current = documents.get(target.href);
     if (!current || current.origin === 'Arsip · asal belum tercatat') {
       documents.set(target.href, {label:evidence.label?.trim() || 'Buka bukti', origin});
@@ -1191,8 +1283,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const {posted,postedCash,settlements,pjum:postedPjum,manual,entries:postedEntries}=await postedJournalSources(env);
   if (view === 'rekonsiliasi-bank') {
     const bankRaw = await repaymentSetting(env, staffBankKey);
-    const archive=await repaymentSetting(env,'finance_restoration_v1');
-    const history = bankRaw ? projectEvidence(JSON.parse(bankRaw),archive?parseRestoration(archive):null) : null;
+    const history = bankRaw ? await withBankEvidence(env,JSON.parse(bankRaw),url) : null;
     const year = history?.coverage?.at(-1)?.year;
     const openingRaw = year ? await repaymentSetting(env, 'journal_opening_active:' + year) : null;
     const ids = new Set();
@@ -1223,7 +1314,24 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const archiveIds=new Set(postedPjum.filter(e=>e.archiveBatch).map(e=>e.requestId));
   const draftIds = new Set(postedCash.filter(entry=>entry.stage===umStage).map(entry=>entry.requestId));
   const bankRaw = await repaymentSetting(env,staffBankKey);
-  const history = bankRaw ? JSON.parse(bankRaw) : null;
+  const history = bankRaw ? await withBankEvidence(env,JSON.parse(bankRaw),url) : null;
+  const {byEntry}=bankDocumentIndex(history?.rows??[],postedEntries,url);
+  const evidenceLinks=entry=>{
+    const docs=byEntry.get(entry);
+    if(!docs)return '';
+    const links=Array.from(docs,([href,doc])=>sourceLink(doc.label,href,url.origin));
+    // Keep previously visible supporting references outside the bank evidence allowlist.
+    for(const item of [{number:entry.advance,url:entry.url??entry.request?.url},...(entry.reports??[])]){
+      const target=item.url&&URL.parse(item.url,url.origin);
+      if(!target||docs.has(target.href)||journalMailLink(target))continue;
+      links.push(sourceLink(item.number,item.url,url.origin));
+    }
+    return [...new Set(links)].join(' · ');
+  };
+  const proof=entry=>{
+    const links=evidenceLinks(entry);
+    return links?'<details><summary>Bukti tertaut</summary>'+links+'</details>':'';
+  };
   const statements = canPost && !isLedger ? history?.rows ?? [] : [];
   const internal = arcCloseoutJournal(history?.closing,postedEntries);
   if(internal.entries.length)for(const key of ['ARC3','YG'])if(!projects.includes(key))projects.push(key);
@@ -1297,7 +1405,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       const rows = lines.map(({entry, debit: dr, credit: cr}) => {
         debit += dr;
         credit += cr;
-        return `<tr><td>${escape(entry.date)}</td><td>${postedSource(entry)}</td><td>${escape(entry.stage)}</td>
+        return `<tr><td>${escape(entry.date)}</td><td>${postedSource(entry)}</td><td>${escape(entry.stage)}${proof(entry)}</td>
         <td>${money(dr)}</td><td>${money(cr)}</td><td>${netMovement(debit,credit)}</td></tr>`;
       }).join('');
       return `<details open><summary>${escape(ledgerLabel(account.name))}</summary><div class="table-wrap"><table>
@@ -1311,11 +1419,11 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const batchRows = shown.filter(entry => entry.staffBatch);
   const batch = batchRows.length ? `<tr><td class="journal-date">${escape(batchRows[0].date)} – ${escape(batchRows.at(-1).date)}</td>
     <td>${postedSource(batchRows[0])}</td><th scope="row"><details><summary>Pelunasan piutang staf</summary>
-    <ul>${batchRows.map(entry=>`<li>${escape(entry.date)} · ${escape(entry.stage)} · ${money(entry.amount)} · Ref. ${escape(entry.bankReference||entry.bankId)}</li>`).join('')}</ul>
+    <ul>${batchRows.map(entry=>`<li>${escape(entry.date)} · ${escape(entry.stage)} · ${money(entry.amount)} · Ref. ${escape(entry.bankReference||entry.bankId)}${proof(entry)}</li>`).join('')}</ul>
     <p>Debit · 1102 · Bank</p><p>Kredit · 1121 · Piutang staf</p></details></th><td>Piutang</td><td>Dibukukan</td>
     <td class="amount">${money(batchRows.reduce((sum, entry) => sum + entry.amount, 0))}</td></tr>` : '';
   const rows = batch + shown.filter(entry=>!entry.staffBatch).map(entry => {
-    const documents = [
+    const documents = evidenceLinks(entry) || [
       sourceLink(entry.advance,entry.url ?? entry.request?.url,url.origin),
       ...(entry.reports ?? []).map(report=>sourceLink(report.number,report.url,url.origin)),
     ].filter(Boolean).join(' · ');
