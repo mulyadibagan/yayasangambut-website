@@ -31,3 +31,25 @@ for(const kind of ['KPB','PJUM'])for(const [label,to,cc,count] of [
  assert.equal(sent.length,count);
  if(count){assert.equal(sent[0][0],target);assert.match(sent[0][2],/^Yth. Bu Riena,/);}
 });
+
+test('approval emails are distinct from review and delivered at most once after a lost response',()=>{
+ const sent=[],props=new Map([['YG_KPB_3_submit','sent'],['YG_KPB_3_review','sent']]);
+ const ctx=vm.createContext({
+  GmailApp:{sendEmail:(...args)=>sent.push(args),search:()=>[{getMessages:()=>[{getPlainBody:()=>sent[0][2]}]}]},
+  LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)})}
+ });
+ vm.runInContext(scripts,ctx);
+ const p={requestId:3,notificationKey:'kpb:3:approve',decision:'approve',number:'KPB 7',
+  actor:'mulyadi@yayasangambut.org',recipient:target,amount:10000};
+ assert.equal(ctx.sendExpenseClaimUpdate_({...p,recipient:p.actor}).ok,false);
+ assert.equal(ctx.sendExpenseClaimUpdate_({...p,actor:target}).ok,false);
+ assert.equal(ctx.sendExpenseClaimUpdate_(p).sent,true);
+ props.set('YG_KPB_3_approve','sending');
+ assert.equal(ctx.sendExpenseClaimUpdate_(p).sent,true);
+ assert.equal(ctx.sendExpenseClaimUpdate_(p).sent,true);
+ assert.equal(sent.length,1);
+ assert.equal(sent[0][0],target);
+ assert.match(sent[0][1],/KPB 7 disetujui/);
+ assert.match(sent[0][2],/claims\/3#rincian/);
+});
