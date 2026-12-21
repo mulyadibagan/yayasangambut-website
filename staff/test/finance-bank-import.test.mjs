@@ -39,7 +39,7 @@ test('check 699042 stays one bank debit with three cash allocations',()=>{
  const initial={...closing,asOf:'2026-12-20',bankClosing:start,bankOpening:start-1500,calculated:start,
   ygCash:start-19300000,projectCash:19300000,projects:[{...closing.projects[0]},
   {key:'PENABULU',balance:17800000,incoming:17800000,outgoing:0}]};
- const report={to:initial.asOf,closing:initial,rows:[],coverage:[{year:'2026',opening:79983337319,
+ const report={to:initial.asOf,closing:initial,rows:[{id:'2026:0:0',year:'2026',date:'2026-12-01',project:'APRIL Group',credit:150000,debit:0}],coverage:[{year:'2026',opening:79983337319,
   ending:79983487319,incoming:150000,outgoing:0,transactions:1,difference:0}]};
  const result=appendLiveBank(report,planBankRows([row],initial,'2026-12-21'),{[row.key]:'CHECK_699042'},'fixture');
  assert.equal(result.history.closing.bankClosing,716287673.19);
