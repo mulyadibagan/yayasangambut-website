@@ -1,3 +1,4 @@
+import {attachEmailEvidence} from './um-email-evidence.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
 import {preciseOpening} from './opening-precision.mjs';
 import {groupedPlan} from './finance-grouped-posting.mjs';
@@ -1261,6 +1262,8 @@ export async function bookInputs(env,url){
   const history=JSON.parse(await repaymentSetting(env,staffBankKey)||'{"rows":[]}');
   const [{rows},{entries},register]=await Promise.all([withBankEvidence(env,history,url),postedJournalSources(env),
     readIntegratedFinance(env,undefined,{reconcileAdvances:false,includeApprovalEvents:true})]);
+  const evidence=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'um_report_evidence:*'").all();
+  attachEmailEvidence(register.projects,evidence.results);
   register.claims=(await env.DB.prepare("SELECT id,claim_number,amount,status,payment_reference,payment_date,payment_url FROM yg_expense_claims WHERE claim_number IS NOT NULL").all()).results;
   return {rows,entries,register,documents:bankDocumentIndex(rows,entries,url).byEntry,project:financeProject};
 }
