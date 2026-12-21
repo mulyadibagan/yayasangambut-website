@@ -42,6 +42,13 @@ async function sendQueuedEmails(env,table,requestId){
   let delivered=false;
   try{
    const payload=JSON.parse(row.payload);
+   if(table==='yg_expense_claim_emails'&&payload.decision==='approve'){
+    const active=await q(env,"SELECT id FROM yg_expense_claims WHERE id=? AND status='approved' AND payment_date IS NULL AND payment_reference IS NULL AND amount=? AND approved_by=?",row.request_id,payload.amount,payload.actor).first();
+    if(!active||payload.requestId!==row.request_id||payload.notificationKey!==row.id){
+     await q(env,`UPDATE ${table} SET attempts=5,lease_until=NULL,payload=json_set(payload,'$.outcome','obsolete') WHERE id=? AND lease_until=?`,row.id,lease).run();
+     continue;
+    }
+   }
    if(payload.action==='notifyEmailReview'){
     const sql=payload.kind==='PJUM'
      ? "SELECT id FROM yg_advance_requests WHERE id=? AND status='pjum_submitted' AND ?=(SELECT id FROM yg_advance_events WHERE request_id=yg_advance_requests.id AND action='report_submit' ORDER BY version DESC LIMIT 1)"
