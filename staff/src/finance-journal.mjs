@@ -904,7 +904,13 @@ export async function withBankEvidence(env,history,url){
   if(!history?.rows?.length)return history;
   const [archive,receipts]=await Promise.all([
     repaymentSetting(env,'finance_restoration_v1'),
-    env.DB.prepare(donationDocumentsQuery).all()
+    (async()=>{
+      try{return await env.DB.prepare(donationDocumentsQuery).all();}
+      catch(error){
+        if(/no such table: (?:main\.)?yg_donation(?:s|_files|_drive)\b/i.test(error.message))return {results:[]};
+        throw error;
+      }
+    })()
   ]);
   const restored=archive?projectEvidence(history,parseRestoration(archive)):history;
   const linked=new Map();
