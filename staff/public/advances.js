@@ -509,17 +509,7 @@ $('#view-submitted').onclick=()=>$('#submitted-pjum').scrollIntoView({behavior:'
 const archivedPjumAdvanceEmails=new Map([
  ['1a06b5dd51c7687d',[['08/YG_ARC3/07/2026','19fbc20daeb03096']]],
  ['1a08c402ef4a9bc6',[['09/YG_ARC3/07/2026','19fb8d8143718991']]],
- ['19cd47d29218fae1',[['10/YG_PF/II/2026','19c5755600fd5744']]],
- ['19cbe58780d72908',[
-  ['PUM Lima Kegiatan','19c770a541b7ca91'],
-  ['PUM Bibit dan Pakan Ikan','19c90982c674b229'],
- ]],
- ['19c74dcde28d8c33',[
-  ['PUM Asesmen Awal','19bb798f7464e9d2'],
-  ['PUM Pembuatan Kaos','19bcb6bf153db44c'],
-  ['PUM Pembuatan Kolam','19c1cdb8642c195f'],
-  ['PUM Pendampingan Budidaya Ikan','19c4258668b315ac'],
- ]],
+
 ]);
 
 function renderSubmittedPjum(){
