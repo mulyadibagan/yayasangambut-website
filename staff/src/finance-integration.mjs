@@ -32,7 +32,12 @@ const reviewedMail=new Map([
 ]);
 export function reviewedCorrespondence(r){
  const entry=reviewedMail.get(r.id);
- if(!entry||r.type!=='PJUM'||r.parentUmId||r.archiveCopyOf||r.sourceEmailId!==entry[0]||isApproved(r))return null;
+ if(!entry||r.type!=='PJUM'||r.parentUmId||r.archiveCopyOf||r.sourceEmailId!==entry[0])return null;
+ // The legacy bulk approval did not designate a Mandiri advance. Keep the
+ // original status and only classify the verified BRKS workbook as evidence.
+ if(isApproved(r)&&!(r.id==='PJUM-2026-EMAIL-012'&&
+   [r.code,r.umNumber,r.documentNumber].includes('10/YG_PF/II/2026')&&
+   Number(r.advanceAmount)===55732000&&Number(r.actualAmount??r.amount)===55610000))return null;
  return {id:r.id,note:entry[1],claim:r.id==='MAIL-1A25BBA2C98F977A'};
 }
 function applyVerifiedPjumArchiveLinks(records){
