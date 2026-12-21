@@ -2,7 +2,13 @@ const bank='1102 · Bank';
 const identity=id=>/^20\d\d:\d+(?::\d+)?$/.test(id||'')?id.split(':').slice(0,2).join(':'):'';
 export function inspect(rows,entries,documents,project=x=>x,register={}){
  const issues=[],groups=new Map(),seen=new Map();
- function flag(date,id,reason){issues.push({month:date?.slice(0,7)||'',id,reason})}
+ function flag(date,id,reason){
+  const local=String(date||'').match(/^(\d{1,2}) ([a-z]+) (20\d\d)\b/i);
+  const n=local?1+['jan','feb','mar','apr','mei','jun','jul','agu','sep','okt','nov','des'].indexOf(local[2].slice(0,3).toLowerCase()):0;
+  const month=/^20\d\d-(0[1-9]|1[012])\b/.test(date)?date.slice(0,7):n?local[3]+'-'+String(n).padStart(2,'0'):'';
+  const year=month.slice(0,4)||String(id).match(/^20\d\d(?::|$)/)?.[0].slice(0,4)||'';
+  issues.push({month,year,id,reason});
+ }
  function once(key,date,id){
   if(seen.has(key)){
    const old=seen.get(key);
@@ -17,12 +23,16 @@ export function inspect(rows,entries,documents,project=x=>x,register={}){
   if(!groups.has(id))groups.set(id,{parts:[],lines:[]});
   groups.get(id).parts.push(r);
  }
+ const advances=new Map();
  for(const e of entries){
   const id=identity(e.bankId),ref=id||e.source;
   if(!e.date||!e.credit||!e.debit||e.credit===e.debit||!Number.isSafeInteger(e.amount)||e.amount<=0)
    flag(e.date,ref,'Periksa tanggal, akun dan nominal jurnal');
   if(e.source&&!e.staffBatch)once('source:'+e.source,e.date,ref);
-  if(e.stage==='Pencairan UM'&&e.requestId)once('advance:'+e.requestId,e.date,ref);
+  if(e.stage==='Pencairan UM'&&e.requestId){
+   if(!advances.has(e.requestId))advances.set(e.requestId,[]);
+   advances.get(e.requestId).push(e);
+  }
   if(e.stage==='Realisasi PJUM'){
    if(!e.requestId)flag(e.date,ref,'PJUM tanpa UM asal');
    for(const r of e.reports||[])if(r.id)once('report:'+r.id,e.date,ref);
@@ -31,13 +41,24 @@ export function inspect(rows,entries,documents,project=x=>x,register={}){
   if(!groups.has(id))flag(e.date,ref,'Jurnal bank tanpa mutasi');
   else groups.get(id).lines.push(e);
  }
+ for(const [requestId,payments] of advances){
+  if(payments.length<2)continue;
+  const candidates=(register.projects||[]).flatMap(p=>p.requests.filter(r=>r.id===requestId).map(r=>({p,r})));
+  const ids=payments.map(e=>identity(e.bankId));
+  const [{p,r}={}]=candidates;
+  const valid=candidates.length===1&&r.paid&&r.amount>0&&payments.reduce((sum,e)=>sum+e.amount,0)===r.amount&&
+   ids.every(Boolean)&&new Set(ids).size===ids.length&&payments.every(e=>e.credit===bank&&e.amount>0&&
+    project(e.project)===project(p.id)&&documents.get(e)?.size&&groups.has(identity(e.bankId))&&e.advance===r.number&&r.number);
+  if(!valid)for(const e of payments)once('advance:'+requestId,e.date,e.bankId);
+ }
  for(const [id,{parts,lines}] of groups){
   const date=parts[0].date;
   if(!lines.length){flag(date,id,'Belum ada jurnal bank');continue}
   const delta=new Map(),add=(p,v)=>delta.set(project(p),(delta.get(project(p))||0)+v);
-  for(const p of parts)add(p.project,p.credit-p.debit);
+  for(const p of parts)add(p.project==='Gaji staf · alokasi menunggu rincian'?'Gaji staf':p.project,p.credit-p.debit);
   for(const e of lines){
-   add(e.project,e.debit===bank?-e.amount:e.amount);
+   const repayment=e.staffBatch&&e.project==='Piutang'&&e.debit===bank&&e.credit?.startsWith('1121 ')&&parts.length===1&&documents.has(e);
+   add(repayment?'YG':e.project,e.debit===bank?-e.amount:e.amount);
    if(!documents.has(e))flag(date,id,'Jurnal tidak cocok atau pembagian tidak sah');
    else if(!documents.get(e).size)flag(date,id,'Bukti belum tertaut · '+e.project);
   }
@@ -141,7 +162,7 @@ export async function controls(req,env,user,owner,read){
  const months=[...new Set(rows.map(r=>r.date?.slice(0,7)).filter(m=>/^20\d\d-(0[1-9]|1[012])$/.test(m)))].sort().reverse();
  const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date()).slice(0,7);
  const closed=(await db.prepare('SELECT * FROM yg_close ORDER BY month DESC').all()).results;
- const eligible=m=>months.includes(m)&&m<current&&!issues.some(x=>!x.month||x.month===m)&&!closed.some(x=>x.month===m);
+ const eligible=m=>months.includes(m)&&m<current&&!issues.some(x=>x.month?x.month===m:!x.year||x.year===m.slice(0,4))&&!closed.some(x=>x.month===m);
  if(req.method==='POST'){
   const data=await req.formData(),m=data.get('month');
   if(!eligible(m)||data.get('confirm')!==m||data.get('rev')!==String(rev))return reply('Periksa periode, temuan dan versi data.',409);
@@ -150,13 +171,18 @@ export async function controls(req,env,user,owner,read){
   if(!result.meta.changes)return reply('Data berubah. Muat ulang.',409);
   return new Response(null,{status:303,headers:{Location:url.pathname}});
  }
+ const years=[...new Set(issues.map(x=>x.year||'lain'))].sort().reverse();
+ const filter=url.searchParams.get('tahun');
+ const visible=years.includes(filter)?issues.filter(x=>(x.year||'lain')===filter):issues;
  const log=(await db.prepare('SELECT stamp,actor,ref,operation FROM yg_book_log ORDER BY seq DESC LIMIT 50').all()).results;
  return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>Kontrol pembukuan YG</title><style>body{max-width:980px;margin:3% auto;padding:16px;color:#153b37;font:16px/1.55 system-ui}a{color:#00675b}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}input,button,select{font:inherit;padding:8px;margin:5px}button{background:#00584c;color:white;border:0}section{overflow:auto}</style>
  <a href="/finance/journal">Jurnal</a> · <a href="/finance/journal?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a>
  <h1>Kontrol pembukuan YG</h1><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
  <p>Diperiksa saat halaman dibuka. Cocokkan juga rekening koran asli dan isi bukti sebelum menutup bulan.</p>
- <section><table><tr><th>Bulan</th><th>Referensi</th><th>Perlu diperiksa</th></tr>${issues.map(x=>`<tr><td>${escape(x.month)}</td><td><a href="${x.claim?'/finance/advances/claims/'+x.claim+'#rincian':'/finance/journal?'+(identity(x.id)?'view=rekonsiliasi-bank&mutasi=semua#mutasi-':'view=jurnal&status=posted#')+encodeURIComponent(x.id)}">${escape(x.id)}</a></td><td>${escape(x.reason)}</td></tr>`).join('')}</table></section>
+ <nav><a href="?">Semua tahun (${issues.length})</a> ${years.map(y=>` · <a href="?tahun=${y}">${y==='lain'?'Tanpa tahun':y} (${issues.filter(x=>(x.year||'lain')===y).length})</a>`).join('')}</nav>
+ <p>${visible.length} temuan ditampilkan. Satu transaksi dapat memiliki beberapa temuan.</p>
+ <section><table><tr><th>Bulan</th><th>Referensi</th><th>Perlu diperiksa</th></tr>${visible.map(x=>`<tr><td>${escape(x.month||x.year)}</td><td><a href="${x.claim?'/finance/advances/claims/'+x.claim+'#rincian':'/finance/journal?'+(identity(x.id)?'view=rekonsiliasi-bank&mutasi=semua#mutasi-':'view=jurnal&status=posted#')+encodeURIComponent(x.id)}">${escape(x.id)}</a></td><td>${escape(x.reason)}</td></tr>`).join('')}</table></section>
  <h2>Tutup buku</h2><p>Penguncian berlaku pada jurnal tersimpan, baris Mandiri dan saldo awal tahun terkait. Tidak ada pembukaan ulang melalui halaman ini.</p>
  ${owner&&months.some(eligible)?`<form method="post"><input type="hidden" name="rev" value="${rev}"><select name="month" required><option value="">Pilih bulan</option>${months.filter(eligible).map(m=>'<option>'+m+'</option>').join('')}</select><label>Ketik ulang bulan <input name="confirm" required placeholder="YYYY-MM"></label><button>Kunci bulan</button></form>`:''}
  ${closed.map(c=>`<p>${escape(c.month)} · ${escape(c.actor)} · ${escape(c.stamp)} UTC · ${c.total} baris</p>`).join('')}
