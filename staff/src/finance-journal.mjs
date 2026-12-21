@@ -1261,6 +1261,7 @@ export async function bookInputs(env,url){
   const history=JSON.parse(await repaymentSetting(env,staffBankKey)||'{"rows":[]}');
   const [{rows},{entries},register]=await Promise.all([withBankEvidence(env,history,url),postedJournalSources(env),
     readIntegratedFinance(env,undefined,{reconcileAdvances:false,includeApprovalEvents:true})]);
+  register.claims=(await env.DB.prepare("SELECT id,claim_number,amount,status,payment_reference,payment_date,payment_url FROM yg_expense_claims WHERE claim_number IS NOT NULL").all()).results;
   return {rows,entries,register,documents:bankDocumentIndex(rows,entries,url).byEntry,project:financeProject};
 }
 async function postedJournalSources(env) {
