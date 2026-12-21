@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
+import {cheque699042Plan} from '../src/finance-journal.mjs';
 import {financeJournalRoute, journalPreview, postBankNote} from '../src/finance-journal.mjs';
 
 function preview(amount, approved, refund, reimbursement, paid = true) {
@@ -228,4 +229,16 @@ test('partner archive for forest monitoring needs matching paid UM, date and lin
  }
  projects[1].requests=[r,{...r,id:'second'}];assert.deepEqual(plan(),[]);
  projects[1].requests=[r];projects[1].id='CORE26';assert.deepEqual(plan(),[]);
+});
+
+test('check 699042 posts the verified allocation once and settles the tax payable',()=>{
+ const rows=[['Penabulu Small Grants',4530000000],['Operasional Yayasan',1091320000],['APRIL Group',2733400000]]
+  .map(([project,debit],i)=>({id:'2026:159:'+i,project,debit,credit:0,date:'2026-12-21',
+   description:'UM Penabulu Q3 dan KPB1 dan 2 CA Cash Withdrawal 699042'}));
+ const entries=cheque699042Plan(rows,[],'2026:159');
+ assert.equal(entries.reduce((n,e)=>n+e.amount,0),8354720000);
+ assert.deepEqual(entries.map(e=>e.debit),['117 · Uang muka kegiatan','Utang penggantian biaya','5201 · Beban kegiatan program']);
+ assert.ok(entries.every(e=>e.bankId==='2026:159'&&e.credit==='1102 · Bank'));
+ assert.deepEqual(cheque699042Plan(rows,entries,'2026:159'),[]);
+ assert.deepEqual(cheque699042Plan(rows,[{project:'APRIL',amount:2733400000,debit:'5201 · Beban kegiatan program'}],'2026:159'),[]);
 });

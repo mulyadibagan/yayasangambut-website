@@ -901,7 +901,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
   const rows = [...transactions.values()].reverse().map(row => {
     const matches = linked.get(row.id) ?? [];
     const entry = matches[0];
-    const split=matches.length>1&&matches.every(e=>e.archiveBatch&&e.splitCount===matches.length&&e.stage===umStage&&e.credit===bankAccount)
+    const split=matches.length>1&&matches.every(e=>e.archiveBatch&&e.splitCount===matches.length&&(e.stage===umStage||row.id===chequeId&&e.stage.startsWith('Cek 699042 · '))&&e.credit===bankAccount)
       &&new Set(matches.map(e=>e.requestId)).size===matches.length;
     const matched = !row.dateIssue && row.date && (matches.length===1&&!(entry.splitCount>1)||split)
       && matches.every(e=>e.date===row.date)&&matches.reduce((n,e)=>n+signedAmount(e),0)===row.credit-row.debit;
