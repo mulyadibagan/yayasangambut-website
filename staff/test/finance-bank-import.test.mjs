@@ -32,3 +32,19 @@ test('missing bank entries, malformed amounts and cross-year transactions are re
  assert.throws(()=>parseMandiriPaste(input.replace('1,200.00','1,20.00')),/nominal/);
  assert.throws(()=>planBankRows([{...rows[1],date:'2027-01-01'}],closing,'2027-01-01'),/periode/);
 });
+
+test('check 699042 stays one bank debit with three cash allocations',()=>{
+ const [row]=parseMandiriPaste('21 Dec 2026 14:06:45\tUM Penabulu Q3 dan KPB1 dan 2 CA Cash Withdrawal 699042\t-\t83,547,200.00\t0.00\t716,287,673.19');
+ const start=799834873.19;
+ const initial={...closing,asOf:'2026-12-20',bankClosing:start,bankOpening:start-1500,calculated:start,
+  ygCash:start-19300000,projectCash:19300000,projects:[{...closing.projects[0]},
+  {key:'PENABULU',balance:17800000,incoming:17800000,outgoing:0}]};
+ const report={to:initial.asOf,closing:initial,rows:[],coverage:[{year:'2026',opening:79983337319,
+  ending:79983487319,incoming:150000,outgoing:0,transactions:1,difference:0}]};
+ const result=appendLiveBank(report,planBankRows([row],initial,'2026-12-21'),{[row.key]:'CHECK_699042'},'fixture');
+ assert.equal(result.history.closing.bankClosing,716287673.19);
+ assert.equal(result.history.coverage[0].transactions,2);
+ assert.deepEqual(result.history.closing.entries.at(-1).allocations,[
+  {bucket:'PENABULU',amount:-45300000},{bucket:'YG',amount:-10913200},{bucket:'APRIL',amount:-27334000}]);
+ assert.equal(planBankRows([row],result.history.closing,'2026-12-21')[0].status,'duplicate');
+});
