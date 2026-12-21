@@ -9,7 +9,8 @@ function sendExpenseClaimUpdate_(payload) {
   const number = String(payload.number || '');
   const note = String(payload.note || '');
   const amount = Number(payload.amount);
-  if (!/^[1-9]\d{0,15}$/.test(id) || !['submit', 'review', 'return'].includes(decision) ||
+  if (!/^[1-9]\d{0,15}$/.test(id) || !['submit', 'review', 'return', 'approve'].includes(decision) ||
+      (decision === 'approve' && (recipient !== 'rienaprasiddha@yayasangambut.org' || actor !== 'mulyadi@yayasangambut.org')) ||
       payload.notificationKey !== key || !emailPattern.test(recipient) || !emailPattern.test(actor) ||
       !/^(KPB|Arsip) [1-9]\d{0,15}$/.test(number) || !Number.isSafeInteger(amount) ||
       amount <= 0 || amount > 10000000000 || note.length > 1000 || (decision === 'return' && !note)) {
@@ -30,15 +31,16 @@ function sendExpenseClaimUpdate_(payload) {
       properties.setProperty(marker, 'sent');
       return {ok:true,sent:true,notificationKey:key};
     }
+    const approved = decision === 'approve';
     const submitted = decision === 'submit';
     const returned = decision === 'return';
-    const subject = '[YG Finance] ' + number + (submitted ? ' diajukan — mohon pemeriksaan' : returned ? ' dikembalikan' : ' sudah diperiksa — menunggu persetujuan');
+    const subject = '[YG Finance] ' + number + (approved ? ' disetujui — mohon proses pencairan' : submitted ? ' diajukan — mohon pemeriksaan' : returned ? ' dikembalikan' : ' sudah diperiksa — menunggu persetujuan');
     const body = [
       recipient === 'rienaprasiddha@yayasangambut.org' ? 'Yth. Bu Riena,' : '',
-      number + (submitted ? ' diajukan oleh ' : returned ? ' dikembalikan oleh ' : ' sudah diperiksa oleh ') + actor + '.',
+      number + (approved ? ' telah disetujui oleh ' : submitted ? ' diajukan oleh ' : returned ? ' dikembalikan oleh ' : ' sudah diperiksa oleh ') + actor + '.',
       'Nominal klaim: Rp' + String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.'),
-      submitted ? 'Status: Menunggu pemeriksaan.' : returned ? 'Alasan pengembalian: ' + note : 'Status: Menunggu persetujuan.',
-      'Tautan pemeriksaan: https://staff.yayasangambut.org/finance/advances/claims/' + id + '#rincian',
+      approved ? 'Mohon proses pencairan setelah memeriksa status klaim dan mutasi Mandiri. Jika sudah dibayar, cukup catat bukti pembayarannya di YG Finance.' : submitted ? 'Status: Menunggu pemeriksaan.' : returned ? 'Alasan pengembalian: ' + note : 'Status: Menunggu persetujuan.',
+      (approved ? 'Rincian pencairan: ' : 'Tautan pemeriksaan: ') + 'https://staff.yayasangambut.org/finance/advances/claims/' + id + '#rincian',
       'Referensi notifikasi: ' + marker
     ].filter(Boolean).join('\n\n');
     properties.setProperty(marker, 'sending');
