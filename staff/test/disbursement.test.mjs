@@ -24,3 +24,13 @@ test('ambiguous payments are flagged outside payable totals',()=>{
  assert.equal(run([um],[debit,{...debit,id:'2'}]).verify,1);
  assert.equal(run([um,{...um,amount:101}]).verify,1);
 });
+
+test('drilldown uses only the same unpaid records as its stage total',()=>{
+ const r=run([um,{...um,id:'copy'},claim,{...claim,id:3,number:3,status:'paid'}]);
+ assert.deepEqual(r.review.items.map(i=>i.id),[um.id]);
+ assert.equal(r.review.items[0].number,um.number);
+ assert.deepEqual(r.ready.items.map(i=>i.number),[2]);
+ assert.equal(r.director.items.length,0);
+ assert.equal(run([um],[debit]).review.items.length,0);
+ assert.equal([...r.review.items,...r.ready.items].reduce((n,i)=>n+i.amount,0),r.total);
+});

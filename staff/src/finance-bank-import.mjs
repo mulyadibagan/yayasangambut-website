@@ -177,17 +177,17 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   if(view==='disbursement'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    const [advances,claims]=await env.DB.batch([
-    env.DB.prepare('SELECT id,seq,payload,total,status,paid_date,created_at FROM yg_advance_requests ORDER BY seq'),
-    env.DB.prepare('SELECT id,claim_number,amount,status,applicant_email,submitted_at,payment_date FROM yg_expense_claims WHERE claim_number IS NOT NULL')
+    env.DB.prepare('SELECT id,seq,payload,total,status,paid_date,created_at,creator_name FROM yg_advance_requests ORDER BY seq'),
+    env.DB.prepare('SELECT id,claim_number,amount,status,applicant_email,submitted_at,payment_date,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL')
    ]);
    let ordinal=0;
    const items=advances.results.map(row=>{
     const data=JSON.parse(row.payload);
     const april=row.seq<=lastOriginalAdvanceSequence&&data.project_id==='APRIL'?++ordinal:null;
-    return {kind:'UM',id:row.id,number:officialAdvanceNumber(row,data,april),amount:row.total,
+    return {kind:'UM',id:row.id,name:row.creator_name,title:data.activity,number:officialAdvanceNumber(row,data,april),amount:row.total,
      status:row.status,paid:row.paid_date,from:row.created_at.slice(0,10)};
    });
-   for(const row of claims.results)items.push({kind:'KPB',id:row.id,number:row.claim_number,amount:row.amount,
+   for(const row of claims.results)items.push({kind:'KPB',id:row.id,name:row.applicant_name,title:row.title,number:row.claim_number,amount:row.amount,
     status:row.status,paid:row.payment_date,from:row.submitted_at.slice(0,10),
     direct:row.applicant_email.toLowerCase()==='rienaprasiddha@yayasangambut.org'});
    const bank=history.rows.map(row=>({...row,id:bankIdentity(row.id)||row.id}));
