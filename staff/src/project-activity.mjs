@@ -12,11 +12,11 @@ export function isProjectReply(r){
 }
 const unknown='?';
 
-export function activitySummary({project,activities,config={},requests,records,workflows,queue,claimIds,projectId=project.key}){
+export function activitySummary({project,activities,config={},requests,records,workflows,queue,claimIds,splitPaid=[],projectId=project.key}){
  const map=new Map(),warnings=new Set(),documents=[];
  function line(code,name='',budget=null){
   code=clean(code)||unknown;
-  if(!map.has(code))map.set(code,{code,name:code===unknown?'Belum terpetakan':name,budget,reported:0,review:0,pending:0});
+  if(!map.has(code))map.set(code,{code,name:code===unknown?'Belum terpetakan':name,budget,reported:0,review:0,pending:0,reserved:0});
   return map.get(code);
  }
  for(const a of activities){
@@ -109,6 +109,17 @@ export function activitySummary({project,activities,config={},requests,records,w
    documents.push({id:wf.id,step,number:item.number||item.title,amount:sen(item.amount)});
   }
  }
+ // This cash already left the bank. Reserve the budget only until a report arrives.
+ for(const item of splitPaid){
+  const wf=byId.get(item.id);
+  if(!wf||item.project!==projectId||seen.has('reserved:'+item.id))continue;
+  seen.add('reserved:'+item.id);
+  const parent=wf.legacy_id||'UM-WORKFLOW-'+wf.id;
+  if(requests.some(u=>u.id===parent&&u.reports.some(r=>r.submitted&&r.amount>0)))continue;
+  const data=parse(wf.payload);
+  const parts=data.allocations?.length?data.allocations.map(a=>({code:a.code,amount:sen(a.amount)})):split(data.items||[],config.pending?.[wf.legacy_id]);
+  distribute('reserved',sen(item.amount),parts);
+ }
  const rows=[...map.values()];
  const pending=total(rows,'pending'),reported=total(rows,'reported'),review=total(rows,'review');
  const unavailable=!!config.noReport&&!reported;
@@ -123,7 +134,7 @@ export function activitySummary({project,activities,config={},requests,records,w
  // A previously booked advance is already included in the register balance.
  const extra=Math.max(0,-projected)-Math.max(0,-project.balance);
  const debt=existing+Math.max(0,-project.balance);
- return {historical,unavailable,key:project.key,balance:project.balance,rows,reported,review,pending,claims,documents,projected,
+ return {reserved:total(rows,'reserved'),historical,unavailable,key:project.key,balance:project.balance,rows,reported,review,pending,claims,documents,projected,
   budget:complete?total(rows,'budget'):null,extra,debt,after:debt+extra,warnings:[...warnings],
   source:config.source||null,url:config.url||null};
 }
