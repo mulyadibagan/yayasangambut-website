@@ -49,7 +49,7 @@ function openingItems(register,entries,documents,project,request,report,item,rec
  const url=report.url||(/^[a-f0-9]{12,24}$/i.test(record?.sourceEmailId||'')?'https://mail.google.com/mail/u/0/#all/'+record.sourceEmailId:null);
  if(!url||!/^https:\/\/|^\/finance\//.test(url)||entries.some(e=>!e.bankId&&(e.requestId===request.id||
   e.reports?.some(y=>y.id===report.id||y.url===url)||e.source==='JV-PJUM-'+report.id||
-  (project(e.project)===fund&&e.credit===account&&e.amount===report.amount))))return;
+  (project(e.project)===fund&&e.credit===account&&e.amount===report.amount&&!independent(e)))))return;
  item.source=url;
  item.openingFund=fund;
  item.line={kind:'pjum',stage:'Realisasi PJUM',source:'JV-PJUM-'+report.id,date:item.date,dateBasis:'Tanggal laporan PJUM',project:fund,
@@ -105,8 +105,21 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
   const url=report.url||(/^[a-f0-9]{12,24}$/i.test(record?.sourceEmailId||'')?'https://mail.google.com/mail/u/0/#all/'+record.sourceEmailId:null);
   if(!url||!/^https:\/\/|^\/finance\//.test(url)){item.reason='Dokumen PJUM belum tertaut';continue}
   const source='JV-PJUM-'+report.id;
-  if(entries.some(e=>e.source===source||(!e.bankId&&(e.requestId===r.id||e.reports?.some(y=>y.id===report.id||y.url===url)||
-   (project(e.project)===fund&&e.credit===account&&e.amount===report.amount))))){
+  // Equal installments can only be separated when the prior expense has
+  // its own verified advance, report and distinct bank transaction.
+  const independent=e=>{
+   if(!e.posted||e.stage!=='Realisasi PJUM'||!e.requestId||e.requestId===r.id||
+      e.reports?.length!==1||!e.reports[0].id||!e.reports[0].url||
+      !e.source||!e.date||e.date>=payment.date||!r.number||!payment.stage?.includes(r.number))return false;
+   const other=entries.filter(a=>a.requestId===e.requestId&&a.stage==='Pencairan UM'&&a.posted&&
+     a.debit===account&&a.credit===bank&&project(a.project)===fund);
+   const a=other[0];
+   return other.length===1&&a.amount===e.amount&&a.date<=e.date&&a.advance&&a.advance!==r.number&&
+     a.bankId&&bankId(a)!==bankId(payment)&&documents.get(a)?.size>0&&
+     entries.filter(x=>x.stage==='Realisasi PJUM'&&x.requestId===e.requestId).length===1;
+  };
+  if(entries.some(e=>e.source===source||e.relatedMovements?.includes(bankId(payment))||(!e.bankId&&(e.requestId===r.id||e.reports?.some(y=>y.id===report.id||y.url===url)||
+   (project(e.project)===fund&&e.credit===account&&e.amount===report.amount&&!independent(e)))))){
    item.reason='Ada jurnal terkait · periksa sebelum pembukuan';continue;
   }
   if((register.allocationIssues||[]).some(w=>refs.includes(w.bank))){
