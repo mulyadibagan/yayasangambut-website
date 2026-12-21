@@ -24,8 +24,12 @@ export function pjumRegister(workflows,integrated){
  }
  for(const project of integrated?.projects??[]){
   for(const um of project.requests??[]){
-   requests.set(um.id,um);
-   for(const report of um.reports??[])add(report,um,project.id,sources.get(report.id));
+   const original=sources.get(um.id);
+   const email=original?.sourceEmailId;
+   const parent={...um,url:um.url||um.workbook||original?.documentUrl||
+    (/^[a-f0-9]{12,32}$/i.test(email||'')?'https://mail.google.com/mail/u/0/#all/'+email:null)};
+   requests.set(um.id,parent);
+   for(const report of um.reports??[])add(report,parent,project.id,sources.get(report.id));
   }
  }
  for(const row of workflows){
