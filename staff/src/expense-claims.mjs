@@ -191,14 +191,14 @@ async function changeClaim(env, user, form, id, ctx) {
   const [columns, ...values] = update;
   const write = query(env, `UPDATE OR IGNORE yg_expense_claims SET ${columns} WHERE id=? AND status=?`,
     ...values, id, row.status);
-  const notify = action === 'review' || action === 'return';
+  const notify = action === 'approve' || action === 'review' || action === 'return';
   let result;
   if (notify) {
     const payload = {
       action: 'sendExpenseClaimUpdate',
       notificationKey: `kpb:${id}:${action}`,
       requestId: id,
-      recipient: action === 'review' ? env.ADMIN_EMAIL || 'mulyadi@yayasangambut.org' : row.applicant_email,
+      recipient: action === 'approve' ? 'rienaprasiddha@yayasangambut.org' : action === 'review' ? env.ADMIN_EMAIL || 'mulyadi@yayasangambut.org' : row.applicant_email,
       number: claimLabel(row),
       amount: row.amount,
       actor: email,
