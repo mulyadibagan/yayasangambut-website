@@ -1,3 +1,4 @@
+import {attachEmailEvidence} from './um-email-evidence.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
 import {bankNoteSignature,archiveMatches,reviewedArchiveLinks} from './pjum-match.mjs';
 import {financeDashboardAccess,financeOwner} from './finance-access.mjs';
@@ -488,6 +489,8 @@ export async function financeIntegrationRoute(req,env,user){
  if(!financeDashboardAccess(user))return new Response('Akses ditolak',{status:403});
  if(req.method!=='GET')return new Response('Metode tidak didukung',{status:405,headers:{Allow:'GET'}});
  const data=await readIntegratedFinance(env);
+ const evidence=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'um_report_evidence:*'").all();
+ attachEmailEvidence(data.projects,evidence.results);
  return Response.json(data,{headers:{'Cache-Control':'private, no-store'}});
 }
 
