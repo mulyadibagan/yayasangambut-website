@@ -56,10 +56,37 @@ function Lines({rows}:{rows:Entry[]}){
  </div>)}</div>;
 }
 
+// The historical worksheets come from the private dashboard. Keep differing balances visible.
+function useArchiveBalance({root,project,name}:State){
+ useLayoutEffect(()=>{
+  const host=root.current;
+  if(!host||!project||!/^(SPM 2025|BPDPKS\b)/i.test(name.trim()))return;
+  const normalized=(s:string)=>s.replace(/\s/g,'').replace('−','-');
+  const expected=normalized('Saldo proyek'+money(projectBalance(project)));
+  const marked=new Set<Element>();
+  function refresh(){
+   for(const el of Array.from(marked))el.removeAttribute('data-duplicate-balance');
+   marked.clear();
+   for(const el of Array.from(host!.querySelectorAll('div,li,article,section,tr,p,span,dl,label,dt'))){
+    if(el.closest('.cash-register')||el.querySelector('a,button,input,select'))continue;
+    const value=el.matches('dt')&&el.nextElementSibling?.matches('dd')?el.nextElementSibling:null;
+    if(normalized((el.textContent||'')+(value?.textContent||''))!==expected)continue;
+    if(value){marked.add(value);value.setAttribute('data-duplicate-balance','true');}
+    marked.add(el);
+    el.setAttribute('data-duplicate-balance','true');
+   }
+  }
+  refresh();
+  const observer=new MutationObserver(refresh);
+  observer.observe(host,{childList:true,subtree:true,characterData:true});
+  return ()=>{observer.disconnect();for(const el of Array.from(marked))el.removeAttribute('data-duplicate-balance');};
+ },[root,project,name]);
+}
+
 export function ProjectCash({state}:{state:State}){
+ useArchiveBalance(state);
  const {project:p,asOf,name,error}=state;
  const [archive,setArchive]=useState(false);
- if(state.key==='ARC3')return p?<section className="cash-register"><ActivityPanel project={p} asOf={asOf}/></section>:null;
  if(!p)return error?<p role="alert">Lembar Kas belum dapat dimuat. Periksa tanggal arsip. Informasi di bawah berasal dari arsip.</p>:!asOf?<p className="yg-cash-loading" role="status">Memuat saldo dari Lembar Kas…</p>:<p role="status">Arsip proyek · Saldo terkini tidak tersedia untuk periode ini.</p>;
  const difference=p.opening+p.incoming-p.outgoing+(p.internal||0)-(p.closeout||0)-p.balance;
  const incoming=p.rows.filter(r=>r.amount>0);
@@ -98,7 +125,7 @@ export function ProjectCash({state}:{state:State}){
   </details>
   {!state.mutations&&<details><summary>Seluruh mutasi · {p.rows.length} transaksi</summary><Lines rows={p.rows}/></details>}
   <div className="cash-links"><a href="/finance/bank">Lembar Kas ↗</a>
-   {p.key!=='APRIL'&&<button type="button" aria-expanded={archive} onClick={()=>setArchive(!archive)}>{archive?'Tutup arsip':'Arsip dan rencana kerja'}</button>}
+   {p.key!=='APRIL'&&p.key!=='ARC3'&&<button type="button" aria-expanded={archive} onClick={()=>setArchive(!archive)}>{archive?'Tutup arsip':'Arsip dan rencana kerja'}</button>}
   </div>
   {archive&&<p>{p.managementBudget?'Arsip dan rencana kerja · Untuk total alokasi dan sisa pagu manajemen terkini, gunakan angka pada Lembar Kas di atas.':'Arsip historis · Gunakan proyeksi UM dan talangan pada register di atas.'}</p>}
  </section>;
@@ -114,6 +141,7 @@ export function CurrentMovements({state}:{state:State}){
 
 export function CashStyles(){
  return <style>{`
+  .project-dossier [data-duplicate-balance="true"]{display:none!important}
   .project-dossier>[data-live-spm-management='true']~.spm-cls-activity-review,
   .project-dossier>[data-live-spm-management='true']~.spm-workplan{display:none!important}
   .project-dossier>.cash-register[data-source]~header+.dossier-rollforward,
