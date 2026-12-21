@@ -115,7 +115,7 @@ export function AprilProjectShell({children}:{children:ReactNode}){
 `}</style>{Children.map(children,child=>{
   if(!isValidElement(child))return active?null:child;const el=child as ReactElement<any>;
   if(el.props.className==='dossier-topbar')return controls(el);
-  if(el.props.className==='dossier-project-rail')return <Fragment>{cloneElement(el,{},orderedProjects([tabs(el.props.children),<button key="APRIL" type="button" role="tab" aria-selected={active} onClick={()=>setActive(true)}><b>APRIL Dayun</b><small>2026–2027</small></button>]))}<ProjectCash key={cashView.key} state={cashView}/>{active?<AprilCashflow />:<AramcoLive selection={children}/>}</Fragment>;
+  if(el.props.className==='dossier-project-rail')return <Fragment>{cloneElement(el,{},orderedProjects([tabs(el.props.children),<button key="APRIL" type="button" role="tab" aria-selected={active} onClick={()=>setActive(true)}><b>APRIL Dayun</b><small>2026–2027</small></button>]))}<ProjectCash key={cashView.key} state={cashView}/>{active?<AprilCashflow />:<AramcoLive selection={children} shared={cashView.project?.key==='ARC3'}/>}</Fragment>;
   if(!active&&el.type==='nav'&&el.props['aria-label']==='Rincian proyek')return <Fragment>{el}<CurrentMovements state={cashView}/></Fragment>;
   if(el.type==='style')return el;
   return active?null:el;

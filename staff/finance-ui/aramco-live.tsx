@@ -12,7 +12,7 @@ const rp=(v:number)=>(v<0?'−':'')+'Rp'+format.format(Math.abs(v)/100);
 const usd=(v:number|null)=>v===null?'Belum lengkap':'USD '+format.format(v/100);
 const date=(s:string)=>new Date(s+'T12:00:00Z').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
 
-export default function AramcoLive({selection}:{selection:ReactNode}){
+export default function AramcoLive({selection,shared=false}:{selection:ReactNode;shared?:boolean}){
  const marker=useRef<HTMLDivElement>(null);
  const [timeline,setTimeline]=useState<Element|null>(null);
  const [active,setActive]=useState(false);
@@ -74,9 +74,9 @@ export default function AramcoLive({selection}:{selection:ReactNode}){
   return ()=>observer.disconnect();
  },[active,data]);
  return <><div hidden ref={marker}/>{active&&<>
-  {data&&timeline&&createPortal(<a href="#arc-mutations" onClick={()=>{const detail=document.querySelector<HTMLDetailsElement>('#arc-mutations');if(detail)detail.open=true;}}>Saldo {date(data.closedAt||data.asOf)} · {rp(data.balance)} ↗</a>,timeline)}
+  {data&&timeline&&createPortal(<a href="#arc-mutations" onClick={()=>{const detail=document.querySelector<HTMLDetailsElement>('#arc-mutations');if(detail)detail.open=true;}}>Riwayat mutasi per {date(data.closedAt||data.asOf)} ↗</a>,timeline)}
   {message&&<p role="alert">{message} <a href="/finance/bank">Lembar Kas</a></p>}
-  {data?<LiveReport data={data}/>:!message&&<p role="status">Memuat Lembar Kas Aramco…</p>}
+  {data?<LiveReport data={data} shared={shared}/>:!message&&<p role="status">Memuat Lembar Kas Aramco…</p>}
  </>}</>;
 }
 
@@ -235,7 +235,7 @@ function ReportStatus({recap}:{recap?:Recap|null}){
  <div className="arc-sign"><ArchiveApproval r={r}/></div></article>)}</div>
  </details>;
 }
-function LiveReport({data:d}:{data:Report}){
+function LiveReport({data:d,shared}:{data:Report;shared:boolean}){
 
  const [panel,setPanel]=useState('summary');
  const metrics:[string,number][]=[['Saldo awal '+d.asOf.slice(0,4),d.opening],['Penerimaan donor '+d.asOf.slice(0,4),d.rows.filter(r=>r.grant).reduce((n,r)=>n+r.amount,0)],['Pengembalian UM',d.rows.filter(r=>r.isReturn).reduce((n,r)=>n+r.amount,0)],['Dana keluar '+d.asOf.slice(0,4),-d.outgoing]];
@@ -251,8 +251,9 @@ function LiveReport({data:d}:{data:Report}){
  const debits=d.rows.reduce((n,r)=>n+Math.max(0,-r.amount),0);
  let running=d.opening;
  return <><section className="arc-register" aria-label="Arus kas Aramco Phase 3">
-  <div className="arc-head yg-balance"><div><h3>Aramco Phase 3 {d.closeout>0&&d.balance===0&&<em>Ditutup</em>}</h3>Per {date(d.closedAt||d.asOf)}</div><div><small>Saldo proyek</small><strong>{rp(d.balance)}</strong></div></div>
-  <div className="yg-totals"><div>Penerimaan donor 2025–2026<b>{rp(d.total)}</b></div><div>PJUM disetujui<b>{d.pjum?rp(d.pjum.approved):'—'}</b></div><div>Transfer ke Saving Umum<b>{rp(d.closeout)}</b></div></div>
+  {!shared&&<div className="arc-head yg-balance"><div><h3>Aramco Phase 3 {d.closeout>0&&d.balance===0&&<em>Ditutup</em>}</h3>Per {date(d.closedAt||d.asOf)}</div><div><small>Saldo proyek</small><strong>{rp(d.balance)}</strong></div></div>}
+  <details><summary>Ringkasan penutupan Aramco Phase 3 · {date(d.closedAt||d.asOf)}</summary>
+  <div className="yg-totals"><div>Penerimaan donor 2025–2026<b>{rp(d.total)}</b></div><div>PJUM disetujui<b>{d.pjum?rp(d.pjum.approved):'—'}</b></div><div>Transfer ke Saving Umum<b>{rp(d.closeout)}</b></div></div></details>
   <details><summary>Rincian saldo dan mutasi {d.asOf.slice(0,4)}</summary>
   <div className="arc-metrics">{metrics.map(([label,v])=><div key={label}>{label}<b>{rp(v)}</b></div>)}</div>
   <p>Mutasi bank sampai {date(d.asOf)}. Saldo mencakup alokasi internal. <a href="/finance/bank">Lembar Kas ↗</a></p></details>
