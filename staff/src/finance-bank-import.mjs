@@ -87,6 +87,18 @@ export function planBankRows(rows,closing,today=new Date().toLocaleDateString('s
 }
 
 const normalize=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+// Verified allocation of the single physical debit recorded by Mandiri.
+const check699042={
+ key:'CHECK_699042',
+ label:'Cek 699042 · Penabulu Rp45.300.000 · Saving Umum PPh 21 Rp10.913.200 · APRIL Kegiatan Rp27.334.000',
+ allocations:[{bucket:'PENABULU',amount:-45300000},{bucket:'YG',amount:-10913200},{bucket:'APRIL',amount:-27334000}]
+};
+function isCheck699042(row){
+ return row.date==='2026-12-21'&&row.time==='14:06:45'&&cents(row.debit)===8354720000&&
+  row.credit===0&&cents(row.balance)===71628767319&&
+  normalize(row.description)==='umpenabuluq3dankpb1dan2cacashwithdrawal699042';
+}
+
 function suggest(row,projects,advances,donations){
  if(row.status!=='new')return row;
  const tokens=row.description.toUpperCase().match(/[A-Z0-9_/-]+/g)||[];
@@ -109,8 +121,8 @@ export function appendLiveBank(history,rows,choices,actor){
   const bucket=funding?'APRIL':choice;
   const archiveIndex=closing.entries.length+index;
   const update={expectedCount:archiveIndex,expectedBalance,asOf:row.date,period:'Mandiri hingga '+row.date,source:'Mutasi rekening Mandiri',note:'Impor Tempel Mutasi '+row.postedAt,actor,
-   row:{archiveIndex,postedAt:row.postedAt,description:row.description,reference:row.reference,debit:row.debit,credit:row.credit,balance:row.balance,statementOnly:false,...(funding?{funding}:{})},
-   allocations:[{bucket,amount:(cents(row.credit)-cents(row.debit))/100}]};
+   row:{archiveIndex,postedAt:row.postedAt,description:row.description,reference:row.reference,debit:row.debit,credit:row.credit,balance:row.balance,statementOnly:false,...(isCheck699042(row)?{funding:'activities'}:funding?{funding}:{})},
+   allocations:isCheck699042(row)?check699042.allocations:[{bucket,amount:(cents(row.credit)-cents(row.debit))/100}]};
   expectedBalance=row.balance;
   return update;
  });
@@ -407,13 +419,14 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  const advances=integrateFinance([],workflows.results,null).records;
  const projects=[...history.closing.projects.map(p=>({key:p.key,label:labels[p.key]||p.name||p.label||p.key})),...['YG','STAFF_PENDING'].map(key=>({key,label:labels[key]}))];
  if(projects.some(p=>p.key==='APRIL'))projects.push({key:'APRIL_SERVICES',label:'APRIL Dayun · Dana Jasa'},{key:'APRIL_ACTIVITIES',label:'APRIL Dayun · Dana Kegiatan'});
- const draft=planBankRows(parseMandiriPaste(data.text),history.closing).map(row=>suggest(row,projects,advances,donations));
+ const draft=planBankRows(parseMandiriPaste(data.text),history.closing).map(row=>isCheck699042(row)?{...row,bucket:check699042.key}:suggest(row,projects,advances,donations));
+ if(draft.some(isCheck699042))projects.push({key:check699042.key,label:check699042.label});
  const revision=await sha(rawHistory);
  if(data.action==='preview')return response({rows:draft,projects,revision,balance:history.closing.bankClosing});
  if(data.revision!==revision)fail(409,'Register sudah berubah. Periksa ulang sebelum menyimpan.');
  const rows=draft.filter(row=>row.status==='new');
  if(!rows.length)return response({saved:0,balance:history.closing.bankClosing});
- if(!data.choices||rows.some(row=>row.debit>0&&data.choices[row.key]==='STAFF_PENDING'||!projects.some(p=>p.key===data.choices[row.key])||row.bucket&&(row.um||row.donation)&&data.choices[row.key]!==row.bucket&&!(row.bucket==='APRIL'&&['APRIL_SERVICES','APRIL_ACTIVITIES'].includes(data.choices[row.key]))))fail(400,'Pilih pos dana untuk setiap mutasi baru.');
+ if(!data.choices||rows.some(row=>isCheck699042(row)?data.choices[row.key]!==check699042.key:data.choices[row.key]===check699042.key||row.debit>0&&data.choices[row.key]==='STAFF_PENDING'||!projects.some(p=>p.key===data.choices[row.key])||row.bucket&&(row.um||row.donation)&&data.choices[row.key]!==row.bucket&&!(row.bucket==='APRIL'&&['APRIL_SERVICES','APRIL_ACTIVITIES'].includes(data.choices[row.key]))))fail(400,'Pilih pos dana untuk setiap mutasi baru.');
  const previousUpdates=JSON.parse(rawUpdates);
  if(previousUpdates.some(update=>update.row.archiveIndex>=history.closing.entries.length))fail(409,'Register memiliki impor yang sedang diterapkan. Periksa kembali setelah register sinkron.');
  const result=appendLiveBank(history,rows,data.choices,user.email);
