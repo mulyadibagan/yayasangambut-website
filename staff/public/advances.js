@@ -1,6 +1,7 @@
 import {pjumChoices,pjumReadiness,pjumEmailDraft} from '/pjum-options.js';
+import {pjumRegister} from '/pjum-register.js';
 const $=s=>document.querySelector(s),api='/finance/advances/api';
-let integratedAdvances=[];
+let integratedAdvances=[], integratedPjum=null;
 let pjumOptions=[],pjumSelection=null,pjumArchive=[];
 let me,rows=[],current=null,busy=false,dirty=false;
 const labels={draft:'Draf UM',returned:'UM dikembalikan',submitted:'Pemeriksaan Keuangan',checked:'Persetujuan Direktur',approved:'Siap dicairkan',disbursed:'Menunggu PJUM',pjum_draft:'Draf PJUM',pjum_returned:'PJUM dikembalikan',pjum_submitted:'Pemeriksaan PJUM',pjum_checked:'Persetujuan PJUM',settlement:'Penyelesaian selisih',closed:'Selesai',cancelled:'Dibatalkan'};
@@ -98,7 +99,7 @@ function archiveLink(box,label,value){
 $('#document-archive').ontoggle=()=>run(async()=>{
  const panel=$('#document-archive'),box=$('#document-archive-list');
  if(!panel.open)return;
- const records=await request('/document-archive');
+ const records=(await request('/document-archive')).filter(r=>!integratedPjum||r.type!=='PJUM');
  box.replaceChildren();
  for(const r of records){
   const card=el('article',undefined,{className:'submitted-pjum-card'});
@@ -248,7 +249,7 @@ function permissions(){
  if(current)$('#excel').href=linkedDayunDraft?'https://drive.google.com/uc?export=download&id=1eEe3SyFtocAXLpm98VcdREhFLLceoRpO':api+'/'+current.id+'/excel';
  $('#um-form').querySelectorAll('select').forEach(e=>e.disabled=!edit);if(rep)$('#upload-box').hidden=true;
 }
-async function reload(){rows=await request();if(me.dashboard){try{const response=await fetch('/finance/integration/api',{cache:'no-store'});if(!response.ok)throw Error('Register UM terintegrasi belum dapat dimuat.');const data=await response.json();integratedAdvances=data.projects.flatMap(project=>project.requests.map(request=>({projectId:project.id,request})));}catch(e){notice(e.message);}}if(me.director||me.finance){try{pjumArchive=await request('/legacy');}catch(e){pjumArchive=[];notice('Arsip UM belum dapat dimuat. '+e.message);}}refreshPjumChoices();renderSubmittedPjum();list();if($('#overview-project').value)await loadOverview();}
+async function reload(){rows=await request();integratedPjum=null;integratedAdvances=[];if(me.dashboard){try{const response=await fetch('/finance/integration/api',{cache:'no-store'});if(!response.ok)throw Error('Register UM terintegrasi belum dapat dimuat.');const data=await response.json();integratedPjum=data;integratedAdvances=data.projects.flatMap(project=>project.requests.map(request=>({projectId:project.id,request})));}catch(e){notice(e.message);}}if(me.director||me.finance){try{pjumArchive=await request('/legacy');}catch(e){pjumArchive=[];notice('Arsip UM belum dapat dimuat. '+e.message);}}refreshPjumChoices();renderSubmittedPjum();list();if($('#overview-project').value)await loadOverview();}
 async function saveUm(){if(!$('#um-form').reportValidity())return;const form=$('#um-form'),data=Object.fromEntries(['project_id','project','activity','location','start','end','notes','bank','account','account_name'].map(k=>[k,form.elements[k].value]));data.items=items('#um-items');current=await request(current?'/'+current.id:'',current?'PUT':'POST',{...data,...(current?{version:current.version}:{})});dirty=false;await reload();render();notice('Draf UM tersimpan.');}
 function umReviewDraft(row){
  const url=new URL('https://mail.google.com/mail/'),p=row.payload;
@@ -505,9 +506,56 @@ $('#legacy-form').onsubmit=e=>{e.preventDefault();run(async()=>{const f=e.target
 
 $('#view-submitted').onclick=()=>$('#submitted-pjum').scrollIntoView({behavior:'smooth',block:'start'});
 function renderSubmittedPjum(){
- const sent=rows.filter(r=>r.report&&r.status==='closed'),box=$('#submitted-pjum-list');box.replaceChildren();$('#submitted-pjum').hidden=!sent.length;$('#view-submitted').hidden=!sent.length;$('#view-submitted').textContent='Laporan PJUM ('+sent.length+')';
- for(const r of sent){const card=el('article',undefined,{className:'submitted-pjum-card'});card.append(el('strong',r.number+' · '+r.payload.activity),el('p',r.creator_name+' · '+labels[r.status]+' · '+money(r.actual??r.report.total)));
- const b=el('button','Pratinjau laporan',{type:'button',className:'secondary'});b.onclick=()=>run(async()=>{if(dirty&&!confirm('Abaikan perubahan draf yang belum disimpan?'))return;current=await request('/'+r.id);dirty=false;setMode(true);render();$('#quick-pjum').scrollIntoView({behavior:'smooth',block:'start'});});card.append(b);appendWorkbookLinks(card,r);box.append(card);}
+ const reports=pjumRegister(rows,integratedPjum),box=$('#submitted-pjum-list');
+ const search=$('#pjum-register-search');
+ const groups=[['draft','Draf dan perlu revisi'],['review','Sedang diperiksa'],['done','Selesai']];
+ $('#submitted-pjum').hidden=false;
+ $('#view-submitted').hidden=false;
+ $('#view-submitted').textContent='Laporan PJUM ('+reports.length+')';
+ $('#pjum-register-notice').textContent=me.dashboard&&!integratedPjum
+  ?'Arsip email belum berhasil dimuat. Daftar di bawah menampilkan laporan dari aplikasi.':'';
+ function build(){
+  const term=search.value.trim().toLowerCase();
+  const opened=new Map([...box.querySelectorAll('details')].map(d=>[d.dataset.group,d.open]));
+  box.replaceChildren();
+  for(const [group,label] of groups){
+   const matches=reports.filter(r=>r.group===group&&[r.number,r.title,r.project,r.submitter,r.um?.number].join(' ').toLowerCase().includes(term));
+   const details=el('details',undefined,{className:'pjum-register-group'});
+   details.dataset.group=group;
+   details.open=!!term||(opened.get(group)??(group==='review'||group==='done'));
+   details.append(el('summary',label+' ('+matches.length+')'));
+   if(!matches.length)details.append(el('p',term?'Tidak ada laporan yang sesuai.':'Belum ada laporan.'));
+   for(const r of matches){
+    const card=el('article',undefined,{className:'pjum-register-card'});
+    card.append(el('strong',r.number+' · '+r.title),
+     el('p',[r.project,r.submitter,labels[r.status]||r.status,r.amount==null?'Nominal belum tercatat':money(r.amount/100)].filter(Boolean).join(' · ')));
+    const links=el('div',undefined,{className:'pjum-register-links'});
+    const umLabel=r.um?'UM asal '+r.um.number:'UM asal belum terverifikasi';
+    if(r.um?.url?.startsWith('/finance/'))links.append(el('a',umLabel,{href:r.um.url}));
+    else if(!archiveLink(links,umLabel,r.um?.url))links.append(el('span',umLabel));
+    if(r.row){
+     const button=el('button','Pratinjau laporan',{type:'button',className:'secondary'});
+     button.onclick=()=>run(async()=>{
+      if(dirty&&!confirm('Abaikan perubahan draf yang belum disimpan?'))return;
+      current=await request('/'+r.row.id);dirty=false;setMode(true);render();
+      $('#quick-pjum').scrollIntoView({behavior:'smooth',block:'start'});
+     });
+     links.append(button);
+     appendWorkbookLinks(links,{workbooks:r.row.workbooks?.pjum?{pjum:r.row.workbooks.pjum}:{}});
+    }else if(r.url?.startsWith('/finance/'))links.append(el('a','Buka laporan',{href:r.url}));
+    else archiveLink(links,'Buka laporan PJUM',r.url);
+    for(const file of r.source.evidenceFiles??[]){
+     if(file.url&&file.url!==r.url)archiveLink(links,file.name||'Bukti pendukung',file.url);
+    }
+    const email=r.source.sourceEmailId;
+    if(/^[a-f0-9]{12,32}$/i.test(email||''))archiveLink(links,'Email sumber','https://mail.google.com/mail/u/0/#all/'+email);
+    card.append(links);details.append(card);
+   }
+   box.append(details);
+  }
+ }
+ search.oninput=build;
+ build();
 }
 function refreshPjumChoices(){
  pjumOptions=pjumChoices(rows,pjumArchive,me);const select=$('#pjum-um');

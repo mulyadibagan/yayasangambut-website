@@ -26,3 +26,5 @@
 .review-documents a{display:inline-block;margin-top:8px}
 #simple-pjum-review>details{margin:20px 0;padding:14px;background:#f4f6f3;border-radius:8px}
 .pjum-review #review{margin-top:24px}
+
+#pjum-register-search{width:min(100%,32rem);margin:.25rem 0 .75rem}#pjum-register-notice:empty{display:none}.pjum-register-group{border-top:1px solid #dce5de;padding:12px 0}.pjum-register-group>summary{cursor:pointer;font-weight:650}.pjum-register-group>p{margin:10px 0 0}.pjum-register-card{padding:12px 0;margin-top:8px;border-top:1px solid #edf1ee;overflow-wrap:anywhere}.pjum-register-card p{margin:4px 0 8px;font-size:.88rem}.pjum-register-links{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;font-size:.88rem}.pjum-register-links button{min-height:36px}
