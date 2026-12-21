@@ -403,7 +403,7 @@ const journalViews = [
   ['jurnal', 'Jurnal Umum', ''], ['buku-besar', 'Buku Besar', ''],
   ['rekonsiliasi-bank', 'Rekonsiliasi Mandiri', ''], ['saldo', 'Saldo Awal & Bagan Akun', '#saldo-awal'],
 ];
-const journalNav = current => '<nav aria-label="Menu pembukuan">' + journalViews.map(([id, label, anchor]) =>
+const journalNav = current => '<nav aria-label="Menu pembukuan"><a href="/finance/controls">Kontrol pembukuan</a>' + journalViews.map(([id, label, anchor]) =>
   `<a href="?view=${id}${anchor}"${(current === id || current === 'rekonsiliasi' && id === 'rekonsiliasi-bank') ? ' aria-current="page"' : ''}>${label}</a>`).join('') + '</nav>';
 
 const bankNotePrefix = 'journal_bank_note:';
@@ -1256,6 +1256,12 @@ async function bankSources(env){
     bankReference: row.reference, bankId: row.id, posted: true, staffBatch: true,
   }));
   return {posted,postedCash,settlements};
+}
+export async function bookInputs(env,url){
+  const history=JSON.parse(await repaymentSetting(env,staffBankKey)||'{"rows":[]}');
+  const [{rows},{entries},register]=await Promise.all([withBankEvidence(env,history,url),postedJournalSources(env),
+    readIntegratedFinance(env,undefined,{reconcileAdvances:false,includeApprovalEvents:true})]);
+  return {rows,entries,register,documents:bankDocumentIndex(rows,entries,url).byEntry,project:financeProject};
 }
 async function postedJournalSources(env) {
   const [{posted,postedCash,settlements},pjum,manual]=await Promise.all([
