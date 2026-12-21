@@ -90,7 +90,7 @@ export function inspect(rows,entries,documents,project=x=>x,register={}){
  }
  for(const p of register.projects||[])for(const r of p.requests){
   for(const report of r.reports||[]){
-   if(report.approved&&!checkedReports.get(report.id)?.journal){
+   if(report.approved&&!checkedReports.get(report.id)?.journal&&!checkedReports.get(report.id)?.settled){
     flag(report.date||report.approvalDate,report.number,'PJUM disetujui, periksa jurnal realisasi');
     issues.at(-1).report=report.id;
    }
@@ -184,10 +184,17 @@ export async function controls(req,env,user,owner,read){
    if(!selected.length||new Set(selected).size!==selected.length||data.get('rev')!==String(rev)||selected.some(x=>!allowed.has(x)))
     return reply('Pilihan kosong, ganda atau berubah. Periksa kembali.',409);
    const at=new Date().toISOString();
-   const plan=selected.map(x=>{
+   const grouped=new Map();
+   for(const x of selected){
     const line=allowed.get(x);
-    return ['journal_pjum_posting:'+line.requestId,JSON.stringify([{...line,posted:true,postedAt:at,postedBy:user.email,reviewedRealization:true}])];
-   });
+    if(!grouped.has(line.requestId))grouped.set(line.requestId,[]);
+    grouped.get(line.requestId).push({...line,posted:true,postedAt:at,postedBy:user.email,reviewedRealization:true,...(line.openingGroup?{archiveBatch:true}:{})});
+   }
+   const plan=[];
+   for(const [id,lines] of grouped){
+    if(lines.some(l=>l.openingGroup)&&lines.length!==2)return reply('Pilih kedua bagian UM gabungan.',409);
+    plan.push(['journal_pjum_posting:'+id,JSON.stringify(lines)]);
+   }
    const saved=await db.prepare(`INSERT INTO finance_settings(setting_key,setting_value)
     SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)
     WHERE (?)=(${revision})`).bind(JSON.stringify(plan),rev).run();
