@@ -58,9 +58,9 @@ function attachmentFields() {
     `<label>${label}<input name="${kind}" type="file" accept="${extension}" required></label>`).join('');
 }
 
-async function claimAttachments(env, form, save) {
+async function claimAttachments(env, form, save, types = attachmentTypes) {
   const files = {};
-  for (const [kind, {label, extension, mime}] of Object.entries(attachmentTypes)) {
+  for (const [kind, {label, extension, mime}] of Object.entries(types)) {
     const file = form.get(kind);
     if (!(file instanceof File) || !file.size || !file.name.toLowerCase().endsWith(extension)) {
       fail(400, `Unggah ${label} dalam format ${extension}.`);
@@ -153,7 +153,7 @@ function availableActions(row, user) {
     actions.push('review', 'return');
   }
   if (row.status === 'reviewed' && director) actions.push('approve', 'return');
-  if (row.status === 'approved' && finance) actions.push('pay');
+  if (row.status === 'approved' && (finance || director)) actions.push('pay');
   return actions;
 }
 
@@ -183,6 +183,39 @@ async function changeClaim(env, user, form, id, ctx) {
     case 'pay': {
       const paid = pastDate(field(form, 'payment_date', 10));
       if (paid < row.expense_date) fail(400, 'Tanggal penggantian mendahului pembayaran pribadi.');
+      const proof = form.get('payment');
+      const other = field(form, 'partner', 15, false);
+      if (other || proof?.size) {
+        if (field(form, 'payment_url', 1000, false)) fail(400, 'Pilih PDF atau tautan saja.');
+        const ref = field(form, 'payment_reference', 130);
+        if (other && !/^[1-9][0-9]*$/.test(other)) fail(400, "Nomor klaim tidak valid.");
+        const pair = other && await query(env, "SELECT * FROM yg_expense_claims WHERE id=? AND status='approved' AND applicant_email=?",
+          Number(other), row.applicant_email).first();
+        if (other && (!pair || pair.id === id || paid < pair.expense_date ||
+            Number(field(form, 'combined_total', 15)) !== row.amount + pair.amount)) {
+          fail(409, 'Periksa kembali penerima, tanggal, status dan total gabungan.');
+        }
+        const second = pair ? pair.id : id;
+        const count = pair ? 2 : 1;
+        // One statement guards both rows. Keep the original reference unique on the primary row.
+        return claimAttachments(env, form, async raw => {
+          const file = JSON.parse(raw).payment;
+          const saved = await query(env, `UPDATE yg_expense_claims SET status='paid', closed_by=?, closed_at=?,
+            payment_date=?, payment_reference=CASE WHEN id=? THEN ? ELSE ? END,
+            payment_url=? || id || '/files/payment',
+            attachments=json_set(coalesce(attachments,'{}'),'$.payment',json(?))
+            WHERE id IN (?,?) AND status='approved' AND
+            (SELECT count(*) FROM yg_expense_claims WHERE id IN (?,?) AND status='approved'
+              AND applicant_email=? AND expense_date<=?)=?
+            AND NOT EXISTS(SELECT 1 FROM yg_expense_claims WHERE status='paid' AND payment_date=?
+              AND payment_reference IN (?,?))`,
+            email, at, paid, id, ref, ref+' / KPB '+pair?.claim_number, path+'/',
+            JSON.stringify({...file, reference:ref, claims:pair?[id,second]:[id]}),
+            id, second, id, second, row.applicant_email, paid, count,
+            paid, ref, pair ? ref+' / KPB '+pair.claim_number : ref).run();
+          if (saved.meta.changes !== count) fail(409, 'Status berubah atau resi sudah tercatat.');
+        }, {payment: {...attachmentTypes.receipts, label:'Bukti pencairan'}});
+      }
       update = ["status='paid', closed_by=?, closed_at=?, payment_date=?, payment_reference=?, payment_url=?",
         email, at, paid, field(form, 'payment_reference', 160), driveLink(form, 'payment_url')];
       break;
@@ -216,7 +249,7 @@ async function changeClaim(env, user, form, id, ctx) {
 
 }
 
-function actionForms(row, user) {
+function actionForms(row, user, rows) {
   const labels = {review: 'Tandai sudah diperiksa', approve: 'Setujui klaim', return: 'Kembalikan klaim',
     withdraw: 'Tarik klaim', pay: 'Catat pembayaran'};
   return availableActions(row, user).map(action => {
@@ -226,16 +259,22 @@ function actionForms(row, user) {
         ? `<p>Catat transfer yang sudah dilakukan sebesar ${currency.format(row.amount)}.</p>
           <div class="grid"><label>Tanggal transfer<input name="payment_date" type="date" required></label>
           <label>Referensi transfer Yayasan<input name="payment_reference" maxlength="160" required></label></div>
-          <label>Tautan Drive bukti transfer Yayasan<input name="payment_url" type="url" maxlength="1000" required></label>`
+          <label>Bukti pencairan PDF (maks. 5 MB)<input type="file" name="payment" accept=".pdf"></label>
+          <label>Atau tautan Drive untuk satu klaim<input name="payment_url" type="url" maxlength="1000"></label>
+          <label>Gabungkan dengan klaim penerima yang sama (wajib PDF)<select name="partner">
+          <option value="">Hanya klaim ini</option>
+          ${rows.filter(r=>r.status==='approved' && r.id!==row.id && r.applicant_email===row.applicant_email)
+            .map(r=>`<option value="${r.id}">${claimLabel(r)} · ${escape(r.title)} · Total ${currency.format(row.amount+r.amount)}</option>`).join('')}
+          </select></label><label>Total pada resi jika digabung (Rp)<input type="number" name="combined_total" min="1"></label>`
         : '';
-    return `<form method="post" action="${path}/${row.id}">
+    return `<form method="post" enctype="multipart/form-data" action="${path}/${row.id}">
       <input type="hidden" name="action" value="${action}">${fields}
       <button type="submit"${action === 'return' || action === 'withdraw' ? ' class="secondary"' : ''}>${labels[action]}</button>
     </form>`;
   }).join('');
 }
 
-function claimDetail(row, user) {
+function claimDetail(row, user, rows) {
   if (!row) return '<p>Pilih nomor klaim untuk melihat rincian.</p>';
   const steps = [
     ['Diajukan', row.applicant_email, row.submitted_at],
@@ -264,7 +303,7 @@ function claimDetail(row, user) {
       <button type="submit">Tambahkan lampiran</button></form>` : ''}
     <h3>Riwayat</h3><ol>${steps.map(([label, actor, date]) =>
       `<li>${label} · ${escape(actor)} · ${time.format(new Date(date))} WIB</li>`).join('')}</ol>
-    <div class="actions">${actionForms(row, user)}</div>`;
+    <div class="actions">${actionForms(row, user, rows)}</div>`;
 }
 
 function page(rows, selected, user) {
@@ -292,7 +331,7 @@ function page(rows, selected, user) {
     <tbody>${rows.length ? rows.map(row => `<tr><td><a href="${path}/${row.id}#rincian">${claimLabel(row)}</a></td>
     <td>${escape(row.title)}</td><td>${escape(row.applicant_name)}</td><td>${currency.format(row.amount)}</td>
     <td>${statuses[row.status]}</td></tr>`).join('') : '<tr><td colspan="5">Belum ada klaim.</td></tr>'}</tbody></table></div>
-    <section class="panel" id="rincian" aria-label="Rincian klaim">${claimDetail(selected, user)}</section>
+    <section class="panel" id="rincian" aria-label="Rincian klaim">${claimDetail(selected, user, rows)}</section>
     </main></body></html>`;
 }
 
@@ -300,7 +339,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
   if (!advanceAccess(user)) fail(403, 'Anda tidak memiliki akses ke penggantian biaya.');
   const pathname = new URL(req.url).pathname;
   const suffix = pathname.slice(path.length);
-  const match = suffix.match(/^\/([1-9]\d*)(?:\/files\/(workbook|receipts))?$/);
+  const match = suffix.match(/^\/([1-9]\d*)(?:\/files\/(workbook|receipts|payment))?$/);
   const id = suffix === '' ? null : Number(match?.[1]);
   if (suffix && !Number.isSafeInteger(id)) fail(404, 'Klaim tidak ditemukan.');
   const kind = match?.[2];
@@ -317,7 +356,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
     const object = file && await env.MEDIA?.get(file.key);
     if (!object) fail(404, 'Lampiran tidak ditemukan.');
     return new Response(object.body, {headers: {
-      'Content-Type': attachmentTypes[kind].mime,
+      'Content-Type': kind === 'payment' ? 'application/pdf' : attachmentTypes[kind].mime,
       'Content-Disposition': "attachment; filename*=UTF-8''" +
         encodeURIComponent(file.filename).replace(/'/g, '%27'),
       'Cache-Control': 'private, no-store',
@@ -345,7 +384,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
     return new Response(null, {status: 303, headers: {Location: `${path}/${savedId}#rincian`}});
   }
   if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');
-  const {results} = await query(env, 'SELECT id, claim_number, title, applicant_name, amount, status FROM yg_expense_claims'
+  const {results} = await query(env, 'SELECT id, claim_number, title, applicant_name, applicant_email, amount, status FROM yg_expense_claims'
     + visibility + ' ORDER BY id DESC', ...bindings).all();
   let selected;
   if (id !== null) {
