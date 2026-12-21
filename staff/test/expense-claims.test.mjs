@@ -213,3 +213,32 @@ test('director imports an emailed KPB exactly once even with a changed reference
  assert.equal(p.recipient,finance.email);
  assert.equal(p.action,'notifyEmailReview');
 });
+
+test('director records a shared PDF once for two approved claims without replacing receipts', async () => {
+  const {call, db, files} = setup();
+  for (const ref of ['AAA','BBB']) {
+    await call(director, '', attachments({...sample, expense_reference:ref}));
+  }
+  const form = new FormData();
+  for (const [key,value] of Object.entries({action:'pay',payment_date:'2025-11-12',
+    payment_reference:'TEST-01',partner:'2',combined_total:'170000'})) form.set(key,value);
+  form.set('payment',new File([receipt],'proof.pdf'));
+  for (const id of ['/1','/2']) {
+    await call(finance,id,{action:'review'});
+    await reject(()=>call(director,'/1',form),409);
+    await call(director,id,{action:'approve'});
+  }
+  assert.match(await (await call(director,'/1')).text(),/KPB 2 · .*Total/);
+  await reject(()=>call(staff,'/1',form),404);
+  form.set('combined_total','1');
+  await reject(()=>call(director,'/1',form),409);
+  form.set('combined_total','170000');
+  await call(director,'/1',form);
+  await reject(()=>call(finance,'/2',form),409);
+  assert.equal(files.size,5);
+  assert.equal(db.prepare("SELECT sum(amount) AS n FROM yg_expense_claims WHERE status='paid'").get().n,170000);
+  for (const id of ['/1','/2']) {
+    await reject(()=>call(staff,id+'/files/payment'),404);
+    for (const type of ['payment','receipts']) assert.equal((await call(finance,id+'/files/'+type)).status,200);
+  }
+});
