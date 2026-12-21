@@ -286,6 +286,9 @@ function claimDetail(row, user, rows) {
   const attachments = JSON.parse(row.attachments || '{}');
   const hasAttachments = Boolean(attachments.workbook && attachments.receipts);
   const canAttach = !row.attachments && row.status === 'submitted' && row.applicant_email === user.email.toLowerCase();
+  const aprilDayunEvidence = row.id === 3 && row.claim_number === 2 && row.status === 'paid' &&
+    row.amount === 27_334_000 && row.payment_date === '2026-12-21' &&
+    row.payment_reference === '2612211642964005036';
   return `<h2>Klaim ${claimLabel(row)} · ${escape(row.title)}</h2>
     <p>${escape(row.applicant_name)} · ${escape(row.allocation)} · ${statuses[row.status]}</p>
     <p>Pembayaran pribadi ${row.expense_date} · ${escape(row.expense_reference)} · <strong>${currency.format(row.amount)}</strong></p>
@@ -294,7 +297,10 @@ function claimDetail(row, user, rows) {
     ${!hasAttachments && row.evidence_url ? `<li><a href="${escape(row.evidence_url)}" rel="noreferrer">Bukti pembayaran pribadi</a></li>` : ''}
     ${!hasAttachments && row.supporting_url ? `<li><a href="${escape(row.supporting_url)}" rel="noreferrer">Dokumen pendukung</a></li>` : ''}
     ${row.payment_url ? `<li><a href="${escape(row.payment_url)}" rel="noreferrer">Bukti transfer Yayasan</a> ·
-      ${row.payment_date} · ${escape(row.payment_reference)}</li>` : ''}</ul>
+      ${row.payment_date} · ${escape(row.payment_reference)}</li>` : ''}
+    ${aprilDayunEvidence ? `
+      <li><a href="https://docs.google.com/spreadsheets/d/1MddKiqGNagOTc5_i3386XUFeDzJdjvK9/edit" rel="noreferrer">Excel revisi APRIL Dayun · bukti KPB 2</a></li>
+      <li><a href="/finance/journal?view=rekonsiliasi-bank&amp;mutasi=semua&amp;catatan=2026%3A159#mutasi-2026:159">Mutasi Mandiri 2026:159 · cek 699042</a></li>` : ''}</ul>
     ${row.return_reason ? `<p>Alasan pengembalian: ${escape(row.return_reason)}</p>` : ''}
     ${canAttach ? `<form method="post" enctype="multipart/form-data" action="${path}/${row.id}">
       <input type="hidden" name="action" value="attach">
