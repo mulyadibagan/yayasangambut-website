@@ -2,7 +2,7 @@ import {matchPayments,combinedAllocation} from './advance-payment-match.mjs';
 import {activitySummary} from './project-activity.mjs';
 import {projectSource} from './advance-projects.mjs';
 import {savingAudit} from './saving-audit.mjs';
-import {bankSummary} from './finance-journal.mjs';
+import {bankSummary,projectEvidenceIndex} from './finance-journal.mjs';
 import {sheetReport} from './finance-sheet.mjs';
 import {disbursement,reconcileSplit} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
@@ -241,7 +241,8 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   }
   if(view==='project-cash'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
-   return response(projectRegister(history));
+   const evidence=await projectEvidenceIndex(env,history,new URL(req.url));
+   return response(projectRegister(history,evidence));
   }
   if(view==='salary-reserve'){
    if(!financeOwner(user))return response({owner:false});

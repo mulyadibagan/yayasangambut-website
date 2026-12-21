@@ -27,7 +27,7 @@ function spmManagementBudget(closing){
  return {budget,allocated,remaining:budget-allocated};
 }
 
-export function projectRegister({closing,rows=[]}){
+export function projectRegister({closing,rows=[]},index){
  const projects=new Map();
  for(const p of closing.projects){
   if(['STAFF','STAFF_PENDING','YG'].includes(p.key))continue;
@@ -59,7 +59,7 @@ export function projectRegister({closing,rows=[]}){
    const project=projects.get(key);
    if(!project||!amount)continue;
    project.rows.push({id,date:row.date,description:row.description,amount,kind:kind(amount,row.description),
-    links:[...(evidence.get(id)?.values()??[])]});
+    links:index?index.links(id,key,row.date,amount):[...(evidence.get(id)?.values()??[])]});
   }
  }
  for(const p of projects.values()){

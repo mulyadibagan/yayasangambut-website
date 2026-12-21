@@ -80,6 +80,7 @@ test('Mandiri reconciliation compares the same cutoff and counts split allocatio
     ]})};
     if (sql.includes('FROM finance_settings')) return {first: async () => sql.includes('finance_bank_history_v1')
       ? {setting_value: JSON.stringify(history)} : null};
+    if (sql.includes('FROM yg_donations d')) return {all:async()=>({results:[]})};
     throw Error('Unexpected query: ' + sql);
   }}};
   const page = async query => {
