@@ -74,3 +74,24 @@ test('combined opening requires both confirmed allocations, separate projects an
  v.entries.length=1;
  assert.ok(reviewReports(v).every(x=>!x.line));
 });
+test('equal prior expense requires distinct, documented funding and report',()=>{
+ const v=fixture();
+ v.entries[0].stage='Pencairan UM '+v.request.number;
+ const a={...v.entries[0],bankId:'2026:1',requestId:'prior',stage:'Pencairan UM',date:'2026-01-02',amount:9900,advance:'other'};
+ const e={posted:true,requestId:'prior',project:'ARC3',source:'old',stage:'Realisasi PJUM',credit:a.debit,date:'2026-01-22',amount:a.amount,reports:[{id:'old-report',url:'https://example.org/old'}]};
+ v.entries.push(a,e);
+ assert.equal(reviewReports(v)[0].line,undefined);
+ v.documents.set(a,new Set(['proof']));
+ assert.ok(reviewReports(v)[0].line);
+ e.reports[0].url=v.report.url;
+ assert.equal(reviewReports(v)[0].line,undefined);
+ e.reports[0].url='https://example.org/old';
+ a.bankId=v.entries[0].bankId;
+ assert.equal(reviewReports(v)[0].line,undefined);
+});
+test('bulk approval is retained for verified non-Mandiri correspondence',()=>{
+ const r={id:'PJUM-2026-EMAIL-012',sourceEmailId:'19cd47d29218fae1',code:'10/YG_PF/II/2026',advanceAmount:55732000,amount:55610000,type:'PJUM',status:'Disetujui'};
+ assert.match(reviewedCorrespondence(r).note,/BRKS/);
+ assert.equal(r.status,'Disetujui');
+ assert.equal(reviewedCorrespondence({...r,amount:12}),null);
+});
