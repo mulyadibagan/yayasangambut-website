@@ -448,7 +448,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
  return {records:list,projects,totals,warnings,allocationIssues,cashAvailable:!!history,bankAsOf:history?.to||null,bankClosing:coverage.at(-1)?.ending??null,coverage};
 }
 
-export async function readIntegratedFinance(env,archive,{includeApprovalEvents=false,reconcileAdvances=true,register}={}){
+export async function readIntegratedFinance(env,archive,{includeApprovalEvents=false,reconcileAdvances=true,register,workflowRows}={}){
  if(!archive)archive=(await env.DB.prepare('SELECT * FROM finance_requests').all()).results;
  const setting=register===undefined?await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first():null;
  const reconciliation=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first();
@@ -469,7 +469,7 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
   const {reconcileAdvanceDisbursements}=await import('./advances.mjs');
   await reconcileAdvanceDisbursements(env,history);
  }
- const workflows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
+ const workflows=workflowRows??(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
  const combined=mergeFinanceMetadata(archive,sourceMetadata?JSON.parse(sourceMetadata.setting_value):[]);
  if(history)history.refundAliases=await refundAliases(combined,history.rows||[]);
  if(history?.allocations.length)history.reviewedLinks=await reviewedArchiveLinks(combined,financeProject);
