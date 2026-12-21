@@ -2,7 +2,8 @@ import {activitySummary} from './project-activity.mjs';
 import {projectSource} from './advance-projects.mjs';
 import {savingAudit} from './saving-audit.mjs';
 import {bankSummary} from './finance-journal.mjs';
-import {disbursement} from './disbursement.mjs';
+import {sheetReport} from './finance-sheet.mjs';
+import {disbursement,reconcileSplit} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
 import {financeProject,officialAdvanceNumber,lastOriginalAdvanceSequence} from './finance-integration.mjs';
 import {projectRegister} from './project-register.mjs';
@@ -89,7 +90,8 @@ export function planBankRows(rows,closing,today=new Date().toLocaleDateString('s
 const normalize=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 // Verified allocation of the single physical debit recorded by Mandiri.
 const check699042={
- key:'CHECK_699042',
+ key:'CHECK_699042',project:'PENABULU',number:'07/YG_PPR/12/26',date:'2026-12-21',
+ debit:8354720000,balance:71628767319,description:'umpenabuluq3dankpb1dan2cacashwithdrawal699042',
  label:'Cek 699042 · Penabulu Rp45.300.000 · Saving Umum PPh 21 Rp10.913.200 · APRIL Kegiatan Rp27.334.000',
  allocations:[{bucket:'PENABULU',amount:-45300000},{bucket:'YG',amount:-10913200},{bucket:'APRIL',amount:-27334000}]
 };
@@ -199,14 +201,15 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const items=advances.results.map(row=>{
     const data=JSON.parse(row.payload);
     const april=row.seq<=lastOriginalAdvanceSequence&&data.project_id==='APRIL'?++ordinal:null;
-    return {kind:'UM',id:row.id,name:row.creator_name,title:data.activity,number:officialAdvanceNumber(row,data,april),amount:row.total,
+    return {kind:'UM',project:data.project_id,id:row.id,name:row.creator_name,title:data.activity,number:officialAdvanceNumber(row,data,april),amount:row.total,
      status:row.status,paid:row.paid_date,from:row.created_at.slice(0,10)};
    });
    for(const row of claims.results)items.push({kind:'KPB',id:row.id,name:row.applicant_name,title:row.title,number:row.claim_number,amount:row.amount,
     status:row.status,paid:row.payment_date,from:row.submitted_at.slice(0,10),
     direct:row.applicant_email.toLowerCase()==='rienaprasiddha@yayasangambut.org'});
    const bank=history.rows.map(row=>({...row,id:bankIdentity(row.id)||row.id}));
-   const queue=disbursement(items,bank,today());
+   const splitPaid=reconcileSplit(items,sheetReport(closing).rows,check699042,today());
+   const queue=disbursement([...items,...splitPaid],bank,today());
    if(!analysis)return response({...queue,asOf:history.to});
    const key=new URL(req.url).searchParams.get('project');
    const project=projectRegister(history).projects.find(p=>p.key===key);
@@ -224,7 +227,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const requests=docs.projects.find(p=>p.id===id)?.requests||[];
    const claimIds=new Set(claims.results.filter(r=>financeProject(String(r.allocation||'').split('·')[0].trim())===id).map(r=>r.id));
    const summary=activitySummary({project,activities,config,requests,records:docs.records,
-    workflows:advances.results,queue,claimIds,projectId:id});
+    workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
    return response({...summary,asOf:closing.asOf});
   }
   if(view==='finance-consistency'){

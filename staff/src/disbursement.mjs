@@ -47,3 +47,21 @@ export function disbursement(items,bank,today){
  }
  return report;
 }
+
+// Match one reviewed withdrawal to a workflow without changing approval or bank state.
+export function reconcileSplit(items,rows,rule,today){
+ const matches=rows.filter(r=>r.date===rule.date&&r.date<=today&&r.credit===0&&
+  r.debit===rule.debit&&r.balance===rule.balance&&
+  String(r.description).toLowerCase().replace(/[^a-z0-9]/g,'')===rule.description&&
+  r.parts.length===rule.allocations.length&&rule.allocations.every(a=>
+   r.parts.some(p=>p.key===a.bucket&&p.amount===a.amount*100)));
+ if(matches.length!==1)return [];
+ const part=rule.allocations.find(a=>a.bucket===rule.project);
+ if(!part)return [];
+ const candidates=items.filter(i=>i.kind==='UM'&&i.project===rule.project&&
+  normalize(i.number)===normalize(rule.number)&&i.amount===-part.amount&&i.from<=rule.date);
+ if(candidates.length!==1)return [];
+ const item=candidates[0];
+ if(['draft','returned','rejected','cancelled'].includes(item.status))return [];
+ return [{...item,paid:true}];
+}

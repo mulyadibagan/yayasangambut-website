@@ -34,3 +34,17 @@ test('drilldown uses only the same unpaid records as its stage total',()=>{
  assert.equal(run([um],[debit]).review.items.length,0);
  assert.equal([...r.review.items,...r.ready.items].reduce((n,i)=>n+i.amount,0),r.total);
 });
+
+import {reconcileSplit} from '../src/disbursement.mjs';
+test('split withdrawal needs exact components and removes one financial need only',()=>{
+ const item={...um,project:'P'},day='2026-12-02';
+ const rule={project:'P',date:day,debit:13000,balance:1000,description:'check',number:item.number,
+  allocations:[{bucket:'P',amount:-100},{bucket:'B',amount:-30}]};
+ const row={...rule,credit:0,parts:[{key:'P',amount:-10000},{key:'B',amount:-3000}]};
+ const paid=reconcileSplit([item],[row],rule,day);
+ assert.equal(paid.length,1);
+ assert.equal(run([item,...paid]).total,0);
+ assert.equal(item.status,'submitted');
+ for(const rows of [[row,row],[{...row,parts:[]}],[{...row,debit:10000}],[{...row,description:'other'}]])
+  assert.equal(reconcileSplit([item],rows,rule,day).length,0);
+});
