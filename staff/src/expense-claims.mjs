@@ -299,7 +299,6 @@ function claimDetail(row, user, rows) {
     ${row.payment_url ? `<li><a href="${escape(row.payment_url)}" rel="noreferrer">Bukti transfer Yayasan</a> ·
       ${row.payment_date} · ${escape(row.payment_reference)}</li>` : ''}
     ${aprilDayunEvidence ? `
-      <li><a href="https://docs.google.com/spreadsheets/d/1MddKiqGNagOTc5_i3386XUFeDzJdjvK9/edit" rel="noreferrer">Excel revisi APRIL Dayun · bukti KPB 2</a></li>
       <li><a href="/finance/journal?view=rekonsiliasi-bank&amp;mutasi=semua&amp;catatan=2026%3A159#mutasi-2026:159">Mutasi Mandiri 2026:159 · cek 699042</a></li>` : ''}</ul>
     ${row.return_reason ? `<p>Alasan pengembalian: ${escape(row.return_reason)}</p>` : ''}
     ${canAttach ? `<form method="post" enctype="multipart/form-data" action="${path}/${row.id}">
