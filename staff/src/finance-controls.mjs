@@ -1,3 +1,4 @@
+import {reviewReports,renderReview} from './finance-pjum-review.mjs';
 const bank='1102 · Bank';
 const identity=id=>/^20\d\d:\d+(?::\d+)?$/.test(id||'')?id.split(':').slice(0,2).join(':'):'';
 export function inspect(rows,entries,documents,project=x=>x,register={}){
@@ -54,8 +55,11 @@ export function inspect(rows,entries,documents,project=x=>x,register={}){
  for(const [id,{parts,lines}] of groups){
   const date=parts[0].date;
   if(!lines.length){flag(date,id,'Belum ada jurnal bank');continue}
-  const delta=new Map(),add=(p,v)=>delta.set(project(p),(delta.get(project(p))||0)+v);
-  for(const p of parts)add(p.project==='Gaji staf · alokasi menunggu rincian'?'Gaji staf':p.project,p.credit-p.debit);
+  const delta=new Map(),add=(name,v)=>{
+   const key=project(name==='Gaji staf · alokasi menunggu rincian'?'Gaji staf':name);
+   delta.set(key,(delta.get(key)||0)+v);
+  };
+  for(const p of parts)add(p.project,p.credit-p.debit);
   for(const e of lines){
    const repayment=e.staffBatch&&e.project==='Piutang'&&e.debit===bank&&e.credit?.startsWith('1121 ')&&parts.length===1&&documents.has(e);
    add(repayment?'YG':e.project,e.debit===bank?-e.amount:e.amount);
@@ -79,10 +83,17 @@ export function inspect(rows,entries,documents,project=x=>x,register={}){
  const records=new Map((register.records||[]).map(r=>[r.id,r]));
  for(const w of register.warnings||[])flag(records.get(w.id)?.date,w.id,w.reason);
  for(const w of register.allocationIssues||[])flag(groups.get(w.bank)?.parts[0]?.date,w.bank,w.reason);
- const approved=new Set(entries.flatMap(e=>e.stage==='Realisasi PJUM'?(e.reports||[]).map(r=>r.id):[]));
+ const checkedReports=new Map(reviewReports({register,entries,documents,project}).map(x=>[x.id,x]));
+ for(const r of register.correspondence||[])if(r.claim){
+  const c=(register.claims||[]).find(x=>x.id===3&&x.claim_number===2&&x.status==='paid'&&x.amount===27334000);
+  if(!c)flag('2026-12',r.id,'Periksa kembali bukti dan pembayaran KPB 2 APRIL');
+ }
  for(const p of register.projects||[])for(const r of p.requests){
   for(const report of r.reports||[]){
-   if(report.approved&&!approved.has(report.id))flag(report.approvalDate||report.date,report.number,'PJUM disetujui, periksa jurnal realisasi');
+   if(report.approved&&!checkedReports.get(report.id)?.journal&&!checkedReports.get(report.id)?.settled){
+    flag(report.date||report.approvalDate,report.number,'PJUM disetujui, periksa jurnal realisasi');
+    issues.at(-1).report=report.id;
+   }
   }
   if(r.emailEvidence?.remaining>0)flag(r.date,r.number,'Bukti email belum mencakup seluruh UM');
  }
@@ -157,7 +168,9 @@ export async function controls(req,env,user,owner,read){
  if(req.method!=='GET'&&(req.method!=='POST'||!owner||req.headers.get('Origin')!==env.APP_ORIGIN))return reply('Akses ditolak',403);
  await install(db);
  const {rev}=await db.prepare(revision).first();
- const {rows,entries,documents,project,register}=await read();
+ const input=await read();
+ const {rows,entries,documents,project,register}=input;
+ const reviews=reviewReports(input);
  const {issues,count}=inspect(rows,entries,documents,project,register);
  const months=[...new Set(rows.map(r=>r.date?.slice(0,7)).filter(m=>/^20\d\d-(0[1-9]|1[012])$/.test(m)))].sort().reverse();
  const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date()).slice(0,7);
@@ -165,6 +178,29 @@ export async function controls(req,env,user,owner,read){
  const eligible=m=>months.includes(m)&&m<current&&!issues.some(x=>x.month?x.month===m:!x.year||x.year===m.slice(0,4))&&!closed.some(x=>x.month===m);
  if(req.method==='POST'){
   const data=await req.formData(),m=data.get('month');
+  if(data.get('action')==='pjums'){
+   const selected=data.getAll('line');
+   const allowed=new Map(reviews.filter(x=>x.line&&!closed.some(c=>c.month===x.date.slice(0,7))).map(x=>[JSON.stringify(x.line),x.line]));
+   if(!selected.length||new Set(selected).size!==selected.length||data.get('rev')!==String(rev)||selected.some(x=>!allowed.has(x)))
+    return reply('Pilihan kosong, ganda atau berubah. Periksa kembali.',409);
+   const at=new Date().toISOString();
+   const grouped=new Map();
+   for(const x of selected){
+    const line=allowed.get(x);
+    if(!grouped.has(line.requestId))grouped.set(line.requestId,[]);
+    grouped.get(line.requestId).push({...line,posted:true,postedAt:at,postedBy:user.email,reviewedRealization:true,...(line.openingGroup?{archiveBatch:true}:{})});
+   }
+   const plan=[];
+   for(const [id,lines] of grouped){
+    if(lines.some(l=>l.openingGroup)&&lines.length!==2)return reply('Pilih kedua bagian UM gabungan.',409);
+    plan.push(['journal_pjum_posting:'+id,JSON.stringify(lines)]);
+   }
+   const saved=await db.prepare(`INSERT INTO finance_settings(setting_key,setting_value)
+    SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)
+    WHERE (?)=(${revision})`).bind(JSON.stringify(plan),rev).run();
+   if(!saved.meta.changes)return reply('Data berubah. Muat ulang.',409);
+   return new Response(null,{status:303,headers:{Location:url.pathname+'#pjums'}});
+  }
   if(!eligible(m)||data.get('confirm')!==m||data.get('rev')!==String(rev))return reply('Periksa periode, temuan dan versi data.',409);
   const result=await db.prepare(`INSERT OR IGNORE INTO yg_close(month,actor,total) SELECT ?,?,? WHERE (?)=(${revision})`)
    .bind(m,user.email,entries.filter(e=>e.date?.startsWith(m+'-')).length,rev).run();
@@ -178,11 +214,12 @@ export async function controls(req,env,user,owner,read){
  return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>Kontrol pembukuan YG</title><style>body{max-width:980px;margin:3% auto;padding:16px;color:#153b37;font:16px/1.55 system-ui}a{color:#00675b}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}input,button,select{font:inherit;padding:8px;margin:5px}button{background:#00584c;color:white;border:0}section{overflow:auto}</style>
  <a href="/finance/journal">Jurnal</a> · <a href="/finance/journal?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a>
- <h1>Kontrol pembukuan YG</h1><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
+ <h1>Kontrol pembukuan YG</h1><a href="#pjums">Pencocokan PJUM dan arsip terkait</a><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
  <p>Diperiksa saat halaman dibuka. Cocokkan juga rekening koran asli dan isi bukti sebelum menutup bulan.</p>
  <nav><a href="?">Semua tahun (${issues.length})</a> ${years.map(y=>` · <a href="?tahun=${y}">${y==='lain'?'Tanpa tahun':y} (${issues.filter(x=>(x.year||'lain')===y).length})</a>`).join('')}</nav>
  <p>${visible.length} temuan ditampilkan. Satu transaksi dapat memiliki beberapa temuan.</p>
- <section><table><tr><th>Bulan</th><th>Referensi</th><th>Perlu diperiksa</th></tr>${visible.map(x=>`<tr><td>${escape(x.month||x.year)}</td><td><a href="${x.claim?'/finance/advances/claims/'+x.claim+'#rincian':'/finance/journal?'+(identity(x.id)?'view=rekonsiliasi-bank&mutasi=semua#mutasi-':'view=jurnal&status=posted#')+encodeURIComponent(x.id)}">${escape(x.id)}</a></td><td>${escape(x.reason)}</td></tr>`).join('')}</table></section>
+ <section><table><tr><th>Bulan</th><th>Referensi</th><th>Perlu diperiksa</th></tr>${visible.map(x=>`<tr><td>${escape(x.month||x.year)}</td><td><a href="${x.report?'#report-'+encodeURIComponent(x.report):x.claim?'/finance/advances/claims/'+x.claim+'#rincian':'/finance/journal?'+(identity(x.id)?'view=rekonsiliasi-bank&mutasi=semua#mutasi-':'view=jurnal&status=posted#')+encodeURIComponent(x.id)}">${escape(x.id)}</a></td><td>${escape(x.reason)}</td></tr>`).join('')}</table></section>
+ ${renderReview(reviews,register?.correspondence||[],owner,rev,closed)}
  <h2>Tutup buku</h2><p>Penguncian berlaku pada jurnal tersimpan, baris Mandiri dan saldo awal tahun terkait. Tidak ada pembukaan ulang melalui halaman ini.</p>
  ${owner&&months.some(eligible)?`<form method="post"><input type="hidden" name="rev" value="${rev}"><select name="month" required><option value="">Pilih bulan</option>${months.filter(eligible).map(m=>'<option>'+m+'</option>').join('')}</select><label>Ketik ulang bulan <input name="confirm" required placeholder="YYYY-MM"></label><button>Kunci bulan</button></form>`:''}
  ${closed.map(c=>`<p>${escape(c.month)} · ${escape(c.actor)} · ${escape(c.stamp)} UTC · ${c.total} baris</p>`).join('')}

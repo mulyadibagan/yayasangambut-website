@@ -23,6 +23,18 @@ const pjumArchiveLinks=[
  ['MAIL-1A292C007A600344','1a292c007a600344','PJUM-WORKFLOW-b4397146-3c90-42a0-993e-289c778374a7']
 ];
 
+// Document review only. A bundled email must never be posted as a single Mandiri expense.
+const reviewedMail=new Map([
+ ['PJUM-2026-EMAIL-012',['19cd47d29218fae1','YG_PF · UM 10/YG_PF/II/2026 · periksa bukti rinci dan setoran BRKS']],
+ ['PJUM-2026-EMAIL-014',['19cbe58780d72908','YG_PF · dua PUM 07 dan 08/II/2026 · pisahkan sebelum rekonsiliasi rekening program']],
+ ['PJUM-2026-EMAIL-016',['19c74dcde28d8c33','YG_PF · empat PJUM 01, 02, 03 bulan Januari dan 03 bulan Februari · periksa per dokumen']],
+ ['MAIL-1A25BBA2C98F977A',['1a25bba2c98f977a','Revisi laporan APRIL Dayun · bukti KPB 2, bukan realisasi UM 01']]
+]);
+export function reviewedCorrespondence(r){
+ const entry=reviewedMail.get(r.id);
+ if(!entry||r.type!=='PJUM'||r.parentUmId||r.archiveCopyOf||r.sourceEmailId!==entry[0]||isApproved(r))return null;
+ return {id:r.id,note:entry[1],claim:r.id==='MAIL-1A25BBA2C98F977A'};
+}
 function applyVerifiedPjumArchiveLinks(records){
  for(const [id,email,targetId] of pjumArchiveLinks){
   const row=records.get(id),target=records.get(targetId);
@@ -430,7 +442,12 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
    ...advanceDocuments(um,a)});
  }
  const linked=new Set(list.filter(r=>r.type==='UM').map(r=>r.id));
- for(const r of list.filter(r=>r.type==='PJUM'&&!r.archiveCopyOf&&!linked.has(r.parentUmId)))warnings.push({id:r.id,reason:'PJUM belum memiliki UM asal yang cocok.'});
+ const correspondence=[];
+ for(const r of list.filter(r=>r.type==='PJUM'&&!r.archiveCopyOf&&!linked.has(r.parentUmId))){
+  const reviewed=reviewedCorrespondence(r);
+  if(reviewed)correspondence.push(reviewed);
+  else warnings.push({id:r.id,reason:'PJUM belum memiliki UM asal yang cocok.'});
+ }
  const seen=new Set();
  for(const row of history?.rows||[]){if(!row.id||seen.has(row.id))throw Error('Identitas mutasi bank ganda.');seen.add(row.id);if(!Number.isSafeInteger(row.credit)||!Number.isSafeInteger(row.debit)||row.credit<0||row.debit<0)throw Error('Nominal mutasi bank tidak valid.');const g=group(row.project);g.cashIn+=row.credit;g.cashOut+=row.debit;}
  const projects=[...groups.values()].map(g=>({...g,netCash:g.cashIn-g.cashOut})).sort((a,b)=>a.id.localeCompare(b.id));
@@ -446,7 +463,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
   if(yearRows.reduce((n,r)=>n+r.credit,0)!==c.incoming||yearRows.reduce((n,r)=>n+r.debit,0)!==c.outgoing)throw Error('Jumlah arus kas berbeda dari register bank.');
   if(c.carryDifference)warnings.push({id:String(c.year),reason:'Saldo awal tahun berbeda dari saldo akhir tahun sebelumnya.'});
  }
- return {records:list,projects,totals,warnings,allocationIssues,cashAvailable:!!history,bankAsOf:history?.to||null,bankClosing:coverage.at(-1)?.ending??null,coverage};
+ return {records:list,projects,totals,warnings,correspondence,allocationIssues,cashAvailable:!!history,bankAsOf:history?.to||null,bankClosing:coverage.at(-1)?.ending??null,coverage};
 }
 
 export async function readIntegratedFinance(env,archive,{includeApprovalEvents=false,reconcileAdvances=true,register,workflowRows}={}){

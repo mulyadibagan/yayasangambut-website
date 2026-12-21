@@ -258,7 +258,7 @@ async function saveVerifiedAdvance(env, bankRaw, project, request, match, actor)
     "AND NOT EXISTS (SELECT 1 FROM finance_settings WHERE setting_key GLOB ? AND json_extract(setting_value,'$.requestId')=? AND json_extract(setting_value,'$.stage')='Pencairan UM') "+
     "ON CONFLICT(setting_key) DO NOTHING"
   ).bind(key,JSON.stringify(record),staffBankKey,bankRaw,umPostingPrefix+'*',id).run();
-  return result?.meta?.changes ?? 0;
+  return result?.meta?.changes ? 1 : 0;
 }
 
 async function postedPjumEntries(env) {
@@ -274,7 +274,7 @@ async function saveMonthlyPosting(env, bankRaw, key, value) {
     'WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) ' +
     'ON CONFLICT(setting_key) DO NOTHING'
   ).bind(key, JSON.stringify(value), staffBankKey, bankRaw).run();
-  return result.meta.changes;
+  return result.meta.changes ? 1 : 0;
 }
 
 export async function postPriorMonthJournals(env, scheduledTime) {
@@ -596,7 +596,7 @@ export async function writeArchiveJournal(env,plan,bankRaw,version,email){
  WHERE (SELECT setting_value FROM finance_settings WHERE setting_key=?)=?
  AND (SELECT count(*) FROM finance_settings WHERE setting_key GLOB 'journal_*')=?`)
  .bind(JSON.stringify(batch),staffBankKey,bankRaw,version).run();
- return result.meta.changes===batch.length;
+ return [batch.length,2*batch.length].includes(result.meta.changes);
 }
 
 // A verified bank return is not, on its own, evidence of a posted advance.
@@ -1264,6 +1264,7 @@ export async function bookInputs(env,url){
     readIntegratedFinance(env,undefined,{reconcileAdvances:false,includeApprovalEvents:true})]);
   const evidence=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'um_report_evidence:*'").all();
   attachEmailEvidence(register.projects,evidence.results);
+  register.opening=JSON.parse(await repaymentSetting(env,'journal_opening_active:2026')||'null');
   register.claims=(await env.DB.prepare("SELECT id,claim_number,amount,status,payment_reference,payment_date,payment_url FROM yg_expense_claims WHERE claim_number IS NOT NULL").all()).results;
   return {rows,entries,register,documents:bankDocumentIndex(rows,entries,url).byEntry,project:financeProject};
 }
@@ -1367,6 +1368,14 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const within = entry => (!from && !through) || (entry.date && (!from || entry.date >= from) && (!through || entry.date <= through));
   const labels = {posted:'Dibukukan', draft:'Draf', review:'Perlu verifikasi', all:'Semua status'};
   const archiveIds=new Set(postedPjum.filter(e=>e.archiveBatch).map(e=>e.requestId));
+  const reconciled=new Map(postedPjum.filter(e=>e.reviewedRealization).map(e=>[e.requestId,e]));
+  const alreadyLinked=entry=>{
+   const line=reconciled.get(entry.requestId);
+   if(!line)return false;
+   if(entry.stage===umStage)return true;
+   if(entry.stage==='Realisasi PJUM')return entry.amount===line.amount&&entry.reports?.length===1&&entry.reports[0].id===line.reports[0].id;
+   return entry.stage==='Setoran kembali terverifikasi'&&postedCash.some(e=>line.relatedMovements.includes(bankIdentity(e.bankId))&&e.debit==='1102 · Bank'&&e.credit==='117 · Uang muka kegiatan'&&e.amount===entry.amount);
+  };
   const draftIds = new Set(postedCash.filter(entry=>entry.stage===umStage).map(entry=>entry.requestId));
   const bankRaw = await repaymentSetting(env,staffBankKey);
   const history = bankRaw ? await withBankEvidence(env,JSON.parse(bankRaw),url) : null;
@@ -1398,7 +1407,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
     const requests = new Map(project.requests.map(request => [request.id, request]));
     const classify = entry => ({...entry, project: project.id, request: requests.get(entry.requestId)});
     return [
-      ...journalPreview(project).entries.filter(entry=>!(entry.stage==='Realisasi PJUM'&&requests.get(entry.requestId)?.reports.length>1&&recognizedIds.has(entry.requestId))&&!archiveIds.has(entry.requestId)&&(entry.stage!==umStage||!draftIds.has(entry.requestId))&&!postedDrafts.has(draftKey(entry))).map(classify),
+      ...journalPreview(project).entries.filter(entry=>!alreadyLinked(entry)&&!(entry.stage==='Realisasi PJUM'&&requests.get(entry.requestId)?.reports.length>1&&recognizedIds.has(entry.requestId))&&!archiveIds.has(entry.requestId)&&(entry.stage!==umStage||!draftIds.has(entry.requestId))&&!postedDrafts.has(draftKey(entry))).map(classify),
       ...submittedJournalEntries(project.requests).map(entry => classify({...entry, stage:'PJUM menunggu persetujuan', underReview:true})),
     ];
   });

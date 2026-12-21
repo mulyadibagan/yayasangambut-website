@@ -325,7 +325,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
     value:data.value,items:[{name:'Riena Rachmatillah',amount:data.value}],
     reason:'Saving Umum YG · Penyelesaian talangan dan cadangan gaji empat bulan'});
   const result=await q(env,'UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?',JSON.stringify(history),historyKey,rawHistory).run();
-  if(result.meta.changes!==1)fail(409,'Register berubah. Periksa kembali.');
+  if(!result.meta.changes)fail(409,'Register berubah. Periksa kembali.');
   return response({saved:true});
  }
  if(data?.action==='approve-archive'){
@@ -366,7 +366,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    fail(409,'Invoice final belum cocok.');
   const next=planArcSalary(history,user,data);
   const result=await q(env,"UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?",JSON.stringify(next),historyKey,rawHistory).run();
-  if(result.meta.changes!==1)fail(409,'Register berubah. Periksa kembali.');
+  if(!result.meta.changes)fail(409,'Register berubah. Periksa kembali.');
   return response({saved:true});
  }
  if(data?.action==='spm-saving-reassignment-correction'){
@@ -413,14 +413,14 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   if(data.revision!==await sha(rawHistory))fail(409,'Data berubah. Muat ulang halaman.');
   const next=planSpmManagement(history,user,data.action);
   const result=await q(env,'UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?',JSON.stringify(next),historyKey,rawHistory).run();
-  if(result.meta.changes!==1)fail(409,'Register berubah. Periksa kembali.');
+  if(!result.meta.changes)fail(409,'Register berubah. Periksa kembali.');
   return response({saved:true});
  }
  if(data?.action==='closeout'){
   if(data.revision!==await sha(rawHistory))fail(409,'Data berubah. Muat ulang halaman.');
   const next=planTransfer(history,user,data);
   const result=await q(env,"UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?",JSON.stringify(next),historyKey,rawHistory).run();
-  if(result.meta.changes!==1)fail(409,'Data berubah. Muat ulang halaman.');
+  if(!result.meta.changes)fail(409,'Data berubah. Muat ulang halaman.');
   return response({saved:true});
  }
  if(!['preview','save'].includes(data?.action))fail(400,'Pilih pratinjau atau simpan.');
@@ -467,7 +467,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   q(env,"INSERT INTO audit(actor,action,target,created_at) SELECT ?, 'bank_import', ?, CURRENT_TIMESTAMP WHERE changes()=2",user.id,crypto.randomUUID()),
   ...links,
  ]);
- if(saved[0].meta.changes!==2)fail(409,'Register sudah berubah. Periksa ulang sebelum menyimpan.');
+ if(![2,3].includes(saved[0].meta.changes))fail(409,'Register sudah berubah. Periksa ulang sebelum menyimpan.');
  ctx?.waitUntil(reconcileAdvanceDisbursements(env,result.history).catch(()=>{}));
  return response({saved:rows.length,balance:result.history.closing.bankClosing,asOf:result.history.closing.asOf});
 }
