@@ -258,7 +258,7 @@ async function saveVerifiedAdvance(env, bankRaw, project, request, match, actor)
     "AND NOT EXISTS (SELECT 1 FROM finance_settings WHERE setting_key GLOB ? AND json_extract(setting_value,'$.requestId')=? AND json_extract(setting_value,'$.stage')='Pencairan UM') "+
     "ON CONFLICT(setting_key) DO NOTHING"
   ).bind(key,JSON.stringify(record),staffBankKey,bankRaw,umPostingPrefix+'*',id).run();
-  return result?.meta?.changes ?? 0;
+  return result?.meta?.changes ? 1 : 0;
 }
 
 async function postedPjumEntries(env) {
@@ -274,7 +274,7 @@ async function saveMonthlyPosting(env, bankRaw, key, value) {
     'WHERE EXISTS (SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?) ' +
     'ON CONFLICT(setting_key) DO NOTHING'
   ).bind(key, JSON.stringify(value), staffBankKey, bankRaw).run();
-  return result.meta.changes;
+  return result.meta.changes ? 1 : 0;
 }
 
 export async function postPriorMonthJournals(env, scheduledTime) {
@@ -596,7 +596,7 @@ export async function writeArchiveJournal(env,plan,bankRaw,version,email){
  WHERE (SELECT setting_value FROM finance_settings WHERE setting_key=?)=?
  AND (SELECT count(*) FROM finance_settings WHERE setting_key GLOB 'journal_*')=?`)
  .bind(JSON.stringify(batch),staffBankKey,bankRaw,version).run();
- return result.meta.changes===batch.length;
+ return [batch.length,2*batch.length].includes(result.meta.changes);
 }
 
 // A verified bank return is not, on its own, evidence of a posted advance.
