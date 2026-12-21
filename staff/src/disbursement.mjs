@@ -1,6 +1,6 @@
 const rank={submitted:1,checked:2,reviewed:2,approved:3};
 const normalize=s=>String(s||'').trim().toUpperCase().replace(/^UM[ -]*/,'').replace(/\s+/g,'').replace(/\/20(\d\d)$/,'/$1');
-const bucket=()=>({UM:0,KPB:0,count:0,total:0});
+const bucket=()=>({UM:0,KPB:0,count:0,total:0,items:[]});
 
 // Only workflow records carry an actionable state. Never sum the email archive.
 export function disbursement(items,bank,today){
@@ -14,7 +14,7 @@ export function disbursement(items,bank,today){
   if(!paid&&!rank[item.status])continue;
   if(old?.paid)continue;
   if(old&&!paid&&old.amount!==item.amount)conflicts.add(key);
-  if(!old||paid||rank[item.status]>rank[old.status])unique.set(key,{...item,number,paid});
+  if(!old||paid||rank[item.status]>rank[old.status])unique.set(key,{...item,label:item.number,number,paid});
  }
  const candidates=[],uses=new Map();
  for(const [key,item] of unique){
@@ -40,6 +40,8 @@ export function disbursement(items,bank,today){
   const target=item.status==='approved'?report.ready:item.status==='submitted'&&!item.direct?report.review:report.director;
   target[item.kind]+=item.amount;
   target.total+=item.amount;
+  target.items.push({kind:item.kind,id:item.id,number:item.label,amount:item.amount,
+   name:item.name,title:item.title});
   target.count++;
   report.total+=item.amount;
  }
