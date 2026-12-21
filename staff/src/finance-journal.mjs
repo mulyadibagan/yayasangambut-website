@@ -900,9 +900,47 @@ export function bankDocumentIndex(rows,entries,url){
   return {byEntry,links:(id,key,date,cents)=>projects.get(id)?.(key,date,cents)??[]};
 }
 
+// Only attach an email UM to its own debit allocation, never to sibling claims.
+export function attachEmailAdvanceEvidence(rows,advances){
+  const links=new Map(),ambiguous=new Set();
+  for(const a of advances){
+    const doc=URL.parse(a.document);
+    if(!doc||doc.protocol!=='https:'||doc.username||doc.password||
+       !['drive.google.com','docs.google.com'].includes(doc.hostname)||!a.paid||!a.project||!a.number||!Number.isSafeInteger(a.total)||a.total<=0)continue;
+    const matches=rows.filter(r=>{
+      if(!bankIdentity(r.id)||r.dateIssue||r.date!==a.paid||r.credit!==0||r.debit!==a.total*100||
+        financeProject(r.project)!==financeProject(a.project))return false;
+      if(bankIdentity(r.id)===chequeId)return r.date===chequeDate&&financeProject(a.project)==='PENABULU'&&
+        a.number.trim().toUpperCase()==='07/YG_PPR/12/26'&&r.debit===chequeParts[0].amount&&/cash withdrawal 699042/i.test(r.description||'');
+      const ref=String(a.ref||'').trim();
+      return /^\d{6,16}$/.test(ref)&&!/^0+$/.test(ref)&&
+        (String(r.reference||'').trim()===ref||String(r.description||'').split(/\D+/).includes(ref));
+    });
+    if(matches.length!==1)continue;
+    const row=matches[0];
+    if(links.has(row))ambiguous.add(row);
+    links.set(row,{url:doc.href,label:'Excel UM '+a.number,origin:'email'});
+  }
+  return rows.map(row=>{
+    const doc=links.get(row);
+    if(!doc||ambiguous.has(row)||row.evidence?.some(e=>e.url===doc.url))return row;
+    return {...row,evidence:[...(row.evidence??[]),doc]};
+  });
+}
+
+async function paidEmailAdvances(env){
+  try{
+    const result=await env.DB.prepare("SELECT total,paid_date AS paid,payment_reference AS ref,json_extract(payload,'$.project_id') AS project,json_extract(payload,'$.document_number') AS number,json_extract(payload,'$.emailIntake.document') AS document FROM yg_advance_requests WHERE paid_date IS NOT NULL AND status!='cancelled' AND json_extract(payload,'$.emailIntake.document') IS NOT NULL").all();
+    return result.results??[];
+  }catch(error){
+    if(/no such (?:table: (?:main\.)?yg_advance_requests|column: (?:paid_date|payment_reference))\b/i.test(error.message))return [];
+    throw error;
+  }
+}
+
 export async function withBankEvidence(env,history,url){
   if(!history?.rows?.length)return history;
-  const [archive,receipts]=await Promise.all([
+  const [archive,receipts,advances]=await Promise.all([
     repaymentSetting(env,'finance_restoration_v1'),
     (async()=>{
       try{return await env.DB.prepare(donationDocumentsQuery).all();}
@@ -910,14 +948,15 @@ export async function withBankEvidence(env,history,url){
         if(/no such table: (?:main\.)?yg_donation(?:s|_files|_drive)\b/i.test(error.message))return {results:[]};
         throw error;
       }
-    })()
+    })(),
+    history.rows.some(r=>r.debit>0&&/\d{6}/.test([r.reference,r.description].join(' ')))?paidEmailAdvances(env):[]
   ]);
   const restored=archive?projectEvidence(history,parseRestoration(archive)):history;
   const linked=new Map();
   for(const receipt of receipts.results??[]){
     linked.set(receipt.bankId,linked.has(receipt.bankId)?null:receipt);
   }
-  return {...restored,rows:restored.rows.map(row=>{
+  return {...restored,rows:attachEmailAdvanceEvidence(restored.rows,advances).map(row=>{
     const receipt=linked.get(bankIdentity(row.id));
     if(!receipt||row.date!==receipt.date||row.debit||row.credit!==Math.round(receipt.amount*100))return row;
     const doc=receiptEvidence(receipt,new URL('/finance/donations/'+encodeURIComponent(receipt.id)+'/receipt',url.origin).href);
