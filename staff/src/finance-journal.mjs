@@ -1281,7 +1281,7 @@ export async function bookInputs(env,url){
   const evidence=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'um_report_evidence:*'").all();
   attachEmailEvidence(register.projects,evidence.results);
   register.opening=JSON.parse(await repaymentSetting(env,'journal_opening_active:2026')||'null');
-  register.claims=(await env.DB.prepare("SELECT id,claim_number,amount,status,payment_reference,payment_date,payment_url FROM yg_expense_claims WHERE claim_number IS NOT NULL").all()).results;
+  register.claims=(await env.DB.prepare("SELECT id,claim_number,allocation,amount,status,payment_reference,payment_date,payment_url FROM yg_expense_claims WHERE claim_number IS NOT NULL").all()).results;
   return {rows,entries,register,documents:bankDocumentIndex(rows,entries,url).byEntry,project:financeProject};
 }
 async function postedJournalSources(env) {
