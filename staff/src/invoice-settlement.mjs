@@ -28,6 +28,7 @@ export async function postInvoiceSettlement(req, env, email) {
   const invoice = await env.DB.prepare("SELECT id,number,data,total,version FROM yg_invoices WHERE number=? AND status='issued'").bind(field('invoice')).first();
   if (!invoice) return error('Invoice final tidak ditemukan.',409);
   const data = JSON.parse(invoice.data);
+  if (/^108[0-9]{6}9894$/.test(data.account)) return error('Invoice Pekanbaru Nangka tidak dapat dipasangkan ke mutasi Bintaro.',409);
   const proof = field('proof').toUpperCase(), proofUrl = URL.parse(field('proofUrl'));
   const taxDate = field('taxDate'), project = field('project');
   if ((data.currency ?? 'IDR') !== 'IDR' || data.withholding || data.vat || !/^\d+$/.test(field('tax')) ||
