@@ -3,7 +3,7 @@ import {readdir,readFile,writeFile,copyFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {integrateFinance} from '../src/finance-integration.mjs';
+import {integrateFinance,externalArchive} from '../src/finance-integration.mjs';
 
 export function workflowArchiveRows(archive,workflows){
  return integrateFinance(archive,workflows,null).records.filter(r=>r.workflowId&&(r.type==='UM'&&r.workflowPaid||r.type==='PJUM'&&r.status==='Disetujui')).map(r=>({
@@ -14,14 +14,31 @@ export function workflowArchiveRows(archive,workflows){
 }
 // Replace only the obsolete donor comparison in the generated dashboard.
 export async function updateSpmAuditNote(app){
- const outdated='Agroforestry Rp41.400.000 pada laporan donor, Rp41.310.000 pada PJUM. Selisih Rp90.000 belum direkonsiliasi.';
+ const outdated=/Agroforestry\s+(?:Rp\s*41\.400\.000|\$?\{[^{}\n]{1,100}\})\s+pada laporan donor,\s+(?:Rp\s*41\.310\.000|\$?\{[^{}\n]{1,100}\})\s+pada PJUM\.\s+Selisih\s+(?:Rp\s*90\.000|\$?\{[^{}\n]{1,100}\})\s+belum direkonsiliasi\./g;
  const note='Agroforestry Rp41.400.000 sesuai GL 2025. Setoran Rp100.000 mencakup sisa UM Rp10.000 dan donasi lembaga Rp90.000.';
  for(const file of await readdir(app,{withFileTypes:true,recursive:true})){
-  if(!file.isFile()||!/[.](tsx?|jsx?)$/.test(file.name)||file.name.startsWith('gmail-'))continue;
+  if(!file.isFile()||!/[.](tsx?|jsx?|json)$/.test(file.name)||file.name.startsWith('gmail-')||file.name==='finance-history.json')continue;
   const path=resolve(file.parentPath||file.path||app,file.name);
   const content=await readFile(path,'utf8');
-  if(content.includes(outdated))await writeFile(path,content.replaceAll(outdated,note));
+  const revised=content.replace(outdated,note);
+  if(revised!==content)await writeFile(path,revised);
  }
+}
+// Apply the read model to the generated offline view, never to source mail or statements.
+export async function prepareFallback(path,year,rows){
+ const omitted=rows.filter(externalArchive).map(row=>row.id);
+ const coffee=rows.find(row=>row.id==='PJUM-2025-015B');
+ const corrected=coffee&&integrateFinance(rows.filter(r=>r===coffee||r.id===(coffee.parentUmId||coffee.parent_um_id)),[],null)
+  .records.find(r=>r.id===coffee.id&&r.auditSplit);
+ if(!omitted.length&&!corrected)return;
+ const marker='// yg-archive-scope-v1';
+ const content=await readFile(path,'utf8');
+ if(content.includes(marker))return;
+ const name='gmail'+year+'Records';
+ const lines=[marker];
+ if(omitted.length)lines.push(`for(let i=${name}.length-1;i>=0;i--){if(${JSON.stringify(omitted)}.includes(${name}[i].id))Array.prototype.splice.call(${name},i,1);}`);
+ if(corrected)lines.push(`for(const item of ${name})if(item.id==='PJUM-2025-015B')Object.assign(item,{actualAmount:41400000,amount:41400000,advanceAmount:41410000,balance:10000});`);
+ await writeFile(path,content+'\n;\n'+lines.join('\n')+'\n');
 }
 export async function applyLiveFinanceIntegration(root,query){
  const history=JSON.parse(await readFile(resolve(root,'app/finance-history.json'),'utf8'));
@@ -40,7 +57,8 @@ export async function applyLiveFinanceIntegration(root,query){
   const path=resolve(root,'app/gmail-'+year+'-records.ts');
   const rows=(await import(pathToFileURL(path).href+'?live-finance-source'))['gmail'+year+'Records'];
   if(!Array.isArray(rows)||rows.some(r=>!r.id))throw Error('Arsip sumber Finance tidak valid.');
-  sources.push(...rows);
+  await prepareFallback(path,year,rows);
+  sources.push(...rows.filter(row=>!externalArchive(row)));
  }
  // Use the same verified submission evidence as the Penabulu project view.
  const expectedPenabulu=new Map([['UM-2026-EMAIL-005',49915000],['UM-2026-EMAIL-025',4000000]]);
