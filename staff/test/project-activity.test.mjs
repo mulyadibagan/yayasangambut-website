@@ -76,3 +76,25 @@ test('split cheque reserves once without another cash deduction and clears on re
  v.requests.push({id:'mail',paid:true,reports:[{id:'new',submitted:true,amount:7000}]});
  assert.equal(activitySummary(v).reserved,0);
 });
+
+test('SPM25 reconciles the old donor comparison only for a matching report',()=>{
+ const input=sample();
+ const id='PJUM-2025-015B';
+ input.project.key='SPM25';
+ input.config.note='Laporan donor mencakup publikasi, audit dan gaji. Agroforestry Rp41.400.000 pada laporan donor, Rp41.310.000 pada PJUM. Selisih Rp90.000 belum direkonsiliasi.';
+ const report={id,submitted:true,approved:true,amount:4140000000};
+ input.requests[0].reports=[report,report];
+ input.records=[{id,type:'PJUM',code:'A',amount:41400000,status:'Disetujui'}];
+ const a=activitySummary(input);
+ assert.equal(a.reported,4140000000);
+ assert.match(a.warnings.join(' '),/Laporan donor mencakup.*donasi lembaga/);
+ assert.doesNotMatch(a.warnings.join(' '),/41.310.000/);
+ report.amount=4131000000;
+ assert.ok(activitySummary(input).warnings.includes(input.config.note));
+ input.config.links={[id]:['u','A']};
+ const b=activitySummary(input);
+ assert.equal(b.reported,4140000000);
+ assert.match(b.warnings.join(' '),/donasi lembaga/);
+ input.records[0].amount=41310000;
+ assert.ok(activitySummary(input).warnings.includes(input.config.note));
+});
