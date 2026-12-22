@@ -87,6 +87,21 @@ function reconcileFcpSubmission(records){
 }
 function applyVerifiedPjumArchiveLinks(records){
  reconcileFcpSubmission(records);
+ // Imported mail may reuse the original UM envelope when the reminder subject contains the same number.
+ // Only identify the verified correspondence; never change the workflow, bank or journal.
+ for(const [mail,reminder,workflow,advance,actual] of [
+  ['1a20baddb66d2e8b','1a29d5fbf5260624',savingGatheringAdvanceId,29341793,29220413],
+  ['1a29d5fbf5260624','1a29d5fbf5260624',savingGatheringAdvanceId,29341793,29220413],
+  ['1a29d5fb46a86703','1a29d5fb46a86703','b4397146-3c90-42a0-993e-289c778374a7',46350000,21378700]
+ ]){
+  const copy=records.get('MAIL-'+mail.toUpperCase()),target=records.get('PJUM-WORKFLOW-'+workflow);
+  if(copy?.type!=='PJUM'||copy.parentUmId||copy.workflowId||isApproved(copy)||copy.sourceVerifiedReturn||
+     !target?.submissionVerified||target.actualAmount!==actual||target.advanceAmount!==advance)continue;
+  const source=copy.sourceEmailId||copy.documentUrl?.split('#all/')[1];
+  if(source!==reminder&&source!==mail)continue;
+  copy.archiveCopyOf=target.id;
+ }
+
  for(const [id,email,targetId] of pjumArchiveLinks){
   const row=records.get(id),target=records.get(targetId);
   if(row?.type==='PJUM'&&!row.parentUmId&&row.sourceEmailId===email&&target?.type==='PJUM')
