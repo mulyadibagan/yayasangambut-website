@@ -1,6 +1,17 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 function replace(source,from,to){if(source.includes(to))return source;if(source.split(from).length!==2)throw Error('Cash display source drift; private content not logged.');return source.replace(from,()=>to);}
+export function placeBankCards(source){
+ if(source.includes('<BankBalances bank={liveBank} />'))return source;
+ const grid=/<div\s+className=["']closing-cash-grid["']\s*>/;
+ const card=/<(a|Link|div)\b[^<]*?className=["']closing-cash-card bank["'][\s\S]*?<\/\1>/g;
+ if(!source.includes("import {useLiveBank}")||!grid.test(source)||[...source.matchAll(card)].length!==1)
+  throw Error('Expected a single bank card in the cash allocation section.');
+ return source.replace("import {useLiveBank}", "import {BankBalances} from './donation-balance-summary';\nimport {useLiveBank}")
+  .replace(card,'')
+  .replace(/<span className=["']closing-eyebrow["']>[\s\S]*?<\/span>/,'<span className="closing-eyebrow">KAS YAYASAN · DUA REKENING</span>')
+  .replace(grid,'<BankBalances bank={liveBank} /><h3 style={{fontSize:16,margin:"0 0 10px"}}>Alokasi dana dan talangan</h3><div className="closing-cash-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,215px),1fr))"}}>');
+}
 export async function applyAvailableCashDisplay(root){
  const read=async file=>(await readFile(resolve(root,file),'utf8')).replace(/\r\n/g,'\n');
  const helper=await readFile(new URL('./finance-available-cash.mjs',import.meta.url),'utf8');
@@ -41,6 +52,7 @@ export async function applyAvailableCashDisplay(root){
  salary=replace(salary,'import { linkedSystemPosition }', 'import {availableCash} from "./available-cash.js";\nimport { linkedSystemPosition }');
  salary=replace(salary,'generalSaving: linked?.generalSaving ?? reconciliation.ygCash,','generalSaving: availableCash({generalSaving:linked?.generalSaving ?? reconciliation.ygCash,salaryReserve:0},reconciliation.projects).generalAvailable,');
  salary=replace(salary,'generalSavingAfterPlan: (linked?.generalSaving ?? reconciliation.ygCash) - targetGap,','generalSavingAfterPlan: availableCash({generalSaving:linked?.generalSaving ?? reconciliation.ygCash,salaryReserve:0},reconciliation.projects).generalAvailable - targetGap,');
+ summary=placeBankCards(summary);
  let workspace=await read('app/reconciliation-workspace.tsx');
  workspace=replace(workspace,"import PendingStaffAllocation", "import {availableCash} from './available-cash.js';\nimport PendingStaffAllocation");
  workspace=replace(workspace,' const linked=linkedSystemPosition(salaryRows);',' const linked=linkedSystemPosition(salaryRows);\n const cash=availableCash(linked,audit.projects);');
