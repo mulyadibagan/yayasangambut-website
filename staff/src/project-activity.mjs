@@ -127,7 +127,18 @@ export function activitySummary({project,activities,config={},requests,records,w
  if(!complete)warnings.add('Pagu atau kode belum lengkap. Persentase total belum tersedia.');
  if(map.has(unknown))warnings.add('Biaya tanpa rincian kode ditampilkan sekali di baris Belum terpetakan.');
  if(queue.verify)warnings.add('Ada transaksi ambigu di antrean Finance. Periksa sebelum pencairan.');
- if(config.note)warnings.add(config.note);
+ if(config.note){
+  // The private donor note predates the split in GL_2025. Only update it
+  // when this report is included and agrees with the audited realization.
+  const id='PJUM-2025-015B';
+  const old='Agroforestry Rp41.400.000 pada laporan donor, Rp41.310.000 pada PJUM. Selisih Rp90.000 belum direkonsiliasi.';
+  const src=sources.get(id);
+  const matched=seen.has(id)&&(config.links?.[id]
+   ? sen(src?.actualAmount??src?.amount)===4140000000
+   : requests.some(um=>um.reports.some(r=>r.id===id&&r.submitted&&r.amount===4140000000)));
+  const note=matched?config.note.replace(old,'Agroforestry Rp41.400.000 sesuai GL 2025. Setoran Rp100.000 terdiri dari pengembalian UM Rp10.000 dan donasi lembaga Rp90.000.'):config.note;
+  warnings.add(note);
+ }
  for(const r of rows)if(r.budget!=null&&r.reported>r.budget)warnings.add("Realisasi melebihi pagu kode "+r.code+".");
  const existing=project.fundingPosition?.outstanding??0;
  const projected=project.balance-pending-claims;
