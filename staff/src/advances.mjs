@@ -12,7 +12,7 @@ import {payrollSource,staffKey} from './payroll-data.mjs';
 import {aprilCashAccess,financeOwner} from './finance-access.mjs';
 import {advancesPage} from './advances-page.mjs';
 import {legacySource} from './advance-legacy.mjs';
-import {receiptReviewKey,receiptChecks,receiptImage,scanReceipt,receiptPageCount,today} from './pjum-evidence.mjs';
+import {receiptReviewKey,receiptChecks,receiptImage,scanBatch,receiptPageCount,today} from './pjum-evidence.mjs';
 import {loadBudget,saveBudget,budgetPage} from './project-budget.mjs';
 import {loadAprilClaim,saveAprilClaim} from './april-activity-claims.mjs';
 import {dayunWorkplanPage,loadDayunSchedule,projectDayunTimeline} from './dayun-workplan.mjs';
@@ -163,7 +163,7 @@ async function postedAdvanceRefund(env,record,files,drive){
  const refunds=new Set(files.filter(file=>file.purpose==='settlement').map(file=>file.id));
  const proofs=(drive?.files??[]).filter(file=>refunds.has(file.file_id)&&file.status==='archived'&&file.web_url).map(file=>file.web_url);
  if(!proofs.length)return null;
- const {results}=await q(env,`SELECT setting_value FROM finance_settings
+ const {results}=await q(env,`SELECT setting_key,setting_value FROM finance_settings
   WHERE setting_key GLOB 'journal_bank_posting:*'
    AND json_extract(setting_value,'$.kind')='manual-bank'
    AND json_extract(setting_value,'$.posted')=1
@@ -178,7 +178,9 @@ async function postedAdvanceRefund(env,record,files,drive){
  if(results.length!==1)return null;
  const {bankId,source,date}=JSON.parse(results[0].setting_value);
  if(!bankId||!source||!date)return null;
- return {bankId,journalId:source,date,amount:amount/100};
+ const refund={bankId,journalId:source,date,amount:amount/100};
+ Object.defineProperty(refund,'posting',{value:results[0]});
+ return refund;
 }
 
 async function detail(env,row){const record=await numberedAdvance(env,row);const files=(await q(env,'SELECT id,purpose,filename,mime,size,pages,actor_email,created_at FROM yg_advance_files WHERE request_id=? AND storage_key NOT LIKE \'advance-print/%\' ORDER BY created_at',row.id).all()).results,ocr=(await q(env,'SELECT file_id,page,result,created_at FROM yg_advance_ocr WHERE request_id=?',row.id).all()).results.map(r=>({...r,result:JSON.parse(r.result)}));const drive=await advanceDriveStatus(env,row.id);return {...record,drive,postedRefund:await postedAdvanceRefund(env,record,files,drive),files,ocr,checks:row.report?receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date):null,events:(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}))};}
@@ -193,7 +195,9 @@ export function advanceTransition(u,row,action){
 async function mutate(env,row,u,action,changes,snapshot={},allocation=null,guard=null){
  const source=action==='report_submit'?snapshot.sourceEmailId:null;
  const emailGuard=source?" AND NOT EXISTS (SELECT 1 FROM yg_advance_events WHERE action='report_submit' AND json_extract(snapshot,'$.sourceEmailId')=?)":'';
- const guardSql=guard&&action==='disburse'?
+ const guardSql=guard&&action==='settle'?
+  " AND status='settlement' AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1')=? AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1') IS ? AND (SELECT setting_value FROM finance_settings WHERE setting_key=?)=? AND NOT EXISTS (SELECT 1 FROM yg_advance_requests other WHERE other.id<>yg_advance_requests.id AND other.settlement_reference=?)":
+  guard&&action==='disburse'?
   " AND status IN ('submitted','checked','approved') AND paid_date IS NULL AND payment_reference IS NULL AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1')=?":guard?" AND status IN ('pjum_checked','pjum_submitted') AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1')=? AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1') IS ?":'';
  const event=crypto.randomUUID(),at=now(),fields=Object.keys(changes);const allowed=new Set(['status','payload','total','report','actual','paid_date','payment_reference','settlement_reference','note']);if(fields.some(k=>!allowed.has(k)))throw Error('Invalid advance mutation');
  const assignment=key=>key==='payload'&&allocation?`payload=json_set(?, '$.document_number', printf('%02d', 1+MAX(?, (
@@ -232,8 +236,28 @@ export function bankPaymentReference(bank){
  if(reference&&!/^[-—–]$/.test(reference))return reference;
  return /\bSA\s+(\d{6,})\b/i.exec(bank.description)?.[1]||'';
 }
-async function autoApproveReports(env,rows){
- const candidates=rows.filter(r=>['pjum_submitted','pjum_checked'].includes(r.status)&&r.report&&r.payment_reference);
+// Closing is a workflow event only. The existing posted bank journal remains the sole cash entry.
+export function verifiedCloseCredit(row,data,history,rows,day){
+ const refund=data.postedRefund,report=data.report;
+ if(row.status!=='settlement'||row.settlement_reference||!refund||!data.checks?.complete||
+    !data.events.some(e=>e.action==='report_approve')||!data.files.some(f=>f.purpose==='pjum')||
+    !Number.isSafeInteger(row.actual)||row.actual<=0||report?.total!==row.actual||
+    !report.items?.length||report.items.reduce((n,i)=>n+i.subtotal,0)!==row.actual||
+    refund.amount<=0||refund.amount!==row.total-row.actual||!row.paid_date)return;
+ const project=financeProject(data.payload.project_id);
+ const credits=history.rows.filter(b=>b.id===refund.bankId);
+ const b=credits[0];
+ if(credits.length!==1||!project||project==='Belum dialokasikan'||financeProject(b.project)!==project||
+    b.dateIssue||!/^\d{4}-\d{2}-\d{2}$/.test(b.date)||b.date!==refund.date||b.date<row.paid_date||b.date>day||
+    b.credit!==refund.amount*100||b.debit!==0||typeof b.reference!=='string'||!/[a-z1-9]/i.test(b.reference)||b.reference==='99101'||
+    history.rows.some(x=>x!==b&&bankKey(x.reference)===bankKey(b.reference))||
+    rows.some(x=>x.id!==row.id&&bankKey(x.settlement_reference)===bankKey(b.reference)))return;
+ const links=(history.verifiedReturns||[]).filter(l=>String(l.index)===b.id.split(':')[1]&&String(b.year)==='2026');
+ if(links.length>1||links.some(l=>l.umId!==(row.legacy_id||'UM-WORKFLOW-'+row.id)||l.pjumId!=='PJUM-WORKFLOW-'+row.id||l.amount!==refund.amount||financeProject(l.project)!==project))return;
+ return b;
+}
+async function autoApproveReports(env,rows,onlyId=null){
+ const candidates=rows.filter(r=>(!onlyId||r.id===onlyId)&&['pjum_submitted','pjum_checked','settlement'].includes(r.status)&&r.report&&r.payment_reference);
  if(!candidates.length)return;
  let bank;try{bank=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();}catch(error){if(!/no such table: finance_settings\b/.test(String(error.message)))throw error;return;}
  if(!bank?.setting_value)return;
@@ -243,6 +267,20 @@ async function autoApproveReports(env,rows){
  for(const row of candidates){
   const p=JSON.parse(row.payload),r=JSON.parse(row.report),project=p.project_id||p.project;
   const id=row.legacy_id||'UM-WORKFLOW-'+row.id;
+  if(row.status==='settlement'){
+   if(row.total<=row.actual||row.settlement_reference||!env.FINANCE_DRIVE_FOLDER_ID)continue;
+   const data=await detail(env,row);
+   const credit=verifiedCloseCredit(row,data,history,rows,today());
+   if(!credit)continue;
+   const {posting,journalId}=data.postedRefund;
+   try{
+    await mutate(env,row,{email:'bank-reconciliation@system.invalid'},'settle',
+     {status:'closed',settlement_reference:credit.reference},
+     {source:'posted_refund',amount:row.total-row.actual,date:credit.date,reference:credit.reference,direction:'refund',bankId:credit.id,journalId},
+     null,[bank.setting_value,links?.setting_value??null,posting.setting_key,posting.setting_value,credit.reference]);
+   }catch(e){if(e.status!==409&&e.statusCode!==409)throw e;}
+   continue;
+  }
   const match=matchPjum({id,project,paymentDate:row.paid_date,paymentReference:row.payment_reference,advanceAmount:row.total},
    {id:'PJUM-WORKFLOW-'+row.id,parentUmId:id,project,actualAmount:row.actual,advanceAmount:row.total,submittedAt:r.report_date},
    history,financeProject,today());
@@ -568,9 +606,19 @@ export async function advancesRoute(req,env,u,ctx){
   const pages=body.pages||[{file_id:body.file_id,page:body.page}];
   if(!Array.isArray(pages)||pages.length<1||pages.length>3)fail(400,'Periksa 1-3 halaman sekaligus.');
   const keys=new Set();for(const p of pages){if(!p||typeof p.file_id!=='string'||!Number.isInteger(p.page)||p.page<1||p.page>100)fail(400,'Pilih bukti dan halaman 1-100.');const key=p.file_id+':'+p.page;if(keys.has(key))fail(400,'Halaman pemeriksaan berulang.');keys.add(key);}
-  const sources=await Promise.all(pages.map(async p=>{const file=await q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND id=? AND purpose='pjum'",row.id,p.file_id).first();if(!file||!['application/pdf','image/jpeg','image/png'].includes(file.mime))fail(400,'Pilih PDF atau gambar bukti PJUM.');if(file.pages&&p.page>file.pages)fail(400,'Halaman tidak ada pada bukti.');const cached=await q(env,'SELECT result FROM yg_advance_ocr WHERE request_id=? AND file_id=? AND page=?',row.id,file.id,p.page).first();return {...p,file,previous:cached?JSON.parse(cached.result):null,cached:cached&&!JSON.parse(cached.result).error&&JSON.parse(cached.result).receipt_number_engine==='header-crop-v1'&&String(JSON.parse(cached.result).receipt_no||'').trim()?JSON.parse(cached.result):null};}));
+  const fileRequests=new Map();
+  const sources=await Promise.all(pages.map(async p=>{
+   if(!fileRequests.has(p.file_id))fileRequests.set(p.file_id,q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND id=? AND purpose='pjum'",row.id,p.file_id).first());
+   const file=await fileRequests.get(p.file_id);
+   if(!file||!['application/pdf','image/jpeg','image/png'].includes(file.mime))fail(400,'Pilih PDF atau gambar bukti PJUM.');
+   if(file.pages&&p.page>file.pages)fail(400,'Halaman tidak ada pada bukti.');
+   const stored=await q(env,'SELECT result FROM yg_advance_ocr WHERE request_id=? AND file_id=? AND page=?',row.id,file.id,p.page).first();
+   const previous=stored?JSON.parse(stored.result):null;
+   const cached=previous&&!previous.error&&previous.receipt_number_engine==='header-crop-v1'&&String(previous.receipt_no||'').trim()?previous:null;
+   return {...p,file,previous,cached};
+  }));
   const pending=sources.filter(p=>!p.cached);if(!pending.length)return json(await detail(env,row));
-  const results=await Promise.all(pending.map(async p=>{const object=await env.MEDIA.get(p.file.storage_key);if(!object)fail(404,'Berkas bukti belum tersedia.');const raw=object.arrayBuffer?await object.arrayBuffer():await new Response(object.body).arrayBuffer();return {file_id:p.file_id,page:p.page,result:await scanReceipt(env,new Uint8Array(raw),p.file.mime,p.page,p.previous)};}));
+  const results=await scanBatch(env,pending);
   // The OCR result belongs to the immutable file and page, not to a draft revision.
   const at=now();
   for(let attempt=0;attempt<5;attempt++){
@@ -655,8 +703,8 @@ export async function advancesRoute(req,env,u,ctx){
   await proof(env,id,'settlement');if(amount(body.amount)!==Math.abs(row.total-row.actual))fail(400,'Nominal penyelesaian harus sama dengan selisih UM dan realisasi.');const settledDate=date(body.date);if(settledDate>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}))fail(400,'Tanggal penyelesaian tidak boleh di masa depan.');changes.settlement_reference=string(body.reference,160);Object.assign(snapshot,{amount:body.amount,date:settledDate,reference:changes.settlement_reference,direction:row.total>row.actual?'refund':'reimbursement'});
  }
  let updated=await mutate(env,row,u,action,changes,{...snapshot,note:changes.note||''},allocation);
- if(['report_submit','report_check'].includes(action)){
-  await autoApproveReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results);
+ if(['report_submit','report_check'].includes(action)||action==='report_approve'&&updated.status==='settlement'){
+  await autoApproveReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results,updated.id);
   updated=await read(env,row.id);
  }
  if(['submit','report_submit','report_check','approve'].includes(action)&&ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
