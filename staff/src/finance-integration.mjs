@@ -24,10 +24,17 @@ const pjumArchiveLinks=[
 ];
 
 // Document review only. A bundled email must never be posted as a single Mandiri expense.
+// Exclude external mail before matching. Never mutate source files or bank history.
+const externalMail=new Set(['19cd47d29218fae1','19cbe58780d72908','19c74dcde28d8c33']);
+export function externalArchive(r){
+ if(!['UM','PJUM'].includes(r.type))return false;
+ const source=r.sourceEmailId||r.source_email_id;
+ const link=String(r.documentUrl||r.document_url||'').match(/^https:\/\/mail\.google\.com\/mail\/u\/\d+\/#all\/([a-f0-9]+)$/i);
+ return externalMail.has(source)||externalMail.has(link?.[1])||
+  /^PJUM-2026-EMAIL-01[246]$/.test(r.id)||
+  [r.bank,r.bankName,r.bank_name,r.accountBank,r.project].some(v=>/\bBRKS\b/i.test(v||''));
+}
 const reviewedMail=new Map([
- ['PJUM-2026-EMAIL-012',['19cd47d29218fae1','YG_PF · UM 10/YG_PF/II/2026 · periksa bukti rinci dan setoran BRKS']],
- ['PJUM-2026-EMAIL-014',['19cbe58780d72908','YG_PF · dua PUM 07 dan 08/II/2026 · pisahkan sebelum rekonsiliasi rekening program']],
- ['PJUM-2026-EMAIL-016',['19c74dcde28d8c33','YG_PF · empat PJUM 01, 02, 03 bulan Januari dan 03 bulan Februari · periksa per dokumen']],
  ['MAIL-1A25BBA2C98F977A',['1a25bba2c98f977a','Revisi laporan APRIL Dayun · bukti KPB 2, bukan realisasi UM 01']]
 ]);
 export function reviewedCorrespondence(r){
@@ -35,24 +42,6 @@ export function reviewedCorrespondence(r){
  if(!entry||r.type!=='PJUM'||r.parentUmId||r.archiveCopyOf)return null;
  const exactLink=r.documentUrl==='https://mail.google.com/mail/u/0/#all/'+entry[0];
  if(r.sourceEmailId!==entry[0]&&(r.sourceEmailId||!exactLink))return null;
- if(r.id==='PJUM-2026-EMAIL-012'){
-  // Legacy archive labels this Gmail attachment as operational expenditure.
-  // The message and workbook identify a separate account. No Mandiri posting.
-  const original=(exactLink||r.sourceEmailId===entry[0])&&norm(r.title)==='pembelianperalatandanpersiapankegiatan';
-  const numbered=[r.code,r.umNumber,r.documentNumber].some(v=>norm(v)==='10ygpfii2026');
-  const advance=Number(r.advanceAmount||0);
-  if(r.workflowId||Number(r.actualAmount||r.amount)!==55610000||
-     ![0,55732000].includes(advance)||
-     (norm(r.umNumber)&&norm(r.umNumber)!=='10ygpfii2026')||
-     !(original||numbered||advance===55732000&&norm(r.project)==='ygpf'))return null;
-  // Mutasi Rekening BRKS YG, sheet 2026 rows 24/43. TrackFund PF rows
-  // 9/16 mirror the same movements. Never add either to Mandiri totals.
-  return {id:r.id,claim:false,account:'BRKS',fund:'YG_PF',number:'10/YG_PF/II/2026',
-   source:'https://mail.google.com/mail/u/0/#all/'+entry[0],
-   register:'https://docs.google.com/spreadsheets/d/1gXzCn76SqK4mFbZY4PUaUu1w4XpZZg0C/edit',
-   advance:5573200000,actual:5561000000,refund:12200000,
-   note:'YG_PF · BRKS · UM 10/YG_PF/II/2026 Rp55.732.000 pada 15 Feb 2026 · realisasi Rp55.610.000 · pengembalian Rp122.000 pada 10 Mar 2026 · sisa Rp0. Lembar 2026 baris 24 dan 43, TrackFund PF baris 9 dan 16.'};
- }
  if(isApproved(r))return null;
  return {id:r.id,note:entry[1],claim:r.id==='MAIL-1A25BBA2C98F977A'};
 }
@@ -258,7 +247,7 @@ function reviewedGroup(um,reports,history,list,project,total,issues){
 
 export function integrateFinance(archive,workflows,history,approvalEvents=[],decisions=new Map()){
  const approvalDates=new Map(approvalEvents.map(event=>[event.request_id,event.created_at]));
- const records=new Map(archive.map(raw=>{const r=financeRecord(raw);return [r.id,r];})),warnings=[];
+ const records=new Map(archive.filter(r=>!externalArchive(r)).map(raw=>{const r=financeRecord(raw);return [r.id,r];})),warnings=[];
  const official=new Map(),redirect=new Map(),linkedSources=new Set(workflows.map(r=>r.legacy_id).filter(Boolean));
  for(const [id,r]of records){
   if(r.type!=='UM'||!r.documentNumber||!/[/-].*20\d{2}/.test(r.documentNumber))continue;
@@ -488,16 +477,8 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
  const correspondence=[];
  for(const r of list.filter(r=>r.type==='PJUM'&&!r.archiveCopyOf&&!linked.has(r.parentUmId))){
   const reviewed=reviewedCorrespondence(r);
-  if(reviewed){
-   correspondence.push(reviewed);
-   if(r.id==='PJUM-2026-EMAIL-012'){
-    r.project='YG_PF · BRKS';
-    r.code='10/YG_PF/II/2026';
-   }
-  }
-  else warnings.push({id:r.id,reason:r.id==='PJUM-2026-EMAIL-012'
-   ?'Periksa arsip BRKS YG_PF, nomor UM, nominal dan sumber email. Jangan bukukan ke Mandiri.'
-   :'PJUM belum memiliki UM asal yang cocok.'});
+  if(reviewed)correspondence.push(reviewed);
+  else warnings.push({id:r.id,reason:'PJUM belum memiliki UM asal yang cocok.'});
  }
  const seen=new Set();
  for(const row of history?.rows||[]){if(!row.id||seen.has(row.id))throw Error('Identitas mutasi bank ganda.');seen.add(row.id);if(!Number.isSafeInteger(row.credit)||!Number.isSafeInteger(row.debit)||row.credit<0||row.debit<0)throw Error('Nominal mutasi bank tidak valid.');const g=group(row.project);g.cashIn+=row.credit;g.cashOut+=row.debit;}
@@ -539,7 +520,7 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
   await reconcileAdvanceDisbursements(env,history);
  }
  const workflows=workflowRows??(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
- const combined=mergeFinanceMetadata(archive,sourceMetadata?JSON.parse(sourceMetadata.setting_value):[]);
+ const combined=mergeFinanceMetadata(archive,sourceMetadata?JSON.parse(sourceMetadata.setting_value):[]).filter(r=>!externalArchive(r));
  if(history)history.refundAliases=await refundAliases(combined,history.rows||[]);
  if(history?.allocations.length)history.reviewedLinks=await reviewedArchiveLinks(combined,financeProject);
  const events=includeApprovalEvents?(await env.DB.prepare("SELECT request_id, created_at FROM yg_advance_events WHERE action='report_approve' ORDER BY version").all()).results:[];
