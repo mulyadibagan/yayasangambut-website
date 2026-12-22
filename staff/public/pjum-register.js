@@ -55,8 +55,9 @@ export function pjumRegister(workflows,integrated){
   const doc=um.emailEvidence?.driveReport;
   if(!doc||[...reports.values()].some(r=>r.source?.id===doc.id||r.url?.includes('/'+doc.fileId+'/')||
     (r.number===doc.number&&r.amount===doc.amount*100)))continue;
-  add({id:doc.id,number:doc.number,amount:doc.amount*100,date:doc.date,url:doc.url,status:'Dilaporkan via Drive'},
+  add({id:doc.id,number:doc.number,amount:doc.amount*100,date:doc.date,url:doc.url,status:integrated?.acerReference?.request===um.id&&integrated.acerReference.id===doc.id?'Selesai':'Dilaporkan via Drive'},
    {...um,number:doc.number,url:doc.url},doc.project,{id:doc.id,title:doc.title,submitter:doc.submitter});
  }
  return [...reports.values()].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''),'id')||String(a.number).localeCompare(String(b.number),'id'));
 }
+
