@@ -14,7 +14,7 @@ export async function applyAvailableCashDisplay(root){
  const start=summary.indexOf(' <div className="closing-total-saving">'),end=summary.indexOf(' <details><summary>Talangan dan catatan pemeriksaan',start);
  if(start<0||end<0)throw Error('Cash summary anchors missing');
  summary=summary.slice(0,start)+` <div className="closing-total-saving"><span>Total kas teralokasi <small>· saving umum + saving gaji + dana proyek{linked.pendingStaffCash ? " + alokasi tertunda" : ""}</small></span><strong>{money(cash.totalCash)}</strong></div>
- <details className="closing-calculation"><summary><span>Dasar pembagian saldo</span><span>Selisih {money(linked.bank-cash.totalCash)}</span></summary><p>Saving umum tersedia {money(cash.generalAvailable)} + saving gaji {money(linked.salaryReserve)} + dana proyek positif {money(cash.projectAvailable)}{linked.pendingStaffCash ? <> + alokasi tertunda {money(linked.pendingStaffCash)}</> : null} = {money(cash.totalCash)}.</p><p>Total saving tersedia (umum + gaji) {money(cash.savingAvailable)}. Talangan gaji sudah dikurangi dalam jurnal saving umum. Talangan proyek {money(cash.projectAdvance)} dikurangi satu kali untuk mendapatkan kas tersedia. Ketika penerimaan proyek sudah tercatat di mutasi dan dialokasikan ke proyek terkait, dana itu memulihkan talangannya terlebih dahulu; hanya sisanya menjadi dana proyek tersedia. Pengajuan atau janji pencairan belum menambah kas.</p></details>
+ <details className="closing-calculation"><summary><span>Dasar pembagian saldo</span><span>Selisih dua rekening {money((Math.round((liveBank?.combinedBank??linked.bank)*100)-Math.round(cash.totalCash*100))/100)}</span></summary><p>Saving umum tersedia {money(cash.generalAvailable)} + saving gaji {money(linked.salaryReserve)} + dana proyek positif {money(cash.projectAvailable)}{linked.pendingStaffCash ? <> + alokasi tertunda {money(linked.pendingStaffCash)}</> : null} = {money(cash.totalCash)}.</p><p>Total saving tersedia (umum + gaji) {money(cash.savingAvailable)}. Talangan gaji sudah dikurangi dalam jurnal saving umum. Talangan proyek {money(cash.projectAdvance)} dikurangi satu kali untuk mendapatkan kas tersedia. Ketika penerimaan proyek sudah tercatat di mutasi dan dialokasikan ke proyek terkait, dana itu memulihkan talangannya terlebih dahulu; hanya sisanya menjadi dana proyek tersedia. Pengajuan atau janji pencairan belum menambah kas.</p></details>
 `+summary.slice(end);
 
  summary=replace(summary,"import PendingStaffAllocation","import {useLiveBank} from './live-bank';\nimport PendingStaffAllocation");
@@ -27,6 +27,7 @@ export async function applyAvailableCashDisplay(root){
   ' const cash=availableCash(position,liveBank?.projects??a.projects);',
  ].join('\n');
  summary=summary.slice(0,cashAt)+liveSummary+summary.slice(cashAt+cashAnchor.length)
+  .replace(/POSISI KAS ·/g,'POSISI KAS · BINTARO PER')
   .replace(/\blinked\./g,'position.').replace(/\ba\.asOf\b/g,'(liveBank?.asOf??a.asOf)').replace(/\ba\.transactionCount\b/g,'(liveBank?.transactionCount??a.transactionCount)');
  let details=await read('app/fund-balance-details.tsx');
  details=replace(details,"import PendingStaffAllocation", "import {availableCash} from './available-cash.js';\nimport PendingStaffAllocation");
