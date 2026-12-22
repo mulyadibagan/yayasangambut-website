@@ -1,0 +1,26 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {archiveDownload} from '../src/finance-archive-download.mjs';
+test('archived files are restricted by role and source and cannot be addressed by object key',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec(`CREATE TABLE finance_files(id,filename,object_key,size_bytes,mime_type);
+ CREATE TABLE yg_donation_files(id,filename,storage_key,size,mime);
+ CREATE TABLE yg_advance_files(id,filename,storage_key,size,mime,request_id);
+ INSERT INTO finance_files VALUES('1','a<b.pdf','finance/old',3,'application/pdf'),('2','x','tasks/private',3,'image/png');
+ INSERT INTO yg_donation_files VALUES('d','b.jpg','donations/2',4,'image/jpeg');
+ INSERT INTO yg_advance_files VALUES('p','c.xlsx','advance-print/test',4,'application/octet-stream','r');`);
+ const env={DB:{prepare(sql){const s=db.prepare(sql);return {all:()=>({results:s.all()}),bind:id=>({first:()=>s.get(id)})}}},MEDIA:{get:()=>({size:3,body:'abc'})}};
+ const user={role:'admin',email:'mulyadi@yayasangambut.org'};
+ const call=(path,u=user,method='GET')=>archiveDownload(new Request('https://finance.yayasangambut.org/finance/controls?archive='+path,{method}),env,u);
+ assert.equal((await call('list',{})).status,403);
+ assert.equal((await call('legacy&id=1',{...user,disabled:true})).status,403);
+ assert.equal((await call('list',user,'POST')).status,405);
+ const list=await (await call('list')).text();
+ assert.match(list,/a&lt;b.pdf/);assert.match(list,/advances\/api\/r\/files\/p/);assert.doesNotMatch(list,/tasks|finance\/old|legacy&amp;id=2/);
+ const file=await call('legacy&id=1');assert.match(file.headers.get('Content-Disposition'),/^attachment/);assert.equal(await file.text(),'abc');
+ assert.equal((await call('legacy&id=2')).status,404);
+ assert.equal((await call('donation&id=d')).status,503);
+ assert.equal((await call('__proto__')).status,404);
+ db.close();
+});

@@ -111,7 +111,7 @@ export async function payrollRoute(req,env,u,ctx){
   const file=await q(env,'SELECT * FROM yg_payroll_documents WHERE request_id=?',r.id).first();if(!file)fail(404,'PDF final belum tersedia untuk pengajuan ini.');
   const object=await env.MEDIA.get(file.object_key);if(!object)fail(404,'PDF belum dapat dibaca.');
   const bytes=new Uint8Array(await object.arrayBuffer());if(await pdfHash(bytes)!==file.sha256)fail(503,'Pemeriksaan dokumen gagal.');
-  return new Response(bytes,{headers:{'Content-Type':'application/pdf','Content-Disposition':'inline; filename="'+file.filename+'"','Cache-Control':'no-store'}});
+  return new Response(bytes,{headers:{'Content-Type':'application/pdf','Content-Disposition':(url.searchParams.get('download')==='1'?'attachment':'inline')+'; filename="'+file.filename+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
  }
  const reviewPage=path.match(/^\/finance\/payroll\/review\/([a-f0-9-]{36})$/);
  if(reviewPage&&req.method==='GET'){

@@ -227,9 +227,14 @@ test('uncertain email response stays pending and cannot falsely claim success',a
 
 test('approved PDF is immutable, private and identical to the email attachment after payment',async()=>{
  const {env}=await setup();bindSource(env);let a=await approve(env);
- const getPdf=who=>worker.fetch(new Request(origin+'/finance/payroll/pdf/'+a.id,{headers:{Cookie:'__Host-yg-session='+who}}),env);
+ const getPdf=(who,suffix='')=>worker.fetch(new Request(origin+'/finance/payroll/pdf/'+a.id+suffix,{headers:{Cookie:'__Host-yg-session='+who}}),env);
  assert.equal((await getPdf('other')).status,403);
- const before=new Uint8Array(await (await getPdf('director')).arrayBuffer());
+ const preview=await getPdf('director');assert.match(preview.headers.get('Content-Disposition'),/^inline;/);
+ const before=new Uint8Array(await preview.arrayBuffer());
+ const download=await getPdf('director','?download=1');
+ assert.match(download.headers.get('Content-Disposition'),/^attachment;/);
+ assert.deepEqual(new Uint8Array(await download.arrayBuffer()),before);
+ assert.equal((await getPdf('other','?download=1')).status,403);
  assert.equal(await pdfHash(before),a.document.sha256);assert.equal((await PDFDocument.load(before)).getPageCount(),1);
  a=await proof(env,a);await call(env,'/'+a.id+'/payments','finance','POST',payment(a),201);
  assert.deepEqual(new Uint8Array(await (await getPdf('finance')).arrayBuffer()),before);

@@ -1,3 +1,4 @@
+import {archiveDownload} from './finance-archive-download.mjs';
 import {correctCoaching,coachingId,coachingCorrection} from './advances.mjs';
 import {penabuluPlan,revisionPanel} from './penabulu-revision.mjs';
 import {schedule,annualPanel,closeAnnual} from './finance-annual.mjs';
@@ -180,6 +181,7 @@ const escape=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').rep
 const revision='SELECT coalesce(max(seq),0) AS rev FROM yg_book_log';
 export async function controls(req,env,user,owner,read){
  const db=env.DB,url=new URL(req.url);
+ if(url.searchParams.has('archive'))return archiveDownload(req,env,user);
  const reply=(message,status)=>new Response(message,{status,headers:{'Cache-Control':'private, no-store'}});
  if(req.method!=='GET'&&(req.method!=='POST'||!owner||req.headers.get('Origin')!==env.APP_ORIGIN))return reply('Akses ditolak',403);
  await install(db);
@@ -288,7 +290,7 @@ export async function controls(req,env,user,owner,read){
  return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>Kontrol pembukuan YG</title><style>body{max-width:980px;margin:3% auto;padding:16px;color:#153b37;font:16px/1.55 system-ui}a{color:#00675b}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}input,button,select{font:inherit;padding:8px;margin:5px}button{background:#00584c;color:white;border:0}section{overflow:auto}</style>
  <a href="/finance/journal">Jurnal</a> · <a href="/finance/journal?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a>
- <h1>Kontrol pembukuan YG</h1><a href="#pjums">Pencocokan PJUM dan arsip terkait</a><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
+ <h1>Kontrol pembukuan YG</h1>${owner?'<p><a href="/finance/controls?archive=list">Arsip lampiran</a></p>':''}<a href="#pjums">Pencocokan PJUM dan arsip terkait</a><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
  ${waiting.length?`<section id="tenggat-pjum"><h2>Pemeriksaan PJUM</h2>
  <p>Pengingat dikirim sekali setelah 24 jam. Setelah 48 jam sistem memeriksa bukti, mutasi, akun dan duplikasi sebelum menyetujui dan membukukan realisasi.</p>
  <table><tr><th>Laporan</th><th>Menunggu</th><th>Pengingat Riena</th><th>Tahap</th></tr>${waiting.map(w=>{

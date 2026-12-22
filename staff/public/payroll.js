@@ -75,6 +75,9 @@ function render(r){
 
  $('#cancel-request').hidden=!r||r.status==='cancelled'||r.paid>0;
  $('#cancellation-notice').hidden=r?.status!=='cancelled';$('#cancellation-notice').textContent=r?.cancelled_at?'Dibatalkan oleh '+r.cancelled_by+' · '+date(r.cancelled_at)+'. Alasan: '+r.cancellation_reason+'. Riwayat tetap tersimpan.':'';
+ const downloadPdf=$('#download-approved-pdf');
+ downloadPdf.hidden=!r?.document||r.status==='cancelled';
+ if(downloadPdf.hidden)downloadPdf.removeAttribute('href');else downloadPdf.href='/finance/payroll/pdf/'+r.id+'?download=1';
  $('#approved-pdf').hidden=!r?.document||r.status==='cancelled';$('#approved-pdf').href=r?'/finance/payroll/pdf/'+r.id:'#';
  const notification=r?.notification;$('#email-status').hidden=!notification;$('#retry-email').hidden=!notification||['sent','cancelled'].includes(notification.status);
  $('#email-result').textContent=notification?notification.status==='cancelled'?'Dihentikan karena pengajuan dibatalkan.':notification.status==='sent'?'Terkirim dan terverifikasi · '+date(notification.sent_at):notification.status==='failed'?'Belum terkonfirmasi setelah beberapa percobaan. '+notification.error:notification.status==='sending'?'Sedang mengirim email.':'Email dalam antrean pemeriksaan otomatis. '+(notification.error||''):'';
