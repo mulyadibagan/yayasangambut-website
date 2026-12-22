@@ -135,8 +135,20 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
    continue;
   }
   if(!fund)continue;
-  if(fund==='YG'){item.reason='Operasional · pastikan klasifikasi beban, pembayaran di muka atau aset';continue}
-  if(fund==='RESTO'){item.reason='Cek gabungan · tanggal laporan mendahului pencairan. Periksa periode.';continue}
+  if(fund==='YG'||fund==='RESTO'){
+   const advice={
+    3:'Hosting 12 bulan · periksa alokasi SPMCLS versus YG dan beban dibayar di muka',
+    6:'Sewa kantor · periksa periode kontrak dan beban dibayar di muka',
+    135:'Notebook Lenovo · periksa register aset dan akun 1201 sebelum realisasi',
+    70:'Restorasi · laporan 9 Juni mendahului pembayaran gabungan 11 Juni. Periksa periode dan bagian UM'
+   };
+   const payments=entries.filter(e=>bankId(e)==='2026:'+paid&&e.credit===bank&&e.debit===account&&e.amount===r.amount);
+   const e=payments[0];
+   item.reason=advice[paid]+(payments.length===1&&e.posted&&documents.get(e)?.size&&(!e.requestId||e.requestId===r.id)?
+    ' · Pencairan '+e.source+' · '+e.project+' sudah tercatat. Jangan ulangi pencairan.':
+    ' · Verifikasi bukti dan jurnal pencairan terlebih dahulu.');
+   continue;
+  }
   const check=(index,amount,dr,cr)=>{
    const candidates=entries.filter(e=>bankId(e)==='2026:'+index);
    const e=candidates[0];
