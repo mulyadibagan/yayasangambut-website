@@ -8,7 +8,7 @@ type Entry={index:number;date:string;description:string;debit:number;credit:numb
 type StaffLine={id:string;name:string;wage:number;position:number;opening:number;allocation:number;paid:number;usage:number;due:number;thr:number;review:boolean;free:number;through:string|null;end?:string};
 type StaffPlan={month:string;rows:StaffLine[];obligation:number;reserve:number;free:number};
 type Audit={gap:number|null;book:number|null;count:number;remaining:number;transfers:{from:string;value:number}[];problems:string[]};
-type Snapshot={audit?:Audit|null;payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number;bookedAdvance?:number}[]};
+type Snapshot={combinedBank?:number;pekanbaruDate?:string;pekanbaruCount?:number;extraSaving?:{date:string;description:string;source:string;amount:number}[];audit?:Audit|null;payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number;bookedAdvance?:number}[]};
 export const SavingContext=createContext<Snapshot|null>(null);
 export function useSavingSnapshot(){
  return useRegisterFeed<Snapshot|null>('/finance/bank/api?view=saving-detail',null,true);
@@ -21,21 +21,22 @@ export function LiveSaving({children}:{children:ReactNode}){
  const archive=<details><summary>Arsip perhitungan saat penerbitan · saldo historis</summary>{children}</details>;
  if(!data)return <><p role="status">Menunggu register Mandiri. <a href="/finance/bank">Buka lembar kas</a></p>{archive}</>;
  const cash=availableCash(data,data.projects);
- const rows=data.entries.map(e=>({...e,sen:(e.bankAllocations??e.allocations??[]).reduce((sum,a)=>a.bucket==='YG'?sum+Math.round(a.amount*100):sum,0)}))
+ const mainRows=data.entries.map(e=>({...e,sen:(e.bankAllocations??e.allocations??[]).reduce((sum,a)=>a.bucket==='YG'?sum+Math.round(a.amount*100):sum,0)}))
  .filter(e=>e.sen&&String(e.description).toLowerCase().includes(search.trim().toLowerCase())).reverse();
+ const rows=[...(data.extraSaving??[]).filter(r=>r.description.toLowerCase().includes(search.trim().toLowerCase())).map(r=>({index:r.source,description:r.description,date:r.date,sen:Math.round(r.amount*100)})).reverse(),...mainRows];
  const incoming=rows.reduce((s,e)=>s+Math.max(0,e.sen),0);
  const outgoing=rows.reduce((s,e)=>s+Math.max(0,-e.sen),0);
  return <div style={{minWidth:0,overflowWrap:'anywhere'}}>
  <h2>Saving umum YG tersedia</h2><strong>{money(cash.generalAvailable)}</strong>
- <p>Per {data.asOf} · {data.transactionCount} mutasi Mandiri · <a href="/finance/journal?view=rekonsiliasi-bank&mutasi=semua">Periksa jurnal</a></p>
+ <p>Bintaro per {data.asOf} · {data.transactionCount} mutasi {data.pekanbaruDate&&<> · Pekanbaru per {data.pekanbaruDate} · {data.pekanbaruCount} mutasi</>} · <a href="/finance/journal?view=rekonsiliasi-bank&mutasi=semua">Periksa jurnal</a></p>
  <p>Talangan proyek belum kembali {money(cash.projectAdvance)}. Saldo tersedia sudah memperhitungkan transfer talangan yang dibukukan.</p>
- {Math.round(cash.totalCash*100)!==Math.round(data.bankClosing*100)&&<p role="alert">Periksa selisih alokasi terhadap saldo Mandiri.</p>}
+ {Math.round(cash.totalCash*100)!==Math.round((data.combinedBank??data.bankClosing)*100)&&<p role="alert">Periksa selisih alokasi terhadap saldo Mandiri.</p>}
  <h3>Mutasi bank Saving Umum</h3>
  <p>Alokasi internal memengaruhi saldo tersedia secara terpisah. PJUM tidak menambah pengeluaran bank.</p>
  <label>Cari uraian <input type="search" style={{maxWidth:'100%'}} value={search} onChange={e=>setSearch(e.target.value)}/></label>
  <p>{rows.length} mutasi · Masuk {money(incoming/100)} · Keluar {money(outgoing/100)} · Neto {money((incoming-outgoing)/100)}</p>
  {rows.map(e=><div key={e.index} style={{display:'flex',flexWrap:'wrap',gap:8,padding:'10px 0',borderBottom:'1px solid #ccdcd5'}}>
- <div style={{flex:'1 1 230px'}}><a href={'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+data.asOf.slice(0,4)+':'+e.index}>{e.date}</a><br/>{e.description}</div>
+ <div style={{flex:'1 1 230px'}}><a href={typeof e.index==='string'?'/finance/journal/pekanbaru#'+encodeURIComponent(e.index):'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+data.asOf.slice(0,4)+':'+e.index}>{e.date}</a><br/>{e.description}</div>
  <strong>{e.sen>0?'Masuk':'Keluar'} {money(Math.abs(e.sen)/100)}</strong></div>)}
  {archive}</div>;
 }
@@ -88,7 +89,7 @@ export function SavingChecks(){
  const labels:Record<string,string>={YG:'Saving umum YG',ARC3:'Aramco III',SPMCLS:'SPM-CLS'};
  return <>
   <div className="recon-checks">
-   <div><b>Buku Besar · 1102</b><span>{audit.book===null?'Belum tersedia':money(audit.book)}</span></div>
+   <div><b>Buku Besar · 1102 + 1102.02</b><span>{audit.book===null?'Belum tersedia':money(audit.book)}</span></div>
    <div><b>Mutasi Mandiri</b><span>{audit.count} transaksi · {audit.remaining} perlu ditelusuri</span></div>
    <div><b>Rincian gaji &amp; proyek</b><span>{ok?'Cocok':'Perlu diperiksa'}</span></div>
    <div><b>Sumber aktif terhadap bank</b><span>{ok?'Cocok':'Perlu diperiksa'} · Selisih {audit.gap===null?'belum tersedia':money(audit.gap)}</span></div>
