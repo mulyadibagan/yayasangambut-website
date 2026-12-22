@@ -1,3 +1,4 @@
+import {schedule,annualPanel,closeAnnual} from './finance-annual.mjs';
 import {reviewReports,renderReview} from './finance-pjum-review.mjs';
 const bank='1102 · Bank';
 const identity=id=>/^20\d\d:\d+(?::\d+)?$/.test(id||'')?id.split(':').slice(0,2).join(':'):'';
@@ -180,7 +181,10 @@ export async function controls(req,env,user,owner,read){
  const months=[...new Set(rows.map(r=>r.date?.slice(0,7)).filter(m=>/^20\d\d-(0[1-9]|1[012])$/.test(m)))].sort().reverse();
  const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date()).slice(0,7);
  const closed=(await db.prepare('SELECT * FROM yg_close ORDER BY month DESC').all()).results;
- const eligible=m=>months.includes(m)&&!rows.some(r=>r.glReference&&r.date.slice(0,7)===m)&&m<current&&!issues.some(x=>x.month?x.month===m:!x.year||x.year===m.slice(0,4))&&!closed.some(x=>x.month===m);
+ const annual=schedule(entries);
+ const due=m=>annual.filter(x=>x.line.date.slice(0,7)===m);
+ for(const x of annual)if(!months.includes(x.line.date.slice(0,7))&&rows.some(r=>r.date?.slice(0,4)===x.line.date.slice(0,4)))months.push(x.line.date.slice(0,7));
+ const eligible=m=>months.includes(m)&&!due(m).some(x=>x.error)&&(!due(m).length||!issues.some(x=>!x.year||x.year===m.slice(0,4)))&&!rows.some(r=>r.glReference&&r.date.slice(0,7)===m)&&m<current&&!issues.some(x=>x.month?x.month===m:!x.year||x.year===m.slice(0,4))&&!closed.some(x=>x.month===m);
  if(req.method==='POST'){
   const data=await req.formData(),m=data.get('month');
   if(data.get('action')==='pjums'){
@@ -207,6 +211,15 @@ export async function controls(req,env,user,owner,read){
    return new Response(null,{status:303,headers:{Location:url.pathname+'#pjums'}});
   }
   if(!eligible(m)||data.get('confirm')!==m||data.get('rev')!==String(rev))return reply('Periksa periode, temuan dan versi data.',409);
+  if(due(m).length){
+   try{
+    await closeAnnual(db,m,user.email,entries.filter(e=>e.date?.startsWith(m+'-')).length,rev,due(m).filter(x=>!x.posted).map(x=>x.line));
+   }catch(error){
+    if(!/malformed JSON|UNIQUE constraint|YG_LOCK|YG_DUP/i.test(error.message))throw error;
+    return reply('Periksa versi data, kunci periode dan jurnal tahunan. Muat ulang.',409);
+   }
+   return new Response(null,{status:303,headers:{Location:url.pathname}});
+  }
   const result=await db.prepare(`INSERT OR IGNORE INTO yg_close(month,actor,total) SELECT ?,?,? WHERE (?)=(${revision})`)
    .bind(m,user.email,entries.filter(e=>e.date?.startsWith(m+'-')).length,rev).run();
   if(!result.meta.changes)return reply('Data berubah. Muat ulang.',409);
@@ -240,6 +253,7 @@ export async function controls(req,env,user,owner,read){
   <table><tr><th>Mutasi</th><th>Tanggal</th><th>Kas proyek</th><th>Arus Rp</th><th>Baris dan kode GL</th></tr>${list.map(r=>'<tr><td>'+escape(r.id)+'</td><td>'+escape(r.date)+'</td><td>'+escape(r.project)+'</td><td>'+amount(r.credit-r.debit)+'</td><td>'+escape(r.glReference.label)+(r.glReference.dateNote?" · "+escape(r.glReference.dateNote):"")+(r.glReference.checkDate?' · cek tanggal':'')+'</td></tr>').join('')}</table></details>`;
  }).join('')}</section>
  ${renderReview(reviews,register?.correspondence||[],owner,rev,closed)}
+ ${annualPanel(annual,n=>'Rp'+(n/100).toLocaleString('id-ID',{minimumFractionDigits:2}))}
  <h2>Tutup buku</h2><p>Penguncian berlaku pada jurnal tersimpan, baris Mandiri dan saldo awal tahun terkait. Tidak ada pembukaan ulang melalui halaman ini.</p>
  ${owner&&months.some(eligible)?`<form method="post"><input type="hidden" name="rev" value="${rev}"><select name="month" required><option value="">Pilih bulan</option>${months.filter(eligible).map(m=>'<option>'+m+'</option>').join('')}</select><label>Ketik ulang bulan <input name="confirm" required placeholder="YYYY-MM"></label><button>Kunci bulan</button></form>`:''}
  ${closed.map(c=>`<p>${escape(c.month)} · ${escape(c.actor)} · ${escape(c.stamp)} UTC · ${c.total} baris</p>`).join('')}
