@@ -1,3 +1,4 @@
+import {auditSheet,auditUrl,brksReference} from './finance-pjum-review.mjs';
 import {attachEmailEvidence} from './um-email-evidence.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
 import {preciseOpening} from './opening-precision.mjs';
@@ -1453,6 +1454,23 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
     ? '/finance/journal?project=Piutang#pelunasan-piutang' : '/finance/journal?view=jurnal&status=posted#'+encodeURIComponent(entry.source), url.origin);
   const transferNote=internal.warning?'<p role="alert">'+escape(internal.warning)+'</p>':
     shown.some(e=>e.internalCloseout)?'<p class="note">Dana internal · Mutasi alokasi dari Lembar Kas. Kedua sisi memakai satu nomor jurnal. Saldo Mandiri dan total dana tetap. <a href="/finance/bank">Riwayat pemindahan ↗</a></p>':'';
+  // Keep audit references separate from the posted ledger and opening balances.
+  const historic=[];
+  if(!accountName&&!from&&!through&&(isLedger||status==='posted')){
+    for(const p of data.projects){
+      if(projectId&&projectId!==p.id)continue;
+      for(const r of p.requests)for(const report of r.reports||[]){
+        const sheet=auditSheet(r,report,p.id);
+        if(!sheet)continue;
+        const conflict=postedEntries.some(e=>e.reports?.some(y=>y.id===report.id)||
+          e.source==='JV-PJUM-'+report.id||(e.stage==='Realisasi PJUM'&&e.requestId===r.id));
+        historic.push(`<li><a href="/finance/controls#report-${encodeURIComponent(report.id)}">${escape(p.id)} · ${escape(report.number||report.id)}</a> · ${money(report.amount)} · ${escape(sheet)}${conflict?' · Periksa jurnal terkait':''}</li>`);
+      }
+    }
+  }
+  const brks=(!projectId&&!accountName&&!from&&!through&&(isLedger||status==='posted'))?
+    brksReference(data.correspondence?.find(r=>r.account==='BRKS')):'';
+  const archivePanel=(brks?`<details><summary>Kas YG_PF · rekening terpisah dari Mandiri</summary>${brks}</details>`:'')+(historic.length?`<details><summary>Referensi PJUM audit 2025 (${historic.length})</summary><p>Arsip ini tidak menambah saldo atau beban tahun berjalan. <a href="${auditUrl}">Buka buku besar audit 2025</a></p><ul>${historic.join('')}</ul></details>`:'');
   const heading = isLedger ? 'Buku Besar' : 'Jurnal Umum';
   if (isLedger) {
     const eligible = opened ? selected.filter(inYear) : selected;
@@ -1477,7 +1495,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       <tbody><tr><th colspan="5" scope="row">${opened ? 'Saldo awal periode' : 'Mutasi sebelum periode'}</th><td>${opening}</td></tr>${rows}</tbody>
       <tfoot><tr><th colspan="5" scope="row">${opened ? 'Saldo akhir berdasarkan jurnal dibukukan' : 'Mutasi kumulatif akhir periode'}</th><td>${netMovement(debit,credit)}</td></tr></tfoot></table></div></details>`;
     }).join('');
-    return `<section><h2>${heading}</h2>${effectiveOpening?.precisionNote ? "<p>"+escape(effectiveOpening.precisionNote)+"</p>" : ""}<p class="note">${opened ? 'Saldo awal '+escape(year)+' digabungkan dengan jurnal yang sudah dibukukan. Lihat <a href="?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a> untuk membandingkan saldo bank.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
+    return `<section><h2>${heading}</h2>${archivePanel}${effectiveOpening?.precisionNote ? "<p>"+escape(effectiveOpening.precisionNote)+"</p>" : ""}<p class="note">${opened ? 'Saldo awal '+escape(year)+' digabungkan dengan jurnal yang sudah dibukukan. Lihat <a href="?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a> untuk membandingkan saldo bank.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
       ${filter}${transferNote}${contents || '<p class="note">Belum ada jurnal dibukukan untuk pilihan ini.</p>'}</section>`;
   }
   const batchRows = shown.filter(entry => entry.staffBatch);
@@ -1506,7 +1524,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       <td>${escape(entry.project)}</td><td>${labels[statusOf(entry)]}</td><td class="amount">${money(entry.amount)}</td></tr>`;
   }).join('');
   const total = shown.reduce((sum,entry)=>sum+entry.amount,0);
-  return `${canPost ? manualJournalForm(projects, escape, statements, used) : ''}${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${filter}${transferNote}<div class="table-wrap"><table>
+  return `${canPost ? manualJournalForm(projects, escape, statements, used) : ''}${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${archivePanel}${filter}${transferNote}<div class="table-wrap"><table>
     <thead><tr><th>Tanggal transaksi</th><th>Nomor jurnal</th><th>Uraian</th><th>Proyek</th><th>Status</th><th>Nominal per sisi</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="6">Belum ada entri untuk pilihan ini.</td></tr>'}</tbody>
     <tfoot><tr><th scope="row" colspan="5">Total per sisi</th><td>${money(total)}</td></tr></tfoot></table></div></section>`;

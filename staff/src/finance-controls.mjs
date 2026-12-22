@@ -90,7 +90,7 @@ export function inspect(rows,entries,documents,project=x=>x,register={}){
  }
  for(const p of register.projects||[])for(const r of p.requests){
   for(const report of r.reports||[]){
-   if(report.approved&&!checkedReports.get(report.id)?.journal&&!checkedReports.get(report.id)?.settled){
+   if(report.approved&&!checkedReports.get(report.id)?.auditSheet&&!checkedReports.get(report.id)?.journal&&!checkedReports.get(report.id)?.settled){
     flag(report.date||report.approvalDate,report.number,'PJUM disetujui, periksa jurnal realisasi');
     issues.at(-1).report=report.id;
    }
