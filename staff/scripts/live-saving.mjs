@@ -10,7 +10,7 @@ export async function installLiveSaving(root){
  };
  let w=await read('reconciliation-workspace'),d=await read('fund-balance-details');
  if(w.includes('useSavingSnapshot'))return;
- w=patch(w,'import PendingStaffAllocation',"import {useSavingSnapshot,SavingContext,SavingChecks} from './live-saving';\nimport PendingStaffAllocation");
+ w=patch(w,'import PendingStaffAllocation',"import {useSavingSnapshot,SavingContext,SavingChecks,RegisterEvidence} from './live-saving';\nimport PendingStaffAllocation");
  w=patch(w,' const linked=linkedSystemPosition(salaryRows);',` const bankSnapshot=useSavingSnapshot();
  const archivedPosition=linkedSystemPosition(salaryRows);
  const linked=bankSnapshot?{...archivedPosition,...bankSnapshot,bank:bankSnapshot.bankClosing,ygAdvance:bankSnapshot.staffAdvance}:archivedPosition;`);
@@ -26,6 +26,13 @@ export async function installLiveSaving(root){
    '{money(bankSnapshot?.combinedBank ?? linked.bank)}</b>'+
    '{bankSnapshot?.pekanbaruDate && <small>Bintaro {bankSnapshot.asOf} · Pekanbaru {bankSnapshot.pekanbaruDate}</small>}');
  w=w.replace(/(>\s*MANDIRI · )/i,'>Mandiri Bintaro · ');
+ // Historical document labels cannot certify the present journal or original receipts.
+ w=w.replaceAll('Belum final · ada bukti dan alokasi terbuka','Verifikasi isi bukti belum final')
+    .replaceAll('Verifikasi belum menyeluruh','Cek dokumen sumber per mutasi')
+    .replaceAll('Catatan pemeriksaan lengkap','Catatan historis · status saat pencatatan')
+    .replaceAll('Dokumen belum tertaut','Arsip awal · lihat bukti jurnal')
+    .replace(/(<h2[^>]*>Transaksi (?:&amp;|&) bukti<\/h2>)/i,'$1<RegisterEvidence />')
+    .replaceAll('transaksi cocok dengan register mutasi','transaksi Bintaro cocok dengan register mutasi');
  // Replace the archived diagnostics together, preserving opening notes and evidence.
  if(w.includes('Hasil pemeriksaan')){
   const {parse}=await import('@babel/parser');
