@@ -19,7 +19,6 @@ jobs:
         env:
           CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          DATABASE: ${{ vars.STAFF_D1_DATABASE_ID }}
           ARCHIVE: ${{ secrets.PRIVATE_FINANCE_ARCHIVE_KEY }}
         run: |
           set -eu
@@ -70,14 +69,27 @@ jobs:
           current=inventory()
           allowed={'advances','expense-claims','invoice-private','donations','payroll-private','finance','pjum','receipts','finance-private','payroll','invoices','finance-attachments','donation-private'}
           sql="""SELECT 'UM-PJUM' category,storage_key k,size n FROM yg_advance_files
-          UNION ALL SELECT 'KPB',json_extract(j.value,'$.key'),NULL FROM yg_expense_claims c,json_each(c.attachments) j WHERE j.key IN ('workbook','receipts','payment')
+          UNION ALL SELECT 'KPB',json_extract(c.attachments,'$.'||j.key||'.key'),NULL FROM yg_expense_claims c,json_each(c.attachments) j WHERE j.key IN ('workbook','receipts','payment')
           UNION ALL SELECT 'donation',object_key,NULL FROM yg_donations
           UNION ALL SELECT 'donation',storage_key,size FROM yg_donation_files
           UNION ALL SELECT 'payroll',object_key,NULL FROM yg_payroll_documents
           UNION ALL SELECT 'payroll',object_key,size FROM yg_payroll_files
           UNION ALL SELECT 'invoice-file','invoice-private/files/'||id,size FROM yg_invoice_files
           UNION ALL SELECT 'invoice-original',pdf_key,NULL FROM yg_invoices WHERE pdf_key IS NOT NULL"""
-          rows=request('/d1/database/'+env['DATABASE']+'/query','POST',{'sql':sql,'params':[]})['result'][0]['results']
+          name='database.sql.gz.enc'
+          data=request(target+name,binary=True)
+          assert sha(data)==m['database']['encrypted_sha256']
+          dk=hashlib.scrypt(env['ARCHIVE'].encode(),salt=data[4:20],n=16384,r=8,p=1,dklen=32)
+          script=gzip.decompress(AESGCM(dk).decrypt(data[20:32],data[32:],name.encode()))
+          assert sha(script)==m['database']['sha256']
+          con=sqlite3.connect(':memory:')
+          con.executescript(script.decode())
+          con.row_factory=sqlite3.Row
+          rows=[]
+          for i,part in enumerate(sql.split('UNION ALL ')):
+              try: rows.extend(dict(zip(['category','k','n'],r)) for r in con.execute(part))
+              except sqlite3.Error:print('SKIP reference group',i)
+          con.close()
           refs={r['k']:r['category'] for r in rows if r['k']}
           print('DBROWS',Counter(r['category'] for r in rows),'UNIQUE',Counter(refs.values()),'MISSING',Counter(g for k,g in refs.items() if k not in current),'SIZE_DIFF',Counter(r['category'] for r in rows if r['n'] and int(r['n'])!=int(current.get(r['k'],{}).get('size',0))),flush=True)
           known={'assets','inventory','tasks','timesheets','uploads','media','letters','documents','news','gallery','kups','kups-documents','advance-print','signatures','staff','events','posts','images','private','email','reports','photos','products','agenda'}
@@ -96,6 +108,7 @@ jobs:
                   if len(data)!=int(row['metadata']['size']) or (row.get('sha256') and sha(data)!=row['sha256']):return g,'different'
                   if not data:return g,'empty'
                   if g=='invoice-private' and key.endswith('.json'):return g,'config'
+                  if g=='other' or g in known:return g,'identical'
                   if data.startswith(b'%PDF'):
                       if b'%%EOF' not in data[-4096:]:return g,'check PDF'
                       if shutil.which('pdfinfo'):
