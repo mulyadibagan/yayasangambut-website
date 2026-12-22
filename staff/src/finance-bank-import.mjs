@@ -7,7 +7,7 @@ import {sheetReport} from './finance-sheet.mjs';
 import {disbursement,reconcileSplit} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
 import {financeProject} from './finance-integration.mjs';
-import {pkuEntries,overlayProjects,businessDelta} from './pku-ledger.mjs';
+import {statementKey,pkuEntries,overlayProjects,businessDelta} from './pku-ledger.mjs';
 import {projectRegister} from './project-register.mjs';
 import {financeCashConsistency} from './finance-cash-consistency.mjs';
 import {readAramco} from './aramco-register.mjs';
@@ -235,6 +235,16 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const summary=activitySummary({project,activities,config,requests,records:docs.records,
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
    return response({...summary,asOf:closing.asOf});
+  }
+  if(view==='bank-balances'){
+   if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
+   const record=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',statementKey).first();
+   const rows=record?JSON.parse(record.setting_value).rows:[];
+   const last=rows.at(-1);
+   const bintaro=closing.bankClosing,pekanbaru=last?.balance;
+   if(!Number.isFinite(bintaro)||!Number.isFinite(pekanbaru)||!last?.date)fail(409,'Register kedua rekening belum lengkap.');
+   return response({bintaro,pekanbaru,total:(Math.round(bintaro*100)+Math.round(pekanbaru*100))/100,
+    bintaroDate:closing.asOf,pekanbaruDate:last.date,pending:rows.filter(row=>!row.source).length});
   }
   if(view==='finance-consistency'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');

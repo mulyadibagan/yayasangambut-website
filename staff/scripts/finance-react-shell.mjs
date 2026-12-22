@@ -1,4 +1,4 @@
-import {readFile,writeFile,copyFile,mkdir} from 'node:fs/promises';
+import {readdir,readFile,writeFile,copyFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {prepareAprilCash} from './finance-april-cash.mjs';
 
@@ -35,5 +35,11 @@ export async function applyFinanceReactShell(root){
  await writeFile(resolve(root,'app/finance-staff-tools.tsx'),`import Disbursement from "./disbursement";\nexport default function FinanceStaffTools(){return <><nav className="yg-finance-tools" aria-label="Layanan Finance"><a className="yg-finance-portal" href="/">← Portal staf YG</a><div><a href="/finance/bank">Lembar Kas</a><a href="/finance/donations">Donasi</a><a href="/finance/invoices">Invoice</a><a href="/finance/advances">Pengajuan UM &amp; PJUM</a><a href="/finance/journal">Jurnal &amp; Buku Besar</a><a href="/finance/payroll">Pengajuan gaji</a><a href="/finance/email-sync">Sinkronisasi email <span aria-hidden="true">↗</span></a></div></nav><Disbursement /></>;}`);
  await copyFile(new URL('../public/finance-shell.css',import.meta.url),resolve(root,'app/finance-staff-shell.css'));
  await writeFile(dashboard,page.replace(/src="\/logo-yayasan-gambut\.png"\s+alt="Logo Yayasan Gambut"/g,'src="/brand/yayasan-gambut-logo.png" alt="Logo Yayasan Gambut" style={{width:46,height:46,objectFit:"contain"}}'));
+ // The original single-register card reconciles Bintaro only.
+ for(const name of await readdir(resolve(root,'app'))){
+  if(!name.endsWith('.tsx'))continue;
+  const file=resolve(root,'app',name),tsx=await readFile(file,'utf8');
+  if(tsx.includes('Saldo rekening Mandiri'))await writeFile(file,tsx.replaceAll('Saldo rekening Mandiri','Saldo Mandiri Bintaro · 8440'));
+ }
  console.log('Finance navigation and branding prepared inside the React layout; finance data unchanged.');
 }
