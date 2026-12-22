@@ -660,7 +660,7 @@ export function refundReview(projects,rows,existing,id){
    amount:r.amount,bankReference:m.reference,bankId:m.identity};
   plan.push(paid);
  }
- if(advances.length>1||!paid.date||paid.date>b.date||paid.amount!==r.amount||paid.debit!=='117 · Uang muka kegiatan'||paid.credit!=='1102 · Bank')
+ if(advances.length>1||!paid.date||paid.date>b.date||paid.amount!==r.amount||paid.debit!=='117 · Uang muka kegiatan'||(paid.credit!=='1102 · Bank'&&!(paid.pkuKey&&paid.credit.startsWith('1102.02 '))))
   return hold('Periksa tanggal dan nilai jurnal pencairan UM.');
  const prior=own.filter(e=>e.kind==='pjum'||e.stage==='Realisasi PJUM');
  const lines=pjumRecognition(project,r,evidenceDate(report.approvalDate)||prior[0]?.date,paid);
@@ -901,6 +901,9 @@ export function bankDocumentIndex(rows,entries,url){
       }
       return Array.from(docs,([url,{label}])=>({url,label}));
     });
+  }
+  for(const e of entries)if(e.posted&&e.pkuKey&&!e.internalTransfer&&e.reports?.length){
+    byEntry.set(e,new Map(e.reports.map(d=>[new URL(d.url,url.origin).href,{label:d.number}])));
   }
   return {byEntry,links:(id,key,date,cents)=>projects.get(id)?.(key,date,cents)??[]};
 }
@@ -1195,13 +1198,13 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
   };
   const monthLabel = new Intl.DateTimeFormat('id-ID', {month:'long', year:'numeric', timeZone:'UTC'});
 
-  const business=entries.filter(e=>e.businessAccount&&e.posted&&(!validDate||e.date<=cutoff));
-  const extra=business.reduce((sum,e)=>sum+e.amount,0);
+  const business=entries.filter(e=>(e.businessAccount||e.pkuKey)&&e.posted&&(!validDate||e.date<=cutoff));
+  const extra=business.reduce((sum,e)=>sum+(e.debit.startsWith('1102.02 ')?e.amount:-e.amount),0);
   const breakdown=business.length?`<section><h2>Kas yayasan · dua rekening Mandiri</h2>
    <p>Bintaro · 1102 · register hingga ${escape(cutoff)} · ${closing===null?'—':bankMoney(closing)}</p>
-   <p>Pekanbaru Nangka · 1102.02 · Tabungan Bisnis ••••9894 · ${bankMoney(extra)} berdasarkan bukti transfer</p>
-   <p>Total tercatat ${closing===null?'—':bankMoney(closing+extra)}. Saldo Pekanbaru belum dicocokkan dengan rekening koran.</p>
-   ${business.map(e=>`<p>${escape(e.date)} · ${escape(e.stage)} · ${bankMoney(e.amount)} · ${sourceLink('Bukti',e.reports[0].url,url.origin)}</p>`).join('')}
+   <p>Pekanbaru Nangka · 1102.02 · Tabungan Bisnis ••••9894 · ${bankMoney(extra)} berdasarkan jurnal</p>
+   <p>Total tercatat ${closing===null?'—':bankMoney(closing+extra)}. <a href="/finance/journal/pekanbaru">Impor dan cocokkan mutasi Pekanbaru · transfer internal</a></p>
+   ${business.map(e=>`<p>${escape(e.date)} · ${escape(e.stage)} · ${bankMoney(e.debit.startsWith('1102.02 ')?e.amount:-e.amount)} · ${sourceLink('Bukti',e.reports[0].url,url.origin)}</p>`).join('')}
    </section>`:'';
   return breakdown+`<section><h2>Posisi kas Mandiri</h2>${opening?.precisionNote ? "<p>"+escape(opening.precisionNote)+"</p>" : ""}
     <p class="note">Cakupan tanggal transaksi register ${escape(from || '—')} sampai ${escape(to || '—')}.</p>
