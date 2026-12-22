@@ -310,6 +310,19 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
  }
  applyVerifiedPjumArchiveLinks(records);
  reconcileCoffee(records);
+ // Assign the existing UM and PJUM together, never create another cash movement.
+ for(const [id,parent,amount,fund,index,day] of [
+  ['PJUM-2026-EMAIL-006','UM-2026-RESTORASI-001',500000000,'RESTO',70,'2026-06-11'],
+  ['PJUM-2026-EMAIL-021','UM-2026-BANK-001',327000000,'SPMCLS',3,'2026-01-13']
+ ]){
+  const r=records.get(id),u=records.get(parent);
+  const matches=history?.rows?.filter(b=>bankIdentity(b.id)==='2026:'+index&&b.date===day&&b.debit===amount&&financeProject(b.project)===fund);
+  if(matches?.length===1&&r?.type==='PJUM'&&u?.type==='UM'&&r.parentUmId===parent&&isApproved(r)&&
+    cents(r.actualAmount??r.amount)===amount&&cents(u.advanceAmount??u.amount)===amount&&
+    [...records.values()].filter(x=>x.type==='PJUM'&&x.parentUmId===parent&&!x.archiveCopyOf).length===1){
+   records.set(parent,{...u,project:fund});records.set(id,{...r,project:fund});
+  }
+ }
  const list=[...records.values()],groups=new Map(),usedRefunds=new Set(),allocatedReturns=new Map();
  const allocationIssues=[];
  const matchedArchives=archiveMatches(list,history,financeProject,new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),allocationIssues);

@@ -237,7 +237,7 @@ export async function controls(req,env,user,owner,read){
   const amount=v=>(v/100).toLocaleString('id-ID',{minimumFractionDigits:2});
   return `<details><summary>${y} · ${list.length} mutasi</summary><a href="https://docs.google.com/spreadsheets/d/${escape(gl.file)}/edit">Buka GL · ${escape(gl.sheet)}</a>
   ${c?.sourceEnding!=null?'<p>Saldo akhir register Rp'+amount(c.sourceEnding)+' · presisi GL Rp'+amount(c.ending)+'</p>':''}
-  <table><tr><th>Mutasi</th><th>Tanggal</th><th>Kas proyek</th><th>Arus Rp</th><th>Baris dan kode GL</th></tr>${list.map(r=>'<tr><td>'+escape(r.id)+'</td><td>'+escape(r.date)+'</td><td>'+escape(r.project)+'</td><td>'+amount(r.credit-r.debit)+'</td><td>'+escape(r.glReference.label)+(r.glReference.checkDate?' · cek tanggal':'')+'</td></tr>').join('')}</table></details>`;
+  <table><tr><th>Mutasi</th><th>Tanggal</th><th>Kas proyek</th><th>Arus Rp</th><th>Baris dan kode GL</th></tr>${list.map(r=>'<tr><td>'+escape(r.id)+'</td><td>'+escape(r.date)+'</td><td>'+escape(r.project)+'</td><td>'+amount(r.credit-r.debit)+'</td><td>'+escape(r.glReference.label)+(r.glReference.dateNote?" · "+escape(r.glReference.dateNote):"")+(r.glReference.checkDate?' · cek tanggal':'')+'</td></tr>').join('')}</table></details>`;
  }).join('')}</section>
  ${renderReview(reviews,register?.correspondence||[],owner,rev,closed)}
  <h2>Tutup buku</h2><p>Penguncian berlaku pada jurnal tersimpan, baris Mandiri dan saldo awal tahun terkait. Tidak ada pembukaan ulang melalui halaman ini.</p>
