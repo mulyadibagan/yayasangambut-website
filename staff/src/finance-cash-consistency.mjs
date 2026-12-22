@@ -1,3 +1,4 @@
+import {pkuEntries,overlayProjects} from './pku-ledger.mjs';
 import {bankSummary} from './finance-journal.mjs';
 import {financeProject,readIntegratedFinance} from './finance-integration.mjs';
 import {claimBankLinks} from './finance-claim-bank-link.mjs';
@@ -10,9 +11,11 @@ export async function financeCashConsistency(env,history){
   env.DB.prepare(`SELECT claim_number,amount,allocation,payment_date,payment_reference
    FROM yg_expense_claims WHERE status='paid'`).all()
  ]);
- const {projects}=projectRegister(history);
+ const pk=await pkuEntries(env);
+ const {projects}=overlayProjects(projectRegister(history),pk);
  const paid=(claims.results??[]).filter(claim=>!claim.payment_date||claim.payment_date.startsWith(history.closing.asOf.slice(0,4)));
- const matches=claimBankLinks(history.rows,paid,(row,claim)=>
+ const supplemental=pk.filter(e=>e.claimId).map(e=>({id:e.source,pkuKey:e.pkuKey,project:e.project,date:e.date,debit:e.amount,credit:0,reference:'PKU:'+e.reference}));
+ const matches=claimBankLinks([...history.rows,...supplemental],paid,(row,claim)=>
   financeProject(row.project)===financeProject(String(claim.allocation??'').split('·')[0].trim()));
  const {asOf,bankClosing}=history.closing;
  const documentIssues=docs.warnings.filter(w=>!/^\d{4}$/.test(w.id));
