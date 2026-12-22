@@ -20,6 +20,12 @@ export async function installLiveSaving(root){
  w=patch(w,'</main>','</main></SavingContext.Provider>');
  const a=w.indexOf(main),b=w.indexOf('</main>',a);
  w=w.slice(0,a)+w.slice(a,b).replace(/\baudit\.(asOf|bankClosing|transactionCount|entries)\b/g,'(bankSnapshot?.$1 as typeof audit.$1 | undefined ?? audit.$1)')+w.slice(b);
+ // Only the headline represents both accounts. Keep Bintaro transaction details scoped to 1102.
+ w=w.replace(/(<span[^>]*>)Saldo bank(<\/span>\s*<b[^>]*>)[^<]+<\/b>/i,
+  (_,start,end)=>start+'{bankSnapshot?.pekanbaruDate ? "Saldo dua rekening" : "Saldo Bintaro"}'+end+
+   '{money(bankSnapshot?.combinedBank ?? linked.bank)}</b>'+
+   '{bankSnapshot?.pekanbaruDate && <small>Bintaro {bankSnapshot.asOf} · Pekanbaru {bankSnapshot.pekanbaruDate}</small>}');
+ w=w.replace(/(>\s*MANDIRI · )/i,'>Mandiri Bintaro · ');
  // Replace the archived diagnostics together, preserving opening notes and evidence.
  if(w.includes('Hasil pemeriksaan')){
   const {parse}=await import('@babel/parser');
