@@ -608,9 +608,51 @@ $('#pjum-um').onchange=()=>run(async()=>{
  if(current)render();else{$('#detail').hidden=true;$('#pair-form').hidden=false;$('#pair-result').replaceChildren();$('#pair-uploads').open=true;}
  refreshPjumChoices();$('#pair-progress').textContent='';
 });
+function receiptTrial(box,row){
+ const panel=el('details'),summary=el('summary','Uji baca kuitansi tanpa menyimpan hasil');
+ const out=el('p','Baca ulang dari berkas asli dan bandingkan dengan Excel. Hasil uji tidak mengubah laporan atau persetujuan.',{role:'status'});
+ const start=el('button','Uji semua kuitansi',{type:'button',className:'secondary'});
+ const stop=el('button','Hentikan setelah kelompok ini',{type:'button',hidden:true});
+ const notes=el('ol');
+ let running=false,cancel=false;
+ stop.onclick=()=>{cancel=true;stop.disabled=true};
+ start.onclick=async()=>{
+  if(running)return;
+  running=true;cancel=false;stop.hidden=false;stop.disabled=false;start.disabled=true;notes.replaceChildren();
+  const total=row.report.items.length,begin=Date.now();
+  let done=0,matched=0,unread=0,different=0,available=0,retried=0,server=0,failed=0;
+  function progress(label){
+   out.textContent=label+' · '+done+'/'+total+' kuitansi · '+matched+'/'+available+' kolom cocok, '+different+' berbeda, '+unread+' belum terbaca · '+failed+' halaman gagal · '+retried+' dicoba ulang · '+(server/1000).toFixed(1)+' detik pemrosesan, '+((Date.now()-begin)/1000).toFixed(1)+' detik total. Kolom kosong di Excel dikecualikan.';
+  }
+  try{
+   for(let offset=0;offset<total;offset+=3){
+    if(cancel||!panel.isConnected||current?.id!==row.id)break;
+    progress('Membaca kuitansi '+(offset+1)+'–'+Math.min(total,offset+3));
+    const batch=await request('/'+row.id+'/receipt_trial','POST',{offset,version:row.version});
+    server+=batch.elapsed;
+    for(const r of batch.rows){
+     done++;if(r.retried)retried++;if(r.error)failed++;
+     const issues=[];
+     for(const f of r.fields){
+      if(f.status==='Tidak tercantum di Excel')continue;
+      available++;
+      if(f.status==='Cocok'){matched++;continue}
+      if(f.status==='Berbeda')different++;else unread++;
+      issues.push(f.label+' '+f.status.toLowerCase());
+     }
+     if(issues.length)notes.append(el('li','Kuitansi '+r.index+' · '+issues.join(', ')));
+    }
+   }
+   progress(done===total?'Uji selesai':'Uji dihentikan');
+  }catch(e){progress('Uji terhenti. '+e.message)}
+  finally{running=false;stop.hidden=true;start.disabled=false}
+ };
+ panel.append(summary,out,start,stop,notes);box.append(panel);
+}
 function renderPairSummary(){
  const box=$('#pair-result');box.replaceChildren();if(!current?.report){$('#quick-pjum').classList.remove('pjum-viewing');$('#pjum-section-title').textContent='1. Pilih UM yang dilaporkan';$('#pair-uploads').open=true;return;}
  const report=current.report,checks=current.checks,ready=pjumReadiness(current,date()),sent=['pjum_submitted','pjum_checked','settlement','closed'].includes(current.status);$('#pair-uploads').open=false;$('#quick-pjum').classList.toggle('pjum-viewing',sent);$('#pjum-section-title').textContent=sent?'Pratinjau PJUM':'1. Pilih UM yang dilaporkan';
+ if(me.director&&own()&&sent&&report.items?.length)receiptTrial(box,current);
  if(me.director&&sent)box.append(el('a','Tampilan pemeriksaan PJUM',{href:'/finance/advances?id='+encodeURIComponent(current.id)+'&view=review',className:'secondary'}));
  box.append(el('h2',sent?'PJUM sudah dikirim':'3. Hasil kelengkapan PJUM'));
  if(document.body.classList.contains('pjum-mode')&&printDocument('pjum'))box.append(pjumPrintButton());
