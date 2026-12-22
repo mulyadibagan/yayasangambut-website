@@ -1459,6 +1459,8 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   // Keep audit references separate from the posted ledger and opening balances.
   const historic=[];
   if(!accountName&&!from&&!through&&(isLedger||status==='posted')){
+    const acer=data.acerReference;
+    if(acer&&(!projectId||projectId==='YG'))historic.push(`<li><a href="/finance/controls#report-${encodeURIComponent(acer.id)}">YG · Servis Acer · ${escape(acer.number)}</a> · ${money(acer.amount)} · 2025:31 · <a href="https://docs.google.com/spreadsheets/d/${acer.auditShare.file}/edit">GL_2025 41 · BB Lem L133</a></li>`);
     for(const p of data.projects){
       if(projectId&&projectId!==p.id)continue;
       for(const r of p.requests)for(const report of r.reports||[]){
