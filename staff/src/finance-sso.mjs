@@ -44,7 +44,10 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
   if(path==='/finance/sso'||!(path==='/finance'||path.startsWith('/finance/')))return reject(404);
   const sid=jar['__Host-finance-session'];
   const link=valid(sid)&&await q("SELECT f.parent FROM finance_sso f JOIN sessions s ON f.parent=s.id WHERE f.id=? AND f.challenge='' AND s.expires>? AND f.expires>?",await sha(sid),Date.now(),Date.now()).first();
-  if(!link){
+  // Recheck the currently signed-in staff account when entering from the dashboard.
+  const fromStaff=path==='/finance/'&&url.searchParams.get('from')==='staff'&&req.method==='GET';
+  if(fromStaff)url.searchParams.delete('from');
+  if(!link||fromStaff){
     const dest=financeReturnPath(path+url.search);
     if(req.method!=='GET'||dest==='/'||/\/api(?:\/|$)/.test(path)||!req.headers.get('Accept')?.includes('text/html'))return reject(401);
     const proof=token();

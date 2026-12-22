@@ -166,4 +166,4 @@ init().catch(e=>{$('#login-status').textContent='Layanan login belum tersedia. S
 
 
 
-$('#finance-entry').onclick=handle(async()=>{if(dirty&&!confirm('Ada perubahan tulisan yang belum disimpan. Buka Keuangan YG?'))return;location.assign('/finance');});
+$('#finance-entry').onclick=handle(async()=>{if(dirty&&!confirm('Ada perubahan tulisan yang belum disimpan. Buka Keuangan YG?'))return;location.assign('https://finance.yayasangambut.org/finance/?from=staff');});
