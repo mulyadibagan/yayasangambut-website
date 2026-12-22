@@ -1,3 +1,4 @@
+import {correctCoaching,coachingId,coachingCorrection} from './advances.mjs';
 import {penabuluPlan,revisionPanel} from './penabulu-revision.mjs';
 import {schedule,annualPanel,closeAnnual} from './finance-annual.mjs';
 import {reviewReports,renderReview} from './finance-pjum-review.mjs';
@@ -183,12 +184,18 @@ export async function controls(req,env,user,owner,read){
  const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date()).slice(0,7);
  const closed=(await db.prepare('SELECT * FROM yg_close ORDER BY month DESC').all()).results;
  const revised=owner?penabuluPlan(input,closed,issues):[];
+ const coaching=owner&&register?.records?.some(x=>x.workflowId===coachingId&&x.workflowStatus==='pjum_submitted')?
+  await db.prepare('SELECT * FROM yg_advance_requests WHERE id=?').bind(coachingId).first():null;
  const annual=schedule(entries);
  const due=m=>annual.filter(x=>x.line.date.slice(0,7)===m);
  for(const x of annual)if(!months.includes(x.line.date.slice(0,7))&&rows.some(r=>r.date?.slice(0,4)===x.line.date.slice(0,4)))months.push(x.line.date.slice(0,7));
  const eligible=m=>months.includes(m)&&!due(m).some(x=>x.error)&&(!due(m).length||!issues.some(x=>!x.year||x.year===m.slice(0,4)))&&!rows.some(r=>r.glReference&&r.date.slice(0,7)===m)&&m<current&&!issues.some(x=>x.month?x.month===m:!x.year||x.year===m.slice(0,4))&&!closed.some(x=>x.month===m);
  if(req.method==='POST'){
   const data=await req.formData(),m=data.get('month');
+  if(data.get('action')==='coach-description'){
+   if(!coaching||!await correctCoaching(env,user,data.get('version')))return reply('Periksa pelapor, status atau versi kuitansi 18.',409);
+   return new Response(null,{status:303,headers:{Location:'/finance/advances?id='+coachingId}});
+  }
   if(data.get('action')==='pen-rev'){
    const ids=data.getAll('um'),selected=revised.filter(x=>x.ready&&ids.includes(x.decision.um));
    if(!ids.length||ids.length!==selected.length||new Set(ids).size!==ids.length||data.get('rev')!==String(rev))
@@ -249,6 +256,12 @@ export async function controls(req,env,user,owner,read){
  const visible=years.includes(filter)?issues.filter(x=>(x.year||'lain')===filter):issues;
  const priority=x=>!x.year||x.year>='2026'||/duplikasi/i.test(x.reason)?1:/tanggal/i.test(x.reason)?3:2;
  const ordered=[...visible].sort((a,b)=>priority(a)-priority(b));
+ const allocations=new Map((register.projects||[]).flatMap(p=>p.requests.flatMap(r=>(r.reports||[]).filter(x=>x.auditShare).map(x=>[x.auditShare.bank,x]))));
+ const shareLink=id=>{
+  const x=allocations.get(id);
+  if(!x)return '';
+  return '<br><a href="#report-'+encodeURIComponent(x.id)+'">'+escape(x.auditShare.project)+' · bagian Rp'+(x.amount/100).toLocaleString('id-ID')+' · '+escape(x.auditShare.sheet)+'</a>';
+ };
  const archived=rows.filter(r=>r.glReference).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id,'id',{numeric:true}));
  const log=(await db.prepare('SELECT stamp,actor,ref,operation FROM yg_book_log ORDER BY seq DESC LIMIT 50').all()).results;
  return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -269,8 +282,9 @@ export async function controls(req,env,user,owner,read){
   const amount=v=>(v/100).toLocaleString('id-ID',{minimumFractionDigits:2});
   return `<details><summary>${y} · ${list.length} mutasi</summary><a href="https://docs.google.com/spreadsheets/d/${escape(gl.file)}/edit">Buka GL · ${escape(gl.sheet)}</a>
   ${c?.sourceEnding!=null?'<p>Saldo akhir register Rp'+amount(c.sourceEnding)+' · presisi GL Rp'+amount(c.ending)+'</p>':''}
-  <table><tr><th>Mutasi</th><th>Tanggal</th><th>Kas proyek</th><th>Arus Rp</th><th>Baris dan kode GL</th></tr>${list.map(r=>'<tr><td>'+escape(r.id)+'</td><td>'+escape(r.date)+'</td><td>'+escape(r.project)+'</td><td>'+amount(r.credit-r.debit)+'</td><td>'+escape(r.glReference.label)+(r.glReference.dateNote?" · "+escape(r.glReference.dateNote):"")+(r.glReference.checkDate?' · cek tanggal':'')+'</td></tr>').join('')}</table></details>`;
+  <table><tr><th>Mutasi</th><th>Tanggal</th><th>Kas proyek</th><th>Arus Rp</th><th>Baris dan kode GL</th></tr>${list.map(r=>'<tr><td>'+escape(r.id)+'</td><td>'+escape(r.date)+'</td><td>'+escape(r.project)+'</td><td>'+amount(r.credit-r.debit)+'</td><td>'+escape(r.glReference.label)+shareLink(r.id)+(r.glReference.dateNote?" · "+escape(r.glReference.dateNote):"")+(r.glReference.checkDate?' · cek tanggal':'')+'</td></tr>').join('')}</table></details>`;
  }).join('')}</section>
+ ${coachingCorrection(coaching,user)?`<section><h2>APRIL Coaching 1</h2><form method="post"><input type="hidden" name="action" value="coach-description"><input type="hidden" name="version" value="${coaching.version}">Kuitansi 18 · 1 Desember 2026 · Rp85.000 · Makan dan minum di RM Bukit Indah <button>Konfirmasi koreksi uraian sesuai Excel B32</button></form></section>`:''}
  ${revisionPanel(revised,rev)}
  ${renderReview(reviews,register?.correspondence||[],owner,rev,closed)}
  ${annualPanel(annual,n=>'Rp'+(n/100).toLocaleString('id-ID',{minimumFractionDigits:2}))}

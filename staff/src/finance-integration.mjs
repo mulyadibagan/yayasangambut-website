@@ -348,6 +348,8 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
  }
  applyCorrections(records,financeProject);
  const list=[...records.values()],groups=new Map(),usedRefunds=new Set(),allocatedReturns=new Map();
+ for(const r of list)delete r.auditShare;
+ attachAuditedShares(list,history);
  const allocationIssues=[];
  const matchedArchives=archiveMatches(list,history,financeProject,new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),allocationIssues);
  const group=value=>{const id=financeProject(value);if(!groups.has(id))groups.set(id,{id,umPaid:0,pjumApproved:0,pjumUnderReview:0,pjumDraft:0,refundVerified:0,reimbursementVerified:0,outstanding:0,overrun:0,cashIn:0,cashOut:0,netCash:0,requests:[]});return groups.get(id);};
@@ -514,9 +516,9 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
   }
   const paid=isPaid(um)||!!candidate?.autoApproval?.payments;g.umPaid+=paid?a:0;g.pjumApproved+=realized;g.pjumUnderReview+=pending;g.pjumDraft+=draft;g.refundVerified+=refund;g.reimbursementVerified+=reimbursement;
   g.outstanding+=paid?Math.max(0,a-realized-refund):0;g.overrun+=paid?Math.max(0,realized-a-reimbursement):0;
-  const reportingStatus=review.length?'Dalam pemeriksaan':reports.some(r=>r.status==='Perlu Revisi')?'Perlu revisi':reports.some(r=>r.status==='Draf')?'Draf PJUM':approved.some(r=>r.autoApproval)?'PJUM disetujui otomatis':approved.length?'PJUM disetujui':reports.length?'Status PJUM perlu diperiksa':'PJUM belum tercatat';
+  const reportingStatus=approved.some(r=>r.auditShare)?"Ditutup sesuai GL audit 2025":review.length?'Dalam pemeriksaan':reports.some(r=>r.status==='Perlu Revisi')?'Perlu revisi':reports.some(r=>r.status==='Draf')?'Draf PJUM':approved.some(r=>r.autoApproval)?'PJUM disetujui otomatis':approved.length?'PJUM disetujui':reports.length?'Status PJUM perlu diperiksa':'PJUM belum tercatat';
   const reported=realized+pending;
-  const pairedReports=reports.map(r=>({id:r.id,number:r.documentNumber||r.pjumNumber||r.id,date:r.submittedAt||null,approvalDate:r.approvalDate||null,...(r.autoApproval?{autoApproval:r.autoApproval}:{}),status:r.status,workflowStatus:r.workflowStatus||null,amount:cents(r.actualAmount??r.amount),approved:isApproved(r),submitted:isApproved(r)||review.includes(r),url:r.workflowId?'/finance/advances?id='+r.workflowId:r.documentUrl||null}));
+  const pairedReports=reports.map(r=>({id:r.id,...(r.auditShare?{auditShare:r.auditShare}:{}),number:r.documentNumber||r.pjumNumber||r.id,date:r.submittedAt||null,approvalDate:r.approvalDate||null,...(r.autoApproval?{autoApproval:r.autoApproval}:{}),status:r.status,workflowStatus:r.workflowStatus||null,amount:cents(r.actualAmount??r.amount),approved:isApproved(r),submitted:isApproved(r)||review.includes(r),url:r.workflowId?'/finance/advances?id='+r.workflowId:r.documentUrl||null}));
   g.requests.push({id:um.id,number:um.documentNumber||um.code||um.id,title:um.title,submitter:um.submitter,date:um.submittedAt||null,paymentDate:bankDay(um.paymentDate||(um.bankStatus==='Cocok'&&cents(um.bankAmount)===a?um.bankDate:null)),paymentReference:um.paymentReference||(um.bankStatus==='Cocok'&&cents(um.bankAmount)===a?um.bankReference:null)||null,reportingStatus,status:um.workflowStatus||um.status,amount:a,paid,approved:realized,underReview:pending,draft,reported,reports:pairedReports,refund,reimbursement,settlements,unaccounted:paid?Math.max(0,a-reported-refund):0,difference:paid&&pairedReports.some(r=>r.submitted)?a-reported:null,outstanding:paid?Math.max(0,a-realized-refund):0,url:um.workflowId?'/finance/advances?id='+um.workflowId:um.documentUrl||null,
    ...advanceDocuments(um,a)});
  }
@@ -614,3 +616,26 @@ export function groupedRefundReview(project,r,rows){
   'Periksa alokasi per laporan sebelum membukukan satu pencairan.';
 }
 
+
+// Allocations inside combined withdrawals. Never create bank rows.
+function attachAuditedShares(list,history){
+ const file='1MOxrm9HXCgLdtGgxo7kdh9rjiTrUcZTY';
+ for(const [project,bank,date,total,label,amount,proof,sheet] of [
+  ['FCP','2025:88','2025-09-11',5561000000,'98 SPM/FCP',34300000,'1UkdybQIOpSxy4staoCDbG_DfyfNYYEyt','FCP 16–33'],
+  ['YG','2025:31','2025-04-11',8810800000,'41 Kolibri',3108000,'14kxpQbJMdJYDKUQeif2dQz-nJGIhRfgX','BB Lem L133']
+ ]){
+  const b=history?.rows?.find(x=>x.id===bank);
+  if(b?.glReference?.file!==file||b.glReference.label!==label||b.date!==date||b.debit!==total||b.credit!==0)continue;
+  const matches=list.filter(x=>x.type==='PJUM'&&!x.archiveCopyOf&&x.documentUrl?.includes('/'+proof+'/'));
+  if(matches.length!==1)continue;
+  const r=matches[0],u=list.find(x=>x.id===r.parentUmId&&x.type==='UM');
+  if(!u||u.workflowId||r.workflowId||!isPaid(u)||financeProject(u.project)!==project||financeProject(r.project)!==project||
+     Number(u.advanceAmount??u.amount)!==amount||Number(r.actualAmount??r.amount)!==amount||
+     (r.advanceAmount&&Number(r.advanceAmount)!==amount)||Number(r.balance||0)!==0||
+     list.some(x=>x!==r&&x.type==='PJUM'&&!x.archiveCopyOf&&x.parentUmId===u.id)||
+     !['Dilaporkan ke Riena','Dilaporkan via Drive','Dilaporkan','Disetujui','Selesai','Ditutup'].includes(r.status))continue;
+  if(project==='FCP'?u.id!=='UM-2025-016B':norm(u.documentNumber)!=='01yggen0425'||!/acer/i.test(u.title+' '+r.title))continue;
+  r.auditShare={bank,file,sheet:sheet+' · GL_2025 '+label+' · '+bank,amount:amount*100,project,previous:r.status};
+  r.status='Selesai';
+ }
+}

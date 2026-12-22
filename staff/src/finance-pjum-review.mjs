@@ -1,6 +1,11 @@
 // Reviewed pairs from the Mandiri reconciliation. IDs locate evidence only.
 // Never infer an expense from a bank amount or create another cash movement.
+const december=new Map([
+ ['PJUM-WORKFLOW-b4397146-3c90-42a0-993e-289c778374a7',['APRIL',143,157,2137870000,2497130000]],
+ ['PJUM-WORKFLOW-3a225c65-206f-4082-9f85-0c5c73798c89',['YG',144,158,2922041300,12138000]]
+]);
 const links=new Map([
+ ...december,
  ['PJUM-2026-EMAIL-017',['ARC3',21,24]],['PJUM-2026-EMAIL-010',['ARC3',40,48]],
  ['PJUM-2026-EMAIL-002',['ARC3',58,85]],['06/YG_ARC3/08/2026',['ARC3',73,94]],
  ['07/YG_ARC3/07/2026',['ARC3',83]],['10/YG_ARC3/11/2026',['ARC3',127]],
@@ -70,6 +75,8 @@ const audited2025=new Map([
 ].map(([project,id,value])=>['PJUM-2025-'+id,{project,amount:value*100}]));
 
 export function auditSheet(request,report,project){
+ const share=report.auditShare;
+ if(share&&report.approved&&share.project===project&&share.amount===report.amount&&request.amount===report.amount)return share.sheet;
  if(!report.approved||!/^UM-2025-/.test(request.id))return null;
  const row=audited2025.get(report.id);
  if(row&&row.amount===report.amount&&row.project===project){
@@ -124,7 +131,7 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
    }else item.reason='Periksa jurnal yang sudah ada, termasuk pemisahan baris';
    continue;
   }
-  if(/^UM-2025-/.test(r.id)||/^PJUM-2025-/.test(report.id)||returns.has(key)){
+  if(report.auditShare||/^UM-2025-/.test(r.id)||/^PJUM-2025-/.test(report.id)||returns.has(key)){
    item.reason='UM tahun sebelumnya · cocokkan dengan GL audit dan saldo awal. Jangan ulangi beban.';
    const sheet=auditSheet(r,report,p.id);
    if(sheet){
@@ -132,6 +139,12 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
       (e.requestId===r.id&&e.stage==='Realisasi PJUM'));
     if(clash){item.reason='Periksa jurnal terkait arsip 2025 sebelum rekonsiliasi';continue;}
     item.auditSheet=sheet;
+    if(report.auditShare){
+     item.auditUrl='https://docs.google.com/spreadsheets/d/'+report.auditShare.file+'/edit';
+     item.refs=[report.auditShare.bank];
+     item.reason='Bagian dari mutasi gabungan GL 2025 · tanpa pembukuan ulang';
+     continue;
+    }
    }
    const audit=audited2025.get(report.id);
    if(audit&&audit.project===p.id&&audit.amount===report.amount&&/^UM-2025-/.test(r.id)){
@@ -182,7 +195,12 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
    continue;
   }
   if(!fund)continue;
-  if(fund==='YG'||fund==='RESTO'){
+  const workflow=december.get(report.id);
+  if(workflow&&(report.workflowStatus!=='closed'||report.amount!==workflow[3]||r.refund!==workflow[4]||
+    report.url!=='/finance/advances?id='+report.id.slice('PJUM-WORKFLOW-'.length))){
+   item.reason='Periksa penutupan, nominal dan setoran PJUM';continue;
+  }
+  if(!workflow&&(fund==='YG'||fund==='RESTO')){
    const advice={
     3:'Hosting 12 bulan · periksa alokasi SPMCLS versus YG dan beban dibayar di muka',
     6:'Sewa kantor · periksa periode kontrak dan beban dibayar di muka',
@@ -204,6 +222,10 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
   };
   const payment=check(paid,r.amount,account,bank);
   const receipt=refund==null?r.refund===0:check(refund,r.refund,bank,account);
+  if(workflow&&(payment?.date!=='2026-11-25'||receipt?.date!=='2026-12-20'||
+    entries.some(e=>e.relatedMovements?.some(id=>refs.includes(id))||e.reports?.some(y=>y.id===report.id)))){
+   item.reason='Periksa tanggal dan penggunaan mutasi PJUM';continue;
+  }
   if(!r.paid||!payment||!receipt||payment.date?.slice(0,4)!=='2026'||(refund!=null&&receipt.date<payment.date)||project(p.id)!==fund||r.reports.length!==1||r.underReview||r.draft||r.reimbursement||
      !r.id||!report.id||!Number.isSafeInteger(report.amount)||report.amount<=0||r.approved!==report.amount||
      r.approved+r.refund!==r.amount||!date.startsWith('2026-')||date<payment.date||!Number.isFinite(Date.parse(date))||
@@ -269,7 +291,7 @@ export function renderReview(list,other,owner,rev,closed){
  <table><tr><th>UM dan laporan</th><th>Realisasi</th><th>Mutasi dan buku besar</th><th>Hasil</th></tr>
  ${list.map(x=>`<tr id="report-${esc(x.id)}"><td><a href="/finance/journal?project=${encodeURIComponent(x.project)}&amp;um=${encodeURIComponent(x.request)}">${esc(x.project)} · ${esc(x.um)}</a><br>${/^https:\/\/|^\/finance\//.test(x.source||'')?`<a href="${esc(x.source)}">${esc(x.number)}</a>`:esc(x.number)}<br>${esc(x.date)}</td><td>${money(x.amount)}</td><td>${x.refs.map(id=>`<a href="/finance/journal?view=rekonsiliasi-bank&amp;mutasi=semua#mutasi-${id}">${id}</a>`).join(' ')}
  <a href="/finance/journal?view=buku-besar&amp;proyek=${encodeURIComponent(x.openingFund||x.project)}">Buku besar</a>
- ${x.auditSheet?`<br><a href="${auditUrl}">GL audit 2025 · ${esc(x.auditSheet)}</a>`:''}
+ ${x.auditSheet?`<br><a href="${esc(x.auditUrl||auditUrl)}">GL audit 2025 · ${esc(x.auditSheet)}</a>`:''}
  ${(x.journal||x.settled)?`<a href="/finance/journal?view=jurnal&amp;status=posted#${encodeURIComponent(x.journal||x.settled)}">${esc(x.journal||x.settled)}</a>`:''}</td>
  <td>${owner&&approved.includes(x)?`<label><input type="checkbox" name="line" value="${esc(JSON.stringify(x.line))}">${esc(x.reason)}</label>`:esc(x.reason)}</td></tr>`).join('')}</table>
  ${owner&&approved.length?'<button>Bukukan realisasi terpilih tanpa transaksi bank</button>':''}</form>

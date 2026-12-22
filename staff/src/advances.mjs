@@ -715,3 +715,32 @@ export async function advancesRoute(req,env,u,ctx){
  }
  return json(await detail(env,updated));
 }
+
+// Correct the submitted description in place. No re-submission, approval or new payment.
+export const coachingId='b4397146-3c90-42a0-993e-289c778374a7';
+export function coachingCorrection(row,user){
+ if(row?.id!==coachingId||row.status!=='pjum_submitted'||!own(user,row)||row.actual!==21378700||
+    row.total!==46350000||JSON.parse(row.payload).project_id!=='APRIL')return;
+ const report=JSON.parse(row.report),item=report.items?.[17],reviews=report.receipt_reviews?.filter(x=>x.index===17);
+ if(report.items?.length!==22||report.items.reduce((s,i)=>s+i.subtotal,0)!==row.actual||report.total!==row.actual||
+   Number(item?.receipt_no)!==18||item.date!=='2026-12-01'||item.subtotal!==85000||
+   item.description!=='Ngopi di RM. Bukit Indah'||reviews?.length!==1)return;
+ const previous=reviews[0],description='Makan dan minum di RM Bukit Indah';
+ if(previous.status!=='needs_fix'||previous.key!==receiptReviewKey(item)||!previous.note?.includes(description))return;
+ const before=item.description;
+ item.description=description;
+ const review={index:17,key:receiptReviewKey(item),status:'matched',fields:[],note:'Uraian disesuaikan dengan nota dan Excel B32. Nominal dan tanggal tetap.',
+  actor_email:user.email,actor_name:user.name||user.email,created_at:now()};
+ report.receipt_reviews=report.receipt_reviews.map(x=>x===previous?review:x);
+ return {report,snapshot:{before,description,previous,review}};
+}
+export async function correctCoaching(env,user,version){
+ const row=await read(env,coachingId);
+ const fix=director(user)&&coachingCorrection(row,user);
+ if(!fix||String(row.version)!==version)return false;
+ const data=await detail(env,row);
+ const checks=receiptChecks(fix.report,data.files,data.ocr,row.paid_date);
+ if(!checks.complete||checks.unresolved||!checks.rows[17].read)return false;
+ await mutate(env,row,user,'receipt_review',{report:JSON.stringify(fix.report)}, {...fix.snapshot.review,correction:fix.snapshot});
+ return true;
+}

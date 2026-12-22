@@ -66,7 +66,7 @@ export function journalPreview(project) {
   const entries = [];
   const issues = [];
   for (const request of project.requests) {
-    if (!request.paid) continue;
+    if (!request.paid || request.reports?.some(r=>r.auditShare)) continue;
 
     const approvedReports = request.reports.filter(report => report.approved);
     if (request.refund > request.amount - Math.min(request.amount, request.approved) ||
@@ -1466,7 +1466,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
         if(!sheet)continue;
         const conflict=postedEntries.some(e=>e.reports?.some(y=>y.id===report.id)||
           e.source==='JV-PJUM-'+report.id||(e.stage==='Realisasi PJUM'&&e.requestId===r.id));
-        historic.push(`<li><a href="/finance/controls#report-${encodeURIComponent(report.id)}">${escape(p.id)} · ${escape(report.number||report.id)}</a> · ${money(report.amount)} · ${escape(sheet)}${conflict?' · Periksa jurnal terkait':''}</li>`);
+        historic.push(`<li><a href="/finance/controls#report-${encodeURIComponent(report.id)}">${escape(p.id)} · ${escape(report.number||report.id)}</a> · ${money(report.amount)} · ${escape(sheet)}${report.auditShare?'<a href="https://docs.google.com/spreadsheets/d/'+encodeURIComponent(report.auditShare.file)+'/edit"> · GL 2025</a>':''}${conflict?' · Periksa jurnal terkait':''}</li>`);
       }
     }
   }
