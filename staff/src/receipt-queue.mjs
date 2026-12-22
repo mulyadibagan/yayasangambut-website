@@ -73,7 +73,12 @@ export async function runReceiptJob(env,id){
     p.file=files.results.find(f=>f.id===p.file_id);
     if(!p.file||!['image/jpeg','image/png','application/pdf'].includes(p.file.mime)||p.file.pages&&p.page>p.file.pages)throw Error('Invalid evidence');
    }
+   const batchStart=Date.now();
    const results=await scanBatch(env,batch);
+   const seconds=((Date.now()-batchStart)/1000).toFixed(1);
+   const retries=results.filter(p=>p.result.retried).length;
+   const complete=results.filter(p=>completeReading(p.result)).length;
+   const note='Pembacaan otomatis '+complete+' dari '+results.length+' halaman lengkap dalam '+seconds+' detik. Sebanyak '+retries+' halaman dicoba ulang.';
    const at=new Date().toISOString(),event=crypto.randomUUID();
    const out=await env.DB.batch([
     sql(env,`UPDATE yg_advance_requests SET version=version+1,last_event=?,updated_at=?
@@ -85,7 +90,7 @@ export async function runReceiptJob(env,id){
      p.file_id,p.page,JSON.stringify(p.result),at,id,event)),
     sql(env,`INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at)
      SELECT ?,id,creator_email,'receipt_read',version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?`,
-     event,JSON.stringify({background:true,pages:results}),id,event)
+     event,JSON.stringify({background:true,note,pages:results}),id,event)
    ]);
    if(!out[0].meta.changes)break;
    await sql(env,'UPDATE yg_receipt_jobs SET failures=0 WHERE request_id=? AND token=?',id,token).run();
