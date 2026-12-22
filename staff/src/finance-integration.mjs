@@ -32,15 +32,28 @@ const reviewedMail=new Map([
 ]);
 export function reviewedCorrespondence(r){
  const entry=reviewedMail.get(r.id);
- if(!entry||r.type!=='PJUM'||r.parentUmId||r.archiveCopyOf||r.sourceEmailId!==entry[0])return null;
- // The legacy bulk approval did not designate a Mandiri advance. Keep the
- // original status and only classify the verified BRKS workbook as evidence.
- if(isApproved(r)&&!(r.id==='PJUM-2026-EMAIL-012'&&
-   !r.workflowId&&Number(r.actualAmount||r.amount)===55610000&&
-   (r.advanceAmount==null||Number(r.advanceAmount)===0||Number(r.advanceAmount)===55732000)&&
-   (!r.umNumber||norm(r.umNumber)==='10ygpfii2026')&&
-   ([r.code,r.umNumber,r.documentNumber].some(v=>norm(v)==='10ygpfii2026')||
-    Number(r.advanceAmount)===55732000&&norm(r.project)==='ygpf')))return null;
+ if(!entry||r.type!=='PJUM'||r.parentUmId||r.archiveCopyOf)return null;
+ const exactLink=r.documentUrl==='https://mail.google.com/mail/u/0/#all/'+entry[0];
+ if(r.sourceEmailId!==entry[0]&&(r.sourceEmailId||!exactLink))return null;
+ if(r.id==='PJUM-2026-EMAIL-012'){
+  // Legacy archive labels this Gmail attachment as operational expenditure.
+  // The message and workbook identify a separate account. No Mandiri posting.
+  const original=(exactLink||r.sourceEmailId===entry[0])&&norm(r.title)==='pembelianperalatandanpersiapankegiatan';
+  const numbered=[r.code,r.umNumber,r.documentNumber].some(v=>norm(v)==='10ygpfii2026');
+  const advance=Number(r.advanceAmount||0);
+  if(r.workflowId||Number(r.actualAmount||r.amount)!==55610000||
+     ![0,55732000].includes(advance)||
+     (norm(r.umNumber)&&norm(r.umNumber)!=='10ygpfii2026')||
+     !(original||numbered||advance===55732000&&norm(r.project)==='ygpf'))return null;
+  // Mutasi Rekening BRKS YG, sheet 2026 rows 24/43. TrackFund PF rows
+  // 9/16 mirror the same movements. Never add either to Mandiri totals.
+  return {id:r.id,claim:false,account:'BRKS',fund:'YG_PF',number:'10/YG_PF/II/2026',
+   source:'https://mail.google.com/mail/u/0/#all/'+entry[0],
+   register:'https://docs.google.com/spreadsheets/d/1gXzCn76SqK4mFbZY4PUaUu1w4XpZZg0C/edit',
+   advance:5573200000,actual:5561000000,refund:12200000,
+   note:'YG_PF · BRKS · UM 10/YG_PF/II/2026 Rp55.732.000 pada 15 Feb 2026 · realisasi Rp55.610.000 · pengembalian Rp122.000 pada 10 Mar 2026 · sisa Rp0. Lembar 2026 baris 24 dan 43, TrackFund PF baris 9 dan 16.'};
+ }
+ if(isApproved(r))return null;
  return {id:r.id,note:entry[1],claim:r.id==='MAIL-1A25BBA2C98F977A'};
 }
 // GL_2025 rows 123–124 and BB SPM_ok: one Mandiri receipt, two allocations.
@@ -475,7 +488,13 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
  const correspondence=[];
  for(const r of list.filter(r=>r.type==='PJUM'&&!r.archiveCopyOf&&!linked.has(r.parentUmId))){
   const reviewed=reviewedCorrespondence(r);
-  if(reviewed)correspondence.push(reviewed);
+  if(reviewed){
+   correspondence.push(reviewed);
+   if(r.id==='PJUM-2026-EMAIL-012'){
+    r.project='YG_PF · BRKS';
+    r.code='10/YG_PF/II/2026';
+   }
+  }
   else warnings.push({id:r.id,reason:r.id==='PJUM-2026-EMAIL-012'
    ?'Periksa arsip BRKS YG_PF, nomor UM, nominal dan sumber email. Jangan bukukan ke Mandiri.'
    :'PJUM belum memiliki UM asal yang cocok.'});
