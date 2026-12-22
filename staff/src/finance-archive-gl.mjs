@@ -475,7 +475,8 @@ export async function archiveView(history){
   const key=group.map(r=>[r.id,r.date,r.credit-r.debit].join(',')).join('|');
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key));
   if(Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')!==s.digest)continue;
-  group.forEach((r,j)=>{r.glReference={file:s.id,sheet:s.sheet,label:s.labels[j],checkDate:r.id==='2024:80'}});
+  group.forEach((r,j)=>{r.glReference={file:s.id,sheet:s.sheet,label:s.labels[j],dateNote:r.id==='2024:80'&&r.date==='2024-10-23'&&r.debit===6131500000?
+   'Tanggal bank 23 Oktober 2024 · register baris 87, audit Rp3.885.000 + UM SPM24 Rp57.430.000 (BB SPM_ok baris 19, sumber “23 otk 24”)':'',checkDate:r.id==='2024:80'&&(r.date!=='2024-10-23'||r.debit!==6131500000)}});
   const cs=coverage.filter(c=>String(c.year)===year),c=cs[0];
   if(cs.length!==1||c.opening!==raw[i]||c.ending!==raw[i+1]||
    c.incoming!==group.reduce((v,r)=>v+r.credit,0)||c.outgoing!==group.reduce((v,r)=>v+r.debit,0)||
