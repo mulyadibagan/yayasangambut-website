@@ -1,3 +1,4 @@
+import {receiptJob} from './receipt-queue.mjs';
 import {matchPayments} from './advance-payment-match.mjs';
 import {sheetReport} from './finance-sheet.mjs';
 import {matchPjum,cleanPjum} from './pjum-match.mjs';
@@ -583,6 +584,7 @@ export async function advancesRoute(req,env,u,ctx){
  }
  if(req.method!=='POST'&&req.method!=='PUT')fail(405,'Metode tidak didukung.');
  if(action==='drive'&&req.method==='POST'){if(id===dayunRequestId)await syncDayunReview(env,row);await syncAdvanceDrive(env,id);return json(await detail(env,row));}
+ if(action==='receipt_job'&&req.method==='POST')return json(await receiptJob(env,row,u,await input(req),ctx));
  const body=await input(req);if(body.version!==row.version)fail(409,'Pengajuan berubah. Muat ulang.');
  if(action==='receipt_review'&&req.method==='POST'){
   if(!own(u,row)||!['pjum_draft','pjum_returned'].includes(row.status))fail(403,'Hanya pelapor dapat mengonfirmasi kuitansi pada draf PJUM.');
@@ -713,5 +715,3 @@ export async function advancesRoute(req,env,u,ctx){
  }
  return json(await detail(env,updated));
 }
-
-
