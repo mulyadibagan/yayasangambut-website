@@ -203,6 +203,10 @@ function setMode(pjum){document.body.classList.toggle('pjum-mode',pjum);$('#page
 $('#manage-advances').onclick=()=>showRequestList('um');
 $('#view-pjum-process').onclick=()=>showRequestList('pjum');
 function render(){
+ if(current?.report&&reportEditable()&&!dirty&&!monitoring.has(current.id)){
+  const opened=current;
+  setTimeout(()=>{if(current===opened&&!dirty)monitorJob(opened).catch(()=>notice('Progres belum tersedia. Muat ulang untuk melanjutkan.'));},400);
+ }
  $('#quick-pjum').hidden=!!current&&['draft','returned','submitted','checked','approved','cancelled'].includes(current.status);$('#empty').hidden=true;$('#detail').hidden=false;const data=current?{...current.payload}:{...me.recipient,project:'',activity:'',location:'',start:date(),end:date(),notes:'',items:[{}]};
  if(current&&editable()&&me.recipient?.account&&['bank','account','account_name'].every(key=>!String(data[key]||'').trim())){
   Object.assign(data,me.recipient);
@@ -462,40 +466,55 @@ function hasReceiptPair(row){
 function savedReceiptPages(row){
  return new Map((row.report?.items||[]).filter(i=>i.file_id&&i.page).map(i=>[i.file_id+':'+i.page,{file_id:i.file_id,page:i.page}]));
 }
-async function scanReceiptBatch(row,pages){
- const key=p=>p.file_id+':'+p.page;
- const allowed=new Set(['pjum_draft','pjum_returned','pjum_submitted']);
- for(let attempt=0;attempt<5;attempt++){
-  if(!allowed.has(row.status))throw Error('Tahap PJUM telah berubah.');
-  const mapped=savedReceiptPages(row);
-  const batch=pages.filter(p=>mapped.has(key(p)));
-  if(!batch.length)return row;
-  try{return await request('/'+row.id+'/scan','POST',{version:row.version,pages:batch});}
-  catch(error){if(error.status!==409||attempt===4)throw error;row=await request('/'+row.id);}
+function progressText(p){
+ const processed=p.processed,remaining=p.total-p.done;
+ const seconds=processed?Math.ceil((Date.now()-p.started)*remaining/processed/1000):0;
+ const eta=seconds>0?' Perkiraan sisa '+(seconds<60?seconds+' detik':Math.ceil(seconds/60)+' menit')+'.':'';
+ const manual=p.failed.length?' '+p.failed.length+' halaman perlu ditinjau.':'';
+ return 'Diperiksa '+p.done+' dari '+p.total+' halaman ('+Math.floor(100*p.done/p.total)+'%).'+manual+
+  (p.stopped?' Pemeriksaan terhenti. Pilih Baca ulang.':remaining?eta+' Draf tersimpan. Pemeriksaan berlanjut di server meski tab ditutup.':' Periksa hasil sebelum mengirim.');
+}
+function showScanProgress(message){
+ for(const id of ['#scan-progress','#pair-progress']){
+  const node=$(id);node.setAttribute('role','status');node.textContent=message;
  }
+}
+const monitoring=new Set();
+async function monitorJob(row,start=false,retry=false){
+ const id=row.id;
+ if(monitoring.has(id)){if(start)throw Error('Pemeriksaan sedang berjalan. Tunggu hasil halaman yang sedang dibaca.');return row;}
+ monitoring.add(id);
+ try{
+  const poll=body=>request('/'+id+'/receipt_job','POST',body);
+  let status=await poll({version:row.version,start,retry});
+  const watchStart=Date.now();
+  if(status.inactive&&!start)return row;
+  while(!status.inactive&&current?.id===id&&!dirty){
+   showScanProgress(progressText(status));
+   if(status.done===status.total||status.stopped)break;
+   if(Date.now()-watchStart>90000&&start){
+    showScanProgress('Pemeriksaan berlanjut di server. Buka draf untuk melihat hasil terbaru.');
+    return request('/'+id);
+   }
+   await new Promise(resolve=>setTimeout(resolve,3000));
+   status=await poll({});
+  }
+  const latest=await request('/'+id);
+  if(current?.id===id&&!dirty){
+   current=latest;
+   render();
+   const missing=(latest.checks?.rows||[]).filter(r=>!r.result||r.result.error||r.warnings.length).length;
+   showScanProgress(status.stopped?progressText(status):reportEditable()?
+    'Pemeriksaan selesai. '+(missing?missing+' kuitansi perlu ditinjau.':'Periksa ringkasan sebelum mengirim.'):'Tahap laporan berubah.');
+  }
+  return latest;
+ }finally{monitoring.delete(id)}
 }
 async function scanSavedReport(retry=false){
  if(dirty)throw Error('Simpan rincian PJUM sebelum memeriksa kuitansi.');
- const attempted=new Set(),key=p=>p.file_id+':'+p.page;
  if(!savedReceiptPages(current).size)throw Error('Tautkan bukti dan halaman pada rincian.');
  $('#pjum-form').querySelectorAll('input,textarea,select').forEach(e=>e.disabled=true);
- while(true){
-  const pages=savedReceiptPages(current);
-  const read=new Set((current.ocr||[]).filter(p=>!p.result?.error&&(!retry||p.result?.receipt_no)).map(key));
-  const batch=[...pages].filter(([id])=>!read.has(id)&&!attempted.has(id)).slice(0,3);
-  if(!batch.length)break;
-  const message='Membaca kuitansi: '+read.size+' dari '+pages.size+' bukti sudah terbaca. Tetap buka halaman ini.';
-  $('#scan-progress').textContent=message;
-  $('#pair-progress').textContent=message;
-  current=await scanReceiptBatch(current,batch.map(([,p])=>p));
-  for(const [id] of batch)attempted.add(id);
-  renderChecks();renderPairSummary();
- }
- const unread=[...savedReceiptPages(current).keys()].filter(id=>!(current.ocr||[]).some(p=>key(p)===id&&!p.result?.error)).length;
- render();
- const message=unread?'Ada '+unread+' halaman yang belum berhasil dibaca. Baca ulang halaman tersebut sebelum mengirim.':'Pemeriksaan otomatis selesai. Tinjau kuitansi yang ditandai sebelum mengirim.';
- $('#scan-progress').textContent=message;
- $('#pair-progress').textContent=message;
+ await monitorJob(current,true,retry);
 }
 $('#scan-receipts').onclick=()=>run(()=>scanSavedReport(true));
 let selectedLegacy=null;
@@ -655,7 +674,7 @@ function renderPairSummary(){
  if(report.report_date>date())box.append(el('p','Tanggal laporan '+report.report_date+' belum tiba. Perbaiki tanggal laporan jika keliru.',{className:'note'}));if(checks?.unresolved)box.append(el('p',checks.unresolved+' kuitansi memiliki catatan yang akan diteruskan kepada Riena untuk diperiksa.',{className:'note'}));
  if(report.report_date>date())box.append(el('p','Laporan dapat dikirim mulai '+report.report_date,{className:'note'}));
  if(ready.unread.length&&!report.notes?.trim())box.append(el('p','Ada bukti yang belum terbaca. Catatan ini diteruskan kepada Riena untuk pemeriksaan.',{className:'note'}));
- if((ready.blocked||checks?.rows.some(r=>!r.result?.receipt_no))&&reportEditable()){const retry=el('button','Baca ulang nomor kuitansi yang belum terbaca',{type:'button',className:'secondary'});retry.onclick=()=>$('#scan-receipts').click();box.append(retry);}
+ if((ready.blocked||checks?.rows.some(r=>!r.result?.receipt_no||!r.result.recipient||!r.result.date||!Number.isSafeInteger(r.result.amount)))&&reportEditable()){const retry=el('button','Baca ulang kuitansi yang belum lengkap',{type:'button',className:'secondary'});retry.onclick=()=>$('#scan-receipts').click();box.append(retry);}
  if(reportEditable()&&current.status==='pjum_draft'){addReportSource(box);const label=el('label'),ack=el('input',undefined,{id:'preview-confirmed',type:'checkbox'});ack.onchange=()=>{$('#send-pjum').disabled=busy||dirty||ready.blocked||!ack.checked;};label.append(ack,document.createTextNode('Saya telah melihat rincian Excel dan kuitansi serta memeriksa catatan perbedaannya.'));box.append(label);const send=el('button','Laporkan PJUM untuk pemeriksaan',{id:'send-pjum',type:'button',disabled:true});send.onclick=()=>run(()=>{if(!$('#preview-confirmed').checked)throw Error('Lihat dokumen dan konfirmasi pemeriksaan terlebih dahulu.');return act('report_submit');});box.append(send,el('p','Laporan akan tersedia di akun Riena untuk diperiksa. Jika pesan asli ditautkan, sistem memeriksa To dan CC sebelum mengirim notifikasi.',{className:'footnote'}));}
  if(sent){const back=el('button','Laporkan PJUM lain',{type:'button',className:'secondary'});back.onclick=()=>$('#new-pjum').click();box.append(back);}
  if(sent&&current.creator===me.id){const draftUrl=pjumEmailDraft(current,me.email);if(draftUrl)box.append(el('a','Buka draf pengingat manual',{href:draftUrl,target:'_blank',rel:'noopener',className:'secondary'}));box.append(el('p','Gunakan draf hanya jika perlu mengirim pengingat tambahan.',{className:'footnote'}));}if(sent)box.append(el('p',current.status==='pjum_submitted'?'Laporan tersedia untuk Riena — menunggu pemeriksaan.':labels[current.status],{className:'pjum-delivery'}));
@@ -674,8 +693,8 @@ $('#pair-form').onsubmit=e=>{e.preventDefault();run(async()=>{
    resolve:async um_number=>(current=await request('/pjum_resolve','POST',{um_number})),
    upload:async(row,file,purpose='pjum')=>{current=row;await sendFile(file,purpose);return current;},
    save:async(row,report)=>(current=await request('/'+row.id+'/report','POST',{version:row.version,...report})),
-   scan:async(row,pages)=>{current=await scanReceiptBatch(row,pages);renderPairSummary();return current;},progress});
-  dirty=false;await reload();render();$('#pjum-manual').open=false;$('#receipt-notes').open=false;notice('Draf PJUM tersimpan. Hasil kelengkapan dan tombol kirim tersedia di atas.');
+   background:async row=>{dirty=false;return monitorJob(row,true);},progress});
+  dirty=false;render();$('#pjum-manual').open=false;$('#receipt-notes').open=false;notice('Draf PJUM tersimpan. Tinjau hasil pemeriksaan sebelum mengirim.');
  }catch(error){if(current){dirty=false;await reload();render();$('#pjum-manual').open=/Jumlah halaman|rincian|Nomor kuitansi|Penerima/i.test(error.message);}progress(error.message);throw error;}finally{$('#quick-pjum').setAttribute('aria-busy','false');$('#pair-form').querySelectorAll('input').forEach(e=>e.disabled=false);}
 });};
 
