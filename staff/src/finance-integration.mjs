@@ -331,7 +331,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
   const g=group(um.project),reports=list.filter(p=>p.type==='PJUM'&&!p.archiveCopyOf&&p.parentUmId===um.id);
   let approved=reports.filter(isApproved),review=reports.filter(p=>!isApproved(p)&&!['Ditolak','Dibatalkan'].includes(p.status)&&(p.verifiedProjectSubmission===true||!['Draf','Perlu Revisi'].includes(p.status)&&(p.submissionVerified===true||['Dilaporkan ke Riena','Menunggu Persetujuan','Pemeriksaan Keuangan'].includes(p.status))));
   let a=cents(um.advanceAmount??um.amount),realized=approved.reduce((n,r)=>n+cents(r.actualAmount??r.amount),0);
-  let pending=review.reduce((n,r)=>n+cents(r.actualAmount??r.amount),0),draft=reports.filter(r=>r.status==='Draf'||r.status==='Perlu Revisi').reduce((n,r)=>n+cents(r.actualAmount??r.amount),0);
+  let pending=review.reduce((n,r)=>n+cents(r.actualAmount??r.amount),0),draft=reports.filter(r=>!review.includes(r)&&(r.status==='Draf'||r.status==='Perlu Revisi')).reduce((n,r)=>n+cents(r.actualAmount??r.amount),0);
   let refund=0,reimbursement=0;
   const settlements=[];
   const addSettlement=(kind,report,amount,date,reference)=>{
