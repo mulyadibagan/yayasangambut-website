@@ -188,3 +188,83 @@ test('three receipt pages share one PDF download and parse',async()=>{
   assert.ok(results.every(r=>r.result.error));
  }finally{PDFDocument.load=original}
 });
+
+async function queuedFixture(){
+ const {env,db}=setup();
+ let row=await body(await call(env,'director','','POST',sample));
+ db.prepare("UPDATE yg_advance_requests SET status='disbursed' WHERE id=?").run(row.id);
+ row=await upload(env,'director',row,'pjum',4);
+ const file_id=row.files[0].id;
+ const items=[1,2,3,4].map(page=>({file_id,page,receipt_no:String(page),date:'2026-11-01',subtotal:100,description:'Transport'}));
+ db.prepare("UPDATE yg_advance_requests SET status='pjum_draft',report=?,actual=400 WHERE id=?").run(JSON.stringify({items,total:400}),row.id);
+ const path='/'+row.id+'/receipt_job';
+ const start=()=>call(env,'director',path,'POST',{start:true,version:row.version}).then(body);
+ return {env,db,row,path,start,file_id};
+}
+test('receipt queue survives browser exit, preserves successful pages and emits one event per batch',async()=>{
+ const {resumeReceiptJobs}=await import('../src/receipt-queue.mjs');
+ const {env,db,row,start,path,file_id}=await queuedFixture();
+ await reject(()=>call(env,'finance',path,'POST',{start:true,version:row.version}),403);
+ const existing=JSON.stringify({amount:100,date:'2026-11-01',recipient:'Staf',receipt_no:'1'});
+ db.prepare('INSERT INTO yg_advance_ocr VALUES(?,?,?,?,?)').run(row.id,file_id,1,existing,'2026-01-01');
+ const progress=await start();assert.equal(progress.done,1);assert.equal(progress.total,4);
+ await Promise.all([resumeReceiptJobs(env),resumeReceiptJobs(env)]);
+ await resumeReceiptJobs(env);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM yg_advance_ocr').get().n,4);
+ assert.equal(db.prepare('SELECT result FROM yg_advance_ocr WHERE page=1').get().result,existing);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM yg_advance_events WHERE action='receipt_read'").get().n,1);
+ assert.equal(db.prepare('SELECT amount FROM finance_transactions').get().amount,123);
+ assert.equal(db.prepare('SELECT status FROM yg_advance_requests').get().status,'pjum_draft');
+});
+test('queue never modifies submitted reports or stale page mappings',async()=>{
+ const {resumeReceiptJobs}=await import('../src/receipt-queue.mjs');
+ for(const change of ["status='pjum_submitted'","report=json_set(report,'$.items[0].page',9)"]){
+  const {env,db,start}=await queuedFixture();await start();
+  db.exec('UPDATE yg_advance_requests SET '+change);
+  await resumeReceiptJobs(env);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM yg_advance_ocr').get().n,0);
+ }
+});
+test('one retry for partial or malformed model output, no replacement of existing fields',async()=>{
+ const {scanBatch}=await import('../src/pjum-evidence.mjs');
+ const pages=[{file_id:'image',page:1,file:{mime:'image/png',storage_key:'image'}}];
+ for(const first of ['bad JSON',{receipt_no:'01',amount:100}]){
+  let calls=0;
+  const env={MEDIA:{get:async()=>({arrayBuffer:async()=>new ArrayBuffer(2)})},
+   AI:{run:async()=>({response:++calls===1?first:{amount:'Rp 1.250.000,00',receipt_no:'02',recipient:'Rani',date:'19/12/2026'}})}};
+  const [{result}]=await scanBatch(env,pages);
+  assert.equal(calls,2);assert.equal(result.date,'2026-12-19');assert.equal(result.recipient,'Rani');
+  assert.equal(result.amount,first.amount||1250000);assert.equal(result.receipt_no,first.receipt_no||'02');
+ }
+});
+test('queue stops on repeated storage failures and can be restarted by its owner',async()=>{
+ const {resumeReceiptJobs}=await import('../src/receipt-queue.mjs');
+ const {env,db,start,row,path}=await queuedFixture();
+ const get=env.MEDIA.get;
+ let tries=0;env.MEDIA.get=async()=>{tries++;throw Error('offline')};
+ await start();
+ for(let i=0;i<5;i++){await resumeReceiptJobs(env);db.exec('UPDATE yg_receipt_jobs SET lease=0')}
+ assert.equal(tries,3);
+ assert.equal((await body(await call(env,'director',path,'POST',{}))).stopped,true);
+ env.MEDIA.get=get;await start();await resumeReceiptJobs(env);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM yg_advance_ocr').get().n,4);
+ assert.equal(db.prepare('SELECT version FROM yg_advance_requests').get().version,row.version+2);
+});
+test('browser starts work after both files are saved and shows initial progress before OCR completes',async()=>{
+ const {env,row,path,db}=await queuedFixture();
+ const tasks=[];
+ const res=await advancesRoute(new Request(origin+prefix+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({start:true,version:row.version})}),env,users.director,{waitUntil:p=>tasks.push(p)});
+ const status=await res.json();assert.equal(status.done,0);assert.equal(status.total,4);assert.equal(tasks.length,1);
+ await Promise.all(tasks);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM yg_advance_ocr').get().n,4);
+});
+test('quick PJUM uses background queue only after workbook, PDF, draft and refund proof',async()=>{
+ const {processPjumPair}=await import('../public/pjum-pair.js');
+ const order=[],row={number:'01',files:[]};
+ await processPjumPair({selected:row,excel:{name:'a.xlsx',size:10},receipts:{name:'b.pdf',size:10},refund:{name:'c.jpg'},
+  preview:async()=>({items:[{}],um_number:'01'}),
+  upload:async (r,file)=>{order.push(file.name);r.files.push({id:'f',filename:file.name,size:file.size,purpose:'pjum',mime:'application/pdf',pages:1});return r},
+  save:async (r,report)=>{order.push('save');r.report=report;return r},
+  background:async r=>{order.push('queue');assert.equal(r.report.items[0].page,1);return r}});
+ assert.deepEqual(order,['b.pdf','a.xlsx','save','c.jpg','queue']);
+});
