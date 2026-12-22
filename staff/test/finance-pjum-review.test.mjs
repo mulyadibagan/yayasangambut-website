@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {reviewReports} from '../src/finance-pjum-review.mjs';
-import {reviewedCorrespondence} from '../src/finance-integration.mjs';
+import {reviewedCorrespondence,integrateFinance} from '../src/finance-integration.mjs';
 import {controls,install} from '../src/finance-controls.mjs';
 
 function fixture(){
@@ -94,4 +94,43 @@ test('bulk approval is retained for verified non-Mandiri correspondence',()=>{
  assert.match(reviewedCorrespondence(r).note,/BRKS/);
  assert.equal(r.status,'Disetujui');
  assert.equal(reviewedCorrespondence({...r,amount:12}),null);
+});
+
+test('SPM25 reconciles a split receipt once and preserves source and cash',()=>{
+ const um={type:'UM',id:'UM-2025-015B',project:'SPM25',amount:41410000,status:'Dicairkan'};
+ const p={type:'PJUM',parentUmId:um.id,id:'PJUM-2025-015B',amount:41310000,status:'Disetujui',bankDate:'2025-11-19',bankAmount:100000};
+ const reg=integrateFinance([um,p],[],null);
+ for(const register of [reg,integrateFinance(reg.records,[],null)]){
+  const r=register.projects[0].requests[0];
+  assert.equal(r.approved,4140000000);
+  assert.equal(r.refund,1000000);
+  assert.equal(r.outstanding,0);
+  assert.equal(r.settlements.length,1);
+  assert.equal(register.records[1].bankAmount,100000);
+  assert.equal(register.totals.cashIn,0);
+  const [item]=reviewReports({register,entries:[],documents:new Map()});
+  assert.match(item.reason,/donasi/);
+  assert.equal(item.line,undefined);
+ }
+ assert.equal(p.amount,41310000);
+ assert.equal(integrateFinance([um,{...p,bankAmount:90000}],[],null).records[1].amount,41310000);
+});
+test('BRKS source and amount must agree even for normalized document numbers',()=>{
+ const p={id:'PJUM-2026-EMAIL-012',sourceEmailId:'19cd47d29218fae1',documentNumber:'10 / YG-PF / II / 2026',amount:55610000,type:'PJUM',status:'Disetujui'};
+ assert.match(reviewedCorrespondence(p).note,/BRKS/);
+ for(const patch of [{advanceAmount:123},{sourceEmailId:'other'},{parentUmId:'other'},{amount:123}]){
+  assert.equal(reviewedCorrespondence({...p,...patch}),null);
+ }
+});
+
+test('audit labels require the same historical project, report and amount',()=>{
+ const report={id:'PJUM-2025-014A',approved:true,amount:6379740000};
+ const p={id:'ARC3',requests:[{id:'UM-2025-014',reports:[report]}]};
+ const review=()=>reviewReports({register:{projects:[p]},entries:[]})[0];
+ assert.match(review().reason,/sesuai GL/);
+ assert.equal(review().line,undefined);
+ p.id='ARC2';
+ assert.doesNotMatch(review().reason,/sesuai GL/);
+ p.id='ARC3';report.amount++;
+ assert.doesNotMatch(review().reason,/sesuai GL/);
 });

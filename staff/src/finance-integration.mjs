@@ -36,9 +36,29 @@ export function reviewedCorrespondence(r){
  // The legacy bulk approval did not designate a Mandiri advance. Keep the
  // original status and only classify the verified BRKS workbook as evidence.
  if(isApproved(r)&&!(r.id==='PJUM-2026-EMAIL-012'&&
-   [r.code,r.umNumber,r.documentNumber].includes('10/YG_PF/II/2026')&&
-   Number(r.advanceAmount)===55732000&&Number(r.actualAmount??r.amount)===55610000))return null;
+   !r.workflowId&&Number(r.actualAmount||r.amount)===55610000&&
+   (r.advanceAmount==null||Number(r.advanceAmount)===0||Number(r.advanceAmount)===55732000)&&
+   (!r.umNumber||norm(r.umNumber)==='10ygpfii2026')&&
+   ([r.code,r.umNumber,r.documentNumber].some(v=>norm(v)==='10ygpfii2026')||
+    Number(r.advanceAmount)===55732000&&norm(r.project)==='ygpf')))return null;
  return {id:r.id,note:entry[1],claim:r.id==='MAIL-1A25BBA2C98F977A'};
+}
+// GL_2025 rows 123–124 and BB SPM_ok: one Mandiri receipt, two allocations.
+// Reconcile the read model only. Keep the original bank amount and source rows.
+function reconcileCoffee(records){
+ const r=records.get('PJUM-2025-015B'),um=records.get(r?.parentUmId);
+ if(r)delete r.auditSplit;
+ if(r?.type!=='PJUM'||!isApproved(r)||r.workflowId||r.archiveCopyOf||
+    um?.type!=='UM'||!/^UM-2025-/.test(um.id)||financeProject(um.project)!=='SPM25'||
+    Number(um.advanceAmount??um.amount)!==41410000||
+    ![41310000,41400000].includes(Number(r.actualAmount??r.amount))||
+    (r.bankAmount&&Number(r.bankAmount)!==100000)||
+    (r.bankDate&&bankDay(r.bankDate)!=='2025-11-19')||
+    [...records.values()].some(p=>p!==r&&p.type==='PJUM'&&!p.archiveCopyOf&&p.parentUmId===um.id))return;
+ r.auditSplit={gross:100000,refund:10000,donation:90000,date:'2025-11-19'};
+ r.amount=r.actualAmount=41400000;
+ r.advanceAmount=41410000;
+ r.balance=10000;
 }
 function applyVerifiedPjumArchiveLinks(records){
  for(const [id,email,targetId] of pjumArchiveLinks){
@@ -286,6 +306,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
   records.set(id,{...previousReport,id,type:'PJUM',code:[...new Set((report.items||[]).map(i=>i.activity_code).filter(Boolean))].join(', '),parentUmId:parentId,title:p.activity,project,submitter:row.creator_name,amount:row.actual,actualAmount:row.actual,advanceAmount:row.total,balance:row.total-row.actual,documentNumber:report.report_number||number,submittedAt:report.report_date,workflowId:row.id,workflowStatus:row.status,submissionVerified:submitted,approvalDate:approved?approvalDates.get(row.id):null,status:approved?'Disetujui':row.status==='pjum_checked'?'Menunggu Persetujuan':row.status==='pjum_submitted'?'Dilaporkan ke Riena':row.status==='pjum_returned'?'Perlu Revisi':'Draf',documentUrl:previousReport?.documentUrl||'/finance/advances?id='+row.id,settlementReference:row.status==='closed'?row.settlement_reference:null});
  }
  applyVerifiedPjumArchiveLinks(records);
+ reconcileCoffee(records);
  const list=[...records.values()],groups=new Map(),usedRefunds=new Set(),allocatedReturns=new Map();
  const allocationIssues=[];
  const matchedArchives=archiveMatches(list,history,financeProject,new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),allocationIssues);
@@ -333,6 +354,10 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
     else warnings.push({id:r.id,reason:'Pelunasan kekurangan belum cocok dengan mutasi bank.'});
    }
    const expected=linkedGroup.get(r.id)?.credit??Math.max(0,cents(r.advanceAmount??um.amount)-cents(r.actualAmount??r.amount));if(!expected)continue;
+   if(r.id==='PJUM-2025-015B'&&r.auditSplit&&expected===1000000&&g.id==='SPM25'){
+    addSettlement('refund',r,expected,'2025-11-19',r.bankReference||'GL_2025 · 123');
+    continue;
+   }
    const linked=linkedGroup.get(r.id);
    if(linked){
     addSettlement('refund',r,expected,linked.date,linked.reference);
@@ -451,7 +476,9 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
  for(const r of list.filter(r=>r.type==='PJUM'&&!r.archiveCopyOf&&!linked.has(r.parentUmId))){
   const reviewed=reviewedCorrespondence(r);
   if(reviewed)correspondence.push(reviewed);
-  else warnings.push({id:r.id,reason:'PJUM belum memiliki UM asal yang cocok.'});
+  else warnings.push({id:r.id,reason:r.id==='PJUM-2026-EMAIL-012'
+   ?'Periksa arsip BRKS YG_PF, nomor UM, nominal dan sumber email. Jangan bukukan ke Mandiri.'
+   :'PJUM belum memiliki UM asal yang cocok.'});
  }
  const seen=new Set();
  for(const row of history?.rows||[]){if(!row.id||seen.has(row.id))throw Error('Identitas mutasi bank ganda.');seen.add(row.id);if(!Number.isSafeInteger(row.credit)||!Number.isSafeInteger(row.debit)||row.credit<0||row.debit<0)throw Error('Nominal mutasi bank tidak valid.');const g=group(row.project);g.cashIn+=row.credit;g.cashOut+=row.debit;}

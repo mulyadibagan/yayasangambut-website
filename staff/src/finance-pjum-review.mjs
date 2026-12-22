@@ -57,6 +57,18 @@ function openingItems(register,entries,documents,project,request,report,item,rec
   amount:report.amount,debit:'5201 · Beban kegiatan program',credit:account,relatedMovements:refs};
  item.reason='Pilih kedua bagian UM gabungan · debit 5201, kredit 117';
 }
+// GL YG 2025 for Audit, revised 3 June 2026. Display only, never a posting source.
+const audited2025=new Map([
+ ['YG','001',30000000],['Wilmar Carbon Assessment','004',197800000],
+ ['Aliansi Kolibri','010',59954400],
+ ['ARC2','002',111550000],['ARC2','003',72200648],['ARC2','005',104250000],
+ ['ARC2','006',43061500],['ARC2','007',98067500],['ARC2','008',71850000],
+ ['ARC3','014A',63797400],['ARC3','014B',63600000],['ARC3','015A',127912000],
+ ['ARC3','016',119356992],['ARC3','019',79655000],
+ ['PPCF','009',43658870],['PPCF','011',108558870],['PPCF','012',75559500],
+ ['PPCF','013',101914468],['SPM25','017',21300000],['SPM25','018',18200000]
+].map(([project,id,value])=>['PJUM-2025-'+id,{project,amount:value*100}]));
+
 export function reviewReports({register={},entries,documents,project=x=>x}){
  const list=[];
  const records=new Map((register.records||[]).map(x=>[x.id,x]));
@@ -81,6 +93,19 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
   }
   if(/^UM-2025-/.test(r.id)||/^PJUM-2025-/.test(report.id)||returns.has(key)){
    item.reason='UM tahun sebelumnya · cocokkan dengan GL audit dan saldo awal. Jangan ulangi beban.';
+   const audit=audited2025.get(report.id);
+   if(audit&&audit.project===p.id&&audit.amount===report.amount&&/^UM-2025-/.test(r.id)){
+    item.reason='Nominal sesuai GL audit 2025 · arsip periode sebelumnya. Tidak dijurnal ulang.';
+    continue;
+   }
+   if(report.id==='PJUM-2025-015B'&&records.get(report.id)?.auditSplit&&report.amount===4140000000){
+    item.reason='GL 2025 · SPM25 Rp41.400.000. Setoran 19 Nov Rp100.000 terdiri dari sisa UM Rp10.000 dan donasi lembaga Rp90.000. Tidak dijurnal ulang.';
+    continue;
+   }
+   if(report.id==='PJUM-2026-EMAIL-008'&&r.id==='UM-2025-013'&&report.amount===3000000000&&r.amount===report.amount){
+    item.reason='BB Kolibri Restorasi 2025 · termin 2 Rp30.000.000 sudah menjadi beban September 2025. Tidak dijurnal ulang.';
+    continue;
+   }
    openingItems(register,entries,documents,project,r,report,item,records.get(report.id));
    continue;
   }
