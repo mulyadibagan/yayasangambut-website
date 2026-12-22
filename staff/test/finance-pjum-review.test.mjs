@@ -134,3 +134,43 @@ test('audit labels require the same historical project, report and amount',()=>{
  p.id='ARC3';report.amount++;
  assert.doesNotMatch(review().reason,/sesuai GL/);
 });
+
+test('exact BRKS attachment with legacy operational label never creates a Mandiri entry',()=>{
+ const p={type:'PJUM',id:'PJUM-2026-EMAIL-012',status:'Disetujui',code:'-',project:'Operasional YG',
+  title:'Pembelian Peralatan dan Persiapan Kegiatan',amount:55610000,document_url:'https://mail.google.com/mail/u/0/#all/19cd47d29218fae1'};
+ const reg=integrateFinance([p],[],null);
+ assert.match(reg.correspondence[0].note,/122.000/);
+ assert.equal(reg.records[0].project,'YG_PF · BRKS');
+ assert.equal(reg.projects.length,0);
+ assert.equal(reg.warnings.length,0);
+ for(const bad of [{amount:1},{sourceEmailId:'other'},{document_url:p.document_url+'x'},{advanceAmount:5000}]){
+  const data=integrateFinance([{...p,...bad}],[],null);
+  assert.equal(data.correspondence.length,0);
+  assert.equal(data.warnings.length,1);
+ }
+});
+test('archive controls still flag conflicts and duplicate IDs',async()=>{
+ const {inspect}=await import('../src/finance-controls.mjs');
+ const report={id:'PJUM-2025-014A',number:'first',approved:true,amount:6379740000};
+ const request={id:'UM-2025-014',reports:[report]};
+ const register={projects:[{id:'ARC3',requests:[request]}]};
+ const issues=()=>inspect([],[],new Map(),x=>x,register).issues;
+ assert.equal(issues().length,0);
+ report.amount++;
+ assert.equal(issues().length,1);
+ report.amount--;
+ request.reports.push({...report});
+ assert.equal(issues().length,2);
+});
+test('BRKS references reconcile without a journal or a second project receipt',async()=>{
+ const {renderReview}=await import('../src/finance-pjum-review.mjs');
+ const row={id:'PJUM-2026-EMAIL-012',sourceEmailId:'19cd47d29218fae1',title:'Pembelian Peralatan dan Persiapan Kegiatan',amount:55610000,type:'PJUM',status:'Disetujui'};
+ const reg=integrateFinance([row,row],[],null);
+ const [pf]=reg.correspondence;
+ assert.equal(reg.correspondence.length,1);
+ assert.equal(pf.advance,pf.actual+pf.refund);
+ assert.match(renderReview([],reg.correspondence,false,'',[]),/Mutasi BRKS dan kas PF/);
+ assert.equal(reg.totals.cashIn,0);
+ assert.equal(reg.totals.cashOut,0);
+ assert.equal(reg.totals.pjumApproved,0);
+});
