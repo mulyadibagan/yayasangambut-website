@@ -1177,7 +1177,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
       <button type="submit">Bukukan jurnal gaji tanpa pembayaran baru</button></form></details>`:''}
       ${owner ? issues.filter(x=>x.bank===row.id).map(x=>`<p>Alokasi tertahan · ${escape(x.reason)}</p>`).join('') : ''}
       ${history.length ? '<ul>' + history.map(note => `<li><small>${escape(note.by)} · ${escape(dateWib.format(new Date(note.at)))}
-      ${note.parts ? ' · Alokasi PJUM' : ''}${note.signature !== signature ? ' · Versi mutasi sebelumnya' : ''}</small><p>${escape(note.text).replace(/https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/[a-f0-9]{16,30}\b/gi,href=>`<a href="${href}" target="_blank" rel="noopener noreferrer">Buka email sumber</a>`)}</p></li>`).join('') + '</ul>' : ''}
+      ${note.parts ? ' · Alokasi PJUM' : ''}${note.signature !== signature ? ' · Versi mutasi sebelumnya' : ''}</small><p>${escape(note.text).replace(/https:\/\/(?:mail\.google\.com\/mail\/u\/0\/#all\/[a-f0-9]{16,30}|docs\.google\.com\/spreadsheets\/d\/[\w-]{20,100}\/edit)\b/gi,href=>`<a href="${href}" target="_blank" rel="noopener noreferrer">${href.startsWith('https://docs.')?'Buka rincian Drive':'Buka email sumber'}</a>`)}</p></li>`).join('') + '</ul>' : ''}
       <form class="filter" method="post" action="/finance/journal/bank-note">
         ${hidden('bankId', row.id)}${hidden('signature', signature)}${hidden('token', crypto.randomUUID())}
         ${Object.entries({...common, ...(includeMatched && {mutasi:'semua'}), ...filters})
