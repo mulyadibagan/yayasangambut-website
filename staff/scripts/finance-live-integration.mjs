@@ -1,5 +1,5 @@
 import {applyCompactFinanceSummary} from './finance-compact-summary.mjs';
-import {readFile,writeFile,copyFile} from 'node:fs/promises';
+import {readdir,readFile,writeFile,copyFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
@@ -11,6 +11,17 @@ export function workflowArchiveRows(archive,workflows){
   document_number:r.documentNumber,document_url:r.documentUrl,document_name:r.documentName,archive_folder_url:r.archiveFolderUrl,
   source_email_id:r.sourceEmailId,evidence_files:JSON.stringify(r.evidenceFiles||[]),
  }));
+}
+// Replace only the obsolete donor comparison in the generated dashboard.
+export async function updateSpmAuditNote(app){
+ const outdated='Agroforestry Rp41.400.000 pada laporan donor, Rp41.310.000 pada PJUM. Selisih Rp90.000 belum direkonsiliasi.';
+ const note='Agroforestry Rp41.400.000 sesuai GL 2025. Setoran Rp100.000 mencakup sisa UM Rp10.000 dan donasi lembaga Rp90.000.';
+ for(const file of await readdir(app,{withFileTypes:true,recursive:true})){
+  if(!file.isFile()||!/[.](tsx?|jsx?)$/.test(file.name)||file.name.startsWith('gmail-'))continue;
+  const path=resolve(file.parentPath||file.path||app,file.name);
+  const content=await readFile(path,'utf8');
+  if(content.includes(outdated))await writeFile(path,content.replaceAll(outdated,note));
+ }
 }
 export async function applyLiveFinanceIntegration(root,query){
  const history=JSON.parse(await readFile(resolve(root,'app/finance-history.json'),'utf8'));
@@ -65,5 +76,6 @@ export async function applyLiveFinanceIntegration(root,query){
   await writeFile(monitorPath,marker+'\n'+(legacy?"export * from './um-monitor-archive';\n":'')+"import IntegratedFinance from './integrated-finance';\nexport default function UmMonitorPanel(props:any){return <IntegratedFinance {...props} />;}\n");
  }
  await applyCompactFinanceSummary(root);
+ await updateSpmAuditNote(resolve(root,'app'));
  console.log('Live UM/PJUM and project cashflow use one validated bank register; cash ledger unchanged.');
 }
