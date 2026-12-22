@@ -63,7 +63,29 @@ function reconcileCoffee(records){
  r.advanceAmount=41410000;
  r.balance=10000;
 }
+// Restore the archived FCP submission only. The normal approval and bank checks still apply.
+function reconcileFcpSubmission(records){
+ const um=records.get('UM-2025-016B'),amount=34300000,number='01/YG_FCP/09/2025';
+ if(um?.type!=='UM'||um.workflowId||norm(um.project)!=='fcp'||norm(um.title)!=='mangrovesiteidentification'||
+    Number(um.advanceAmount??um.amount)!==amount||!isPaid(um))return;
+ const id='PJUM-2025-DRIVE-FCP',sourceEmailId='199a8dde36413d71';
+ const related=[...records.values()].filter(r=>r.type==='PJUM'&&!r.archiveCopyOf&&
+  (r.parentUmId===um.id||r.id===id||[sourceEmailId,'19a24516fdf79614'].includes(r.sourceEmailId)||
+   norm(r.documentNumber)===norm(number)||norm(r.project)==='fcp'&&Number(r.actualAmount??r.amount)===amount));
+ if(related.length>1||records.has(id)&&records.get(id)!==related[0])return;
+ const old=related[0];
+ if(old&&(old.workflowId||old.parentUmId&&old.parentUmId!==um.id||Number(old.actualAmount??old.amount)!==amount||
+    old.id!==id&&old.sourceEmailId!==sourceEmailId&&norm(old.documentNumber)!==norm(number)||
+    ['Draf','Perlu Revisi','Ditolak','Dibatalkan'].includes(old.status)))return;
+ const report={id,type:'PJUM',title:um.title,submitter:um.submitter,submittedAt:'2025-09-24',sourceEmailId,
+  status:'Dilaporkan ke Riena',...old,parentUmId:um.id,project:um.project,documentNumber:number,
+  actualAmount:amount,advanceAmount:amount,amount,balance:0,submissionVerified:true,
+  documentUrl:'https://drive.google.com/file/d/1UkdybQIOpSxy4staoCDbG_DfyfNYYEyt/view',
+  archiveFolderUrl:'https://drive.google.com/drive/folders/1ESCDuOlgiTdxYWAUeEjF_cGjEElSbYzJ'};
+ records.set(report.id,report);
+}
 function applyVerifiedPjumArchiveLinks(records){
+ reconcileFcpSubmission(records);
  for(const [id,email,targetId] of pjumArchiveLinks){
   const row=records.get(id),target=records.get(targetId);
   if(row?.type==='PJUM'&&!row.parentUmId&&row.sourceEmailId===email&&target?.type==='PJUM')
@@ -580,3 +602,4 @@ export function groupedRefundReview(project,r,rows){
   (missing.length?'Tanggal setoran belum terverifikasi untuk '+missing.join(', ')+'. ':'')+
   'Periksa alokasi per laporan sebelum membukukan satu pencairan.';
 }
+
