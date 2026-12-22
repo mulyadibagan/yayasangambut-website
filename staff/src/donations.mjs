@@ -2,7 +2,8 @@ import {syncDonationDrive} from './donation-drive.mjs';
 import {donationStaff} from './donation-staff.mjs';
 import {ensureDonationFiles} from './donation-files.mjs';
 import {fail,imageType} from './core.mjs';
-import {financeDashboardAccess} from './finance-access.mjs';
+import {postBusiness} from './business-bank.mjs';
+import {financeOwner,financeDashboardAccess} from './finance-access.mjs';
 import {receiptImage} from './pjum-evidence.mjs';
 import {validDate} from './payroll-data.mjs';
 import {staffNames,canonicalStaffName} from './payroll-identity.mjs';
@@ -49,7 +50,7 @@ export async function donationsRoute(req,env,u,{readLimited,payload,ctx}){
  if(!['GET','HEAD'].includes(req.method)&&req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const url=new URL(req.url),base='/finance/donations',path=url.pathname;
  if(path===base&&req.method==='GET')return new Response(donationsPage(),{headers:{'Content-Type':'text/html; charset=utf-8'}});
- if(path===base+'/api'&&req.method==='GET'){const history=await q(env,"SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();const bankCandidates=donationBankCandidates(history?JSON.parse(history.setting_value):null);const rows=(await q(env,'SELECT * FROM yg_donations ORDER BY seq DESC LIMIT 100').all()).results;return json({bankCandidates,rows:await Promise.all(rows.map(async r=>({...serialize(r),archives:(await q(env,'SELECT f.purpose,f.version,d.status,d.web_url,d.error FROM yg_donation_files f LEFT JOIN yg_donation_drive d ON d.file_id=f.id WHERE f.request_id=? ORDER BY f.version',r.id).all()).results}))),staff:await donationStaff(env)});}
+ if(path===base+'/api'&&req.method==='GET'){const history=await q(env,"SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();const bankCandidates=donationBankCandidates(history?JSON.parse(history.setting_value):null);const rows=(await q(env,'SELECT * FROM yg_donations ORDER BY seq DESC LIMIT 100').all()).results;return json({director:financeOwner(u),bankCandidates,rows:await Promise.all(rows.map(async r=>({...serialize(r),archives:(await q(env,'SELECT f.purpose,f.version,d.status,d.web_url,d.error FROM yg_donation_files f LEFT JOIN yg_donation_drive d ON d.file_id=f.id WHERE f.request_id=? ORDER BY f.version',r.id).all()).results}))),staff:await donationStaff(env)});}
  if(path===base+'/upload'&&req.method==='POST'){
   const bytes=await readLimited(req,5*1024*1024);if(bytes.length<10)fail(400,'Pilih bukti transfer.');
   const mime=new TextDecoder().decode(bytes.slice(0,5))==='%PDF-'?'application/pdf':imageType(bytes);if(!mime)fail(400,'Gunakan PDF, JPG, PNG, atau WebP.');
@@ -61,12 +62,20 @@ export async function donationsRoute(req,env,u,{readLimited,payload,ctx}){
   ctx?.waitUntil(syncDonationDrive(env,id).catch(()=>{}));
   return json({row:serialize(await q(env,'SELECT * FROM yg_donations WHERE id=?',id).first())});
  }
- const m=path.match(/^\/finance\/donations\/([a-f0-9-]{36})(?:\/(proof|receipt|archive))?$/);if(!m)fail(404,'Halaman tidak ditemukan.');
+ const m=path.match(/^\/finance\/donations\/([a-f0-9-]{36})(?:\/(proof|receipt|archive|business))?$/);if(!m)fail(404,'Halaman tidak ditemukan.');
  const row=await q(env,'SELECT * FROM yg_donations WHERE id=?',m[1]).first();if(!row)fail(404,'Donasi tidak ditemukan.');
  if(req.method==='POST'&&m[2]==='archive'){await q(env,"UPDATE yg_donation_drive SET retry_at=0 WHERE request_id=? AND status='error'",row.id).run();await syncDonationDrive(env,row.id);return json({ok:true});}
  if(req.method==='GET'&&m[2]==='proof'){const file=await env.MEDIA.get(row.object_key);if(!file)fail(404,'Bukti tidak ditemukan.');return new Response(file.body,{headers:{'Content-Type':row.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});}
  if(req.method==='GET'&&m[2]==='receipt'){if(!row.payload)fail(409,'Lengkapi pencatatan donasi terlebih dahulu.');await ensureDonationFiles(env,row.id);ctx?.waitUntil(syncDonationDrive(env,row.id).catch(()=>{}));const saved=await q(env,"SELECT storage_key FROM yg_donation_files WHERE request_id=? AND purpose=? AND version=?",row.id,RECEIPT_PURPOSE,row.version).first();const object=saved?await env.MEDIA.get(saved.storage_key):null;if(!object)fail(503,'Kuitansi sedang disiapkan. Coba kembali.');return new Response(object.body,{headers:{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="Kwitansi_Penerimaan_'+row.seq+'_v'+row.version+'.pdf"','Cache-Control':'private, no-store'}});}
+ if(req.method==='POST'&&m[2]==='business'){
+  if(!financeOwner(u))fail(403,'Hanya Direktur dapat membukukan donasi rekening kedua.');
+  const b=await payload(req);
+  if(b.version!==row.version)fail(409,'Muat ulang donasi.');
+  const source=await postBusiness(env,row,String(b.account||''),u.email);
+  return json({source});
+ }
  if(req.method==='PUT'&&!m[2]){
+  if(JSON.parse(row.payload||'null')?.businessAccount)fail(409,'Donasi telah dijurnal. Perubahan memerlukan koreksi jurnal.');
   const body=await payload(req),people=await donationStaff(env),p=donationInput(body,people.map(s=>s.id));if(body.version!==row.version)fail(409,'Data telah berubah. Muat ulang.');
   const others=(await q(env,'SELECT id,payload FROM yg_donations WHERE payload IS NOT NULL AND id<>?',row.id).all()).results;
   if(p.reference&&others.some(r=>{const x=JSON.parse(r.payload);return x.date===p.date&&x.amount===p.amount&&x.reference===p.reference;}))fail(409,'Transfer ini sudah dicatat pada laporan donasi lain.');
