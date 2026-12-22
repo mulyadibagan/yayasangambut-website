@@ -727,10 +727,12 @@ export function archivedSalary(rows,existing,id){
   debit:'511 · Beban gaji',credit:'1102 · Bank',advance:'Form gaji '+period};
 }
 
-function salaryFormLink(value){
+export function salaryFormLink(value){
  try{
   const u=new URL(value);
   if(u.username||u.password)return '';
+  // One canonical URL keeps the existing duplicate check effective across both hosts.
+  if(u.origin==='https://finance.yayasangambut.org')u.hostname='staff.yayasangambut.org';
   if((u.origin==='https://staff.yayasangambut.org'&&/^\/finance\/payroll\/pdf\/[a-f0-9-]{36}$/.test(u.pathname))||
     (u.origin==='https://drive.google.com'&&/^\/file\/d\/[\w-]+(?:\/view)?$/.test(u.pathname))||
     (u.origin==='https://docs.google.com'&&/^\/spreadsheets\/d\/[\w-]+(?:\/edit)?$/.test(u.pathname)))return u.href;

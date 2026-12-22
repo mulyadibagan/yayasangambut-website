@@ -46,7 +46,11 @@ test('Finance pilot requires staff, binds code to browser and revokes on staff l
   assert.equal((await call(page,sid,'POST')).status,405);
   assert.equal((await call(page,sid,'DELETE')).status,405);
   assert.equal(await (await call(staff+'/finance/','__Host-yg-session=staff','POST')).text(),'old');
+  env.FINANCE_SSO='active';
+  assert.equal(await (await call(page,sid,'POST')).text(),parent);
+  assert.equal((await call(page,'','POST')).status,401);
   db.exec('DELETE FROM sessions');
+  assert.equal((await call(page,sid,'POST')).status,401);
   assert.equal((await call(page,sid)).status,303);
   db.close();
 });
