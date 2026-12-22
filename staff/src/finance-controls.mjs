@@ -186,6 +186,12 @@ export async function controls(req,env,user,owner,read){
  const revised=owner?penabuluPlan(input,closed,issues):[];
  const coaching=owner&&register?.records?.some(x=>x.workflowId===coachingId&&x.workflowStatus==='pjum_submitted')?
   await db.prepare('SELECT * FROM yg_advance_requests WHERE id=?').bind(coachingId).first():null;
+ const waiting=req.method==='GET'&&register?.records?.some(r=>r.workflowStatus==='pjum_submitted')?
+  (await db.prepare(`SELECT r.id,r.actual,json_extract(r.report,'$.report_number') AS number,e.created_at AS submitted,
+    m.sent_at,m.attempts FROM yg_advance_requests r JOIN yg_advance_events e ON e.request_id=r.id
+    LEFT JOIN yg_pjum_review_emails m ON m.id='reminder24:'||e.id
+    WHERE r.status='pjum_submitted' AND e.action='report_submit' AND e.version=(SELECT max(version) FROM yg_advance_events WHERE request_id=r.id AND action='report_submit')
+    ORDER BY e.created_at`).all()).results:[];
  const annual=schedule(entries);
  const due=m=>annual.filter(x=>x.line.date.slice(0,7)===m);
  for(const x of annual)if(!months.includes(x.line.date.slice(0,7))&&rows.some(r=>r.date?.slice(0,4)===x.line.date.slice(0,4)))months.push(x.line.date.slice(0,7));
@@ -270,6 +276,12 @@ export async function controls(req,env,user,owner,read){
  <title>Kontrol pembukuan YG</title><style>body{max-width:980px;margin:3% auto;padding:16px;color:#153b37;font:16px/1.55 system-ui}a{color:#00675b}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}input,button,select{font:inherit;padding:8px;margin:5px}button{background:#00584c;color:white;border:0}section{overflow:auto}</style>
  <a href="/finance/journal">Jurnal</a> · <a href="/finance/journal?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a>
  <h1>Kontrol pembukuan YG</h1><a href="#pjums">Pencocokan PJUM dan arsip terkait</a><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
+ ${waiting.length?`<section id="tenggat-pjum"><h2>Pemeriksaan PJUM</h2>
+ <p>Pengingat dikirim sekali setelah 24 jam. Setelah 48 jam sistem memeriksa bukti, mutasi, akun dan duplikasi sebelum menyetujui dan membukukan realisasi.</p>
+ <table><tr><th>Laporan</th><th>Menunggu</th><th>Pengingat Riena</th><th>Tahap</th></tr>${waiting.map(w=>{
+  const h=Math.floor((Date.now()-Date.parse(w.submitted))/3600000);
+  return `<tr><td><a href="/finance/advances?id=${encodeURIComponent(w.id)}">${escape(w.number||w.id)}</a> · Rp${w.actual.toLocaleString('id-ID')}</td><td>${h} jam</td><td>${w.sent_at?'Terkirim':w.attempts>=5?'Periksa pengiriman':h>=24?'Menunggu pengiriman':'Belum jatuh tempo'}</td><td>${h>=48?'Belum disetujui · periksa bukti, akun dan mutasi':'Pemeriksaan Finance'}</td></tr>`;
+ }).join('')}</table></section>`:''}
  <p>Diperiksa saat halaman dibuka. Cocokkan juga rekening koran asli dan isi bukti sebelum menutup bulan.</p>
  <nav><a href="?">Semua tahun (${issues.length})</a> ${years.map(y=>` · <a href="?tahun=${y}">${y==='lain'?'Tanpa tahun':y} (${issues.filter(x=>(x.year||'lain')===y).length})</a>`).join('')}</nav>
  <p>${visible.length} temuan ditampilkan. Satu transaksi dapat memiliki beberapa temuan.</p>

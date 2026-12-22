@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {phase,plan,remind,commit,runDeadlines} from '../src/pjum-deadlines.mjs';
+import {schema} from '../src/finance-controls.mjs';
+import {receiptChecks} from '../src/pjum-evidence.mjs';
+const start='2026-12-20T06:30:00.000Z',now=Date.parse(start),hr=3600000;
+function fixture(gec=false){
+ const id=gec?'3a225c65-206f-4082-9f85-0c5c73798c89':'b4397146-3c90-42a0-993e-289c778374a7';
+ const project=gec?'YG':'APRIL',total=gec?29341793:46350000,actual=gec?29220413:21378700;
+ const payment=gec?'2026:144':'2026:143',refund=gec?'2026:158':'2026:157',date='2026-12-20',paid_date='2026-11-25';
+ const item={file_id:'pdf',page:1,date,receipt_no:'01',recipient:'Example',description:'Transportasi',subtotal:actual};
+ const report={report_number:'01',report_date:date,total:actual,items:[item]};
+ const row={id,submission:'event1',submittedAt:start,status:'pjum_submitted',version:2,paid_date,actual,total,payment_reference:'699038',report:JSON.stringify(report)};
+ const files=[{id:'pdf',purpose:'pjum',filename:'bukti.pdf',pages:1},{id:'excel',purpose:'pjum',filename:'x.xlsx'},{id:'setoran',purpose:'settlement'}];
+ const checks=receiptChecks(report,files,[{file_id:'pdf',page:1,result:{...item,amount:actual}}],paid_date);
+ const data={report,checks,files,payload:{project_id:project},drive:{enabled:true,files:files.map(f=>({file_id:f.id,status:'archived',web_url:'link'}))},
+ postedRefund:{date,bankId:refund,journalId:'JV2',amount:total-actual}};
+ const rows=[{project,date:paid_date,debit:total*100,credit:0,id:payment,reference:'699038'},
+ {project,date,debit:0,credit:(total-actual)*100,id:refund,reference:'42',description:'Sisa UM'}];
+ const account='117 · Uang muka kegiatan',bank='1102 · Bank';
+ const entries=rows.map((b,i)=>({project,bankId:b.id,date:b.date,source:'JV'+(i+1),posted:true,debit:i?bank:account,credit:i?account:bank,amount:b.debit+b.credit}));
+ const u={id:'UM-WORKFLOW-'+id,paid:true,number:'02',amount:total*100,underReview:actual*100,refund:(total-actual)*100,
+ reports:[{id:'PJUM-WORKFLOW-'+id,amount:actual*100,date,submitted:true,url:'/finance/advances?id='+id}]};
+ const input={entries,documents:new Map(entries.map(x=>[x,new Set(['proof'])])),register:{projects:[{id:project,requests:[u]}]}};
+ return {row,data,input,run:()=>plan(row,data,[row],{rows},input,date)};
+}
+for(const gec of [false,true])test((gec?'GEC':'APRIL')+' approval requires complete evidence and unique journals',()=>{
+ const {run,data,input}=fixture(gec);
+ const decision=run();
+ assert.equal(decision.line.amount,data.report.total*100);
+ assert.equal(decision.line.credit,'117 · Uang muka kegiatan');
+ data.checks.warnings=1;assert.equal(run(),undefined);data.checks.warnings=0;
+ data.checks.rows[0].comparisons[0].status='Berbeda';assert.equal(run(),undefined);
+ data.checks.rows[0].comparisons[0].status='Cocok';
+ input.entries.push(decision.line);assert.equal(run(),undefined);
+ input.entries.pop();input.entries.pop();assert.equal(run(),undefined);
+});
+function setup(row){
+ const db=new DatabaseSync(':memory:');
+ db.exec(`CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT);
+ CREATE TABLE yg_advance_requests(id TEXT PRIMARY KEY,version INTEGER,status TEXT,last_event TEXT,updated_at TEXT,note TEXT,settlement_reference TEXT,report TEXT,total INTEGER,actual INTEGER);
+ CREATE TABLE yg_advance_events(id TEXT PRIMARY KEY,request_id TEXT,actor_email TEXT,action TEXT,version INTEGER,snapshot TEXT,created_at TEXT);
+ CREATE TABLE yg_pjum_review_emails(id TEXT PRIMARY KEY,request_id TEXT,payload TEXT,next_attempt_at TEXT);`);
+ schema.forEach(s=>db.exec(s));
+ db.prepare("INSERT INTO yg_advance_requests(id,version,status,report,total,actual) VALUES (?,2,'pjum_submitted',?,?,?)").run(row.id,row.report,row.total,row.actual);
+ db.prepare("INSERT INTO yg_advance_events(id,request_id,action,version,created_at) VALUES ('event1',?,'report_submit',1,?)").run(row.id,start);
+ const DB={prepare(sql){const s=db.prepare(sql);let a=[];
+ return {first:()=>s.get(...a),all:()=>({results:s.all(...a)}),bind(...args){a=args;return this},run:()=>({meta:s.run(...a)})}},
+ batch(stmts){db.exec('BEGIN');try{const results=stmts.map(s=>s.run());db.exec('COMMIT');return results}catch(e){db.exec('ROLLBACK');throw e}}};
+ return {db,DB};
+}
+test('24h once per submission, 48h atomic release and stale retries',async()=>{
+ const {row,run}=fixture(),{db,DB}=setup(row);
+ for(const [ms,value] of [[24*hr-1,0],[24*hr,24],[48*hr-1,24],[48*hr,48]])assert.equal(phase(start,now+ms),value);
+ const count=()=>db.prepare('SELECT count(*) n FROM yg_pjum_review_emails').get().n;
+ await runDeadlines({DB},now+24*hr-1);assert.equal(count(),0);
+ await runDeadlines({DB},now+24*hr);await runDeadlines({DB},now+47*hr);assert.equal(count(),1);
+ const at=new Date(now+48*hr).toISOString(),save=()=>commit(DB,row,run(),at,0,null);
+ db.exec("CREATE TRIGGER deny BEFORE INSERT ON finance_settings BEGIN SELECT RAISE(ABORT,'lock'); END");
+ await assert.rejects(save(),/lock/);db.exec('DROP TRIGGER deny');
+ assert.equal(db.prepare('SELECT status FROM yg_advance_requests').get().status,'pjum_submitted');
+ assert.equal(await save(),true);assert.equal(await save(),false);
+ assert.equal(db.prepare('SELECT count(*) n FROM finance_settings').get().n,1);
+ assert.equal(db.prepare('SELECT status FROM yg_advance_requests').get().status,'closed');
+ assert.equal((await remind(DB,row,at)).meta.changes,0);
+});
+test('closed periods, new submission and early run block posting',async()=>{
+ const {row,run}=fixture(),{db,DB}=setup(row),at=new Date(now+48*hr).toISOString();
+ assert.equal(await commit(DB,row,run(),new Date(now+48*hr-1).toISOString(),0,null),false);
+ db.exec("INSERT INTO yg_close(month,actor,stamp,total) VALUES ('2026-12','actor','date',1)");
+ assert.equal(await commit(DB,row,run(),at,0,null),false);
+ const fresh=setup(row);
+ fresh.db.prepare("INSERT INTO yg_advance_events(id,request_id,action,version,created_at) VALUES ('new',?,'report_submit',2,?)").run(row.id,at);
+ assert.equal(await commit(fresh.DB,row,run(),at,0,null),false);
+ assert.equal((await remind(fresh.DB,row,at)).meta.changes,0);
+});

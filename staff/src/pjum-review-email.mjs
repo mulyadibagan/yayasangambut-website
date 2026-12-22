@@ -49,6 +49,14 @@ async function sendQueuedEmails(env,table,requestId){
      continue;
     }
    }
+   if(payload.reminderFor){
+    const active=await q(env,`SELECT id FROM yg_advance_requests WHERE id=? AND status='pjum_submitted'
+     AND ?=(SELECT id FROM yg_advance_events WHERE request_id=yg_advance_requests.id AND action='report_submit' ORDER BY version DESC LIMIT 1)`,row.request_id,payload.reminderFor).first();
+    if(!active){
+     await q(env,`UPDATE yg_pjum_review_emails SET attempts=5,lease_until=NULL,payload=json_set(payload,'$.outcome','obsolete') WHERE id=? AND lease_until=?`,row.id,lease).run();
+     continue;
+    }
+   }
    if(payload.action==='notifyEmailReview'){
     const sql=payload.kind==='PJUM'
      ? "SELECT id FROM yg_advance_requests WHERE id=? AND status='pjum_submitted' AND ?=(SELECT id FROM yg_advance_events WHERE request_id=yg_advance_requests.id AND action='report_submit' ORDER BY version DESC LIMIT 1)"

@@ -1,3 +1,5 @@
+import {runDeadlines} from '../src/pjum-deadlines.mjs';
+import {install} from '../src/finance-controls.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -33,17 +35,32 @@ test('automatic workflow approval is recorded once, as system, only after matchi
  const env={DB:{prepare(sql){const bind=(...args)=>({first:()=>db.prepare(sql).get(...args),all:()=>({results:db.prepare(sql).all(...args)}),run:()=>({meta:db.prepare(sql).run(...args)})});return {...bind(),bind}},batch:xs=>xs.map(x=>x.run())}};
  const item={file_id:'file',page:1,receipt_no:'K1',description:'Transport',recipient:'Test',subtotal:100,date};
  db.prepare("INSERT INTO finance_settings VALUES('finance_bank_history_v1',?)").run(JSON.stringify({rows:[bank]}));
- db.prepare("INSERT INTO yg_advance_requests VALUES('a',20,1,'pjum_submitted',?,?,100,100,?,'123',NULL,NULL,NULL,'2026-01-01')").run(JSON.stringify({items:[item],total:100,report_date:date}),JSON.stringify({project_id:project}),date);
+ db.prepare("INSERT INTO yg_advance_requests VALUES('a',20,1,'pjum_submitted',?,?,100,100,?,'123',NULL,NULL,NULL,'2026-01-01')").run(JSON.stringify({items:[item],total:100,report_date:date,report_number:'01'}),JSON.stringify({project_id:project}),date);
  db.exec("INSERT INTO yg_advance_files VALUES('file','a','pjum','bukti.pdf','application/pdf',200,1,'staff',NULL,'x')");
+ db.exec(`ALTER TABLE yg_advance_requests ADD COLUMN settlement_reference TEXT;
+ CREATE TABLE yg_pjum_review_emails(id TEXT PRIMARY KEY,request_id TEXT,payload TEXT,next_attempt_at TEXT);
+ CREATE TABLE yg_advance_drive(file_id TEXT,request_id TEXT,status TEXT,web_url TEXT,error TEXT);
+ INSERT INTO yg_advance_files VALUES('excel','a','pjum','laporan.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',200,NULL,'staff',NULL,'y');
+ INSERT INTO yg_advance_drive VALUES('file','a','archived','https://drive.google.com/file/d/pdf',NULL),('excel','a','archived','https://docs.google.com/spreadsheets/d/excel',NULL);
+ INSERT INTO yg_advance_events VALUES('submit1','a','staff','report_submit',1,'{}','2026-01-02T00:00:00.000Z');`);
+ env.FINANCE_DRIVE_FOLDER_ID='dir';env.APP_ORIGIN='https://example.org';
+ const paid={bankId:bank.id,source:'JV1',project,posted:true,date,amount:10000,debit:'117 · Uang muka kegiatan',credit:'1102 · Bank'};
+ const read=()=>({rows:[bank],entries:[paid],documents:new Map([[paid,new Set(['proof'])]]),register:{projects:[{id:project,requests:[
+  {id:'UM-WORKFLOW-a',paid:true,amount:10000,underReview:10000,refund:0,reports:[{id:'PJUM-WORKFLOW-a',submitted:true,amount:10000,date,url:'/finance/advances?id=a'}]}
+ ]}]}});
+ const tick=h=>runDeadlines(env,Date.parse(date)+h*3600000,install,read);
  const run=()=>reconcileAdvanceDisbursements(env);
  await run();
  assert.equal(db.prepare('SELECT status FROM yg_advance_requests').get().status,'pjum_submitted');
  db.prepare("INSERT INTO yg_advance_ocr VALUES('a','file',1,?,NULL)").run(JSON.stringify({...item,amount:100}));
- await run();await run();
+ await run();await run();await tick(47);
+ assert.equal(db.prepare('SELECT status FROM yg_advance_requests').get().status,'pjum_submitted');
+ await tick(48);await tick(49);
  assert.equal(db.prepare('SELECT status FROM yg_advance_requests').get().status,'closed');
- const events=db.prepare('SELECT * FROM yg_advance_events').all();
+ assert.equal(db.prepare("SELECT count(*) n FROM finance_settings WHERE setting_key GLOB 'journal_pjum_posting:*'").get().n,1);
+ const events=db.prepare("SELECT * FROM yg_advance_events WHERE action='report_approve'").all();
  assert.equal(events.length,1);assert.equal(events[0].actor_email,'bank-reconciliation@system.invalid');
- assert.equal(JSON.parse(events[0].snapshot).payment,bank.id);
+ assert.deepEqual(JSON.parse(events[0].snapshot).refs,['2026:1']);
 });
 
 test('one payment cannot authorize two different reports or a split allocation',()=>{

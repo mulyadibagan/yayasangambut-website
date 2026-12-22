@@ -1,7 +1,7 @@
 import {receiptJob} from './receipt-queue.mjs';
 import {matchPayments} from './advance-payment-match.mjs';
 import {sheetReport} from './finance-sheet.mjs';
-import {matchPjum,cleanPjum} from './pjum-match.mjs';
+export {detail as pjumDetail};
 import {financeProject,advanceProjectCode,officialAdvanceNumber,lastOriginalAdvanceSequence,readIntegratedFinance,savingGatheringAdvanceId} from './finance-integration.mjs';
 import {advanceFilename} from './advance-filename.mjs';
 import {reviewMessageId,queueUmReview,queuePjumSubmissionEmail,queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
@@ -239,9 +239,12 @@ export function bankPaymentReference(bank){
 }
 // Closing is a workflow event only. The existing posted bank journal remains the sole cash entry.
 export function verifiedCloseCredit(row,data,history,rows,day){
+ if(row.status!=='settlement'||!data.events.some(e=>e.action==='report_approve'))return;
+ return verifiedRefundCredit(row,data,history,rows,day);
+}
+export function verifiedRefundCredit(row,data,history,rows,day){
  const refund=data.postedRefund,report=data.report;
- if(row.status!=='settlement'||row.settlement_reference||!refund||!data.checks?.complete||
-    !data.events.some(e=>e.action==='report_approve')||!data.files.some(f=>f.purpose==='pjum')||
+ if(row.settlement_reference||!refund||!data.checks?.complete||!data.files.some(f=>f.purpose==='pjum')||
     !Number.isSafeInteger(row.actual)||row.actual<=0||report?.total!==row.actual||
     !report.items?.length||report.items.reduce((n,i)=>n+i.subtotal,0)!==row.actual||
     refund.amount<=0||refund.amount!==row.total-row.actual||!row.paid_date)return;
@@ -257,8 +260,8 @@ export function verifiedCloseCredit(row,data,history,rows,day){
  if(links.length>1||links.some(l=>l.umId!==(row.legacy_id||'UM-WORKFLOW-'+row.id)||l.pjumId!=='PJUM-WORKFLOW-'+row.id||l.amount!==refund.amount||financeProject(l.project)!==project))return;
  return b;
 }
-async function autoApproveReports(env,rows,onlyId=null){
- const candidates=rows.filter(r=>(!onlyId||r.id===onlyId)&&['pjum_submitted','pjum_checked','settlement'].includes(r.status)&&r.report&&r.payment_reference);
+async function settleApprovedReports(env,rows,onlyId=null){
+ const candidates=rows.filter(r=>(!onlyId||r.id===onlyId)&&r.status==='settlement'&&r.report&&r.payment_reference);
  if(!candidates.length)return;
  let bank;try{bank=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first();}catch(error){if(!/no such table: finance_settings\b/.test(String(error.message)))throw error;return;}
  if(!bank?.setting_value)return;
@@ -266,9 +269,6 @@ async function autoApproveReports(env,rows,onlyId=null){
  const history=JSON.parse(bank.setting_value),config=JSON.parse(links?.setting_value||'{}');
  history.verifiedReturns=[...(config.umReturns||[]),...(config.reportedUmReturns||[])];
  for(const row of candidates){
-  const p=JSON.parse(row.payload),r=JSON.parse(row.report),project=p.project_id||p.project;
-  const id=row.legacy_id||'UM-WORKFLOW-'+row.id;
-  if(row.status==='settlement'){
    if(row.total<=row.actual||row.settlement_reference||!env.FINANCE_DRIVE_FOLDER_ID)continue;
    const data=await detail(env,row);
    const credit=verifiedCloseCredit(row,data,history,rows,today());
@@ -280,23 +280,6 @@ async function autoApproveReports(env,rows,onlyId=null){
      {source:'posted_refund',amount:row.total-row.actual,date:credit.date,reference:credit.reference,direction:'refund',bankId:credit.id,journalId},
      null,[bank.setting_value,links?.setting_value??null,posting.setting_key,posting.setting_value,credit.reference]);
    }catch(e){if(e.status!==409&&e.statusCode!==409)throw e;}
-   continue;
-  }
-  const match=matchPjum({id,project,paymentDate:row.paid_date,paymentReference:row.payment_reference,advanceAmount:row.total},
-   {id:'PJUM-WORKFLOW-'+row.id,parentUmId:id,project,actualAmount:row.actual,advanceAmount:row.total,submittedAt:r.report_date},
-   history,financeProject,today());
-  if(!match||rows.some(other=>other.id!==row.id&&other.payment_reference&&
-   bankKey(other.payment_reference)===bankKey(row.payment_reference)))continue;
-  const {checks,files}=await detail(env,row);
-  if(!cleanPjum(r,checks,row.actual)||!files.some(f=>f.purpose==='pjum')||
-    (match.refund&&!files.some(f=>f.purpose==='settlement')))continue;
-  const note='PJUM disetujui otomatis · mutasi '+match.payment+(match.refund?' · pengembalian '+match.refund:'');
-  try{
-   await mutate(env,row,{email:'bank-reconciliation@system.invalid'},'report_approve',
-    {status:match.refund?'settlement':'closed',note},
-    {source:'automatic_pjum',...match,actual:row.actual,advance:row.total,matchedReceipts:checks.matched,note},
-    null,[bank.setting_value,links?.setting_value??null]);
-  }catch(e){if(e.status!==409&&e.statusCode!==409)throw e;}
  }
 }
 const bankKey=v=>String(v).trim().replace(/^(CK|JM)[ -]*/i,'').replace(/^0+(?=\d+$)/,'').toUpperCase();
@@ -342,7 +325,7 @@ export async function reconcileAdvanceDisbursements(env,history){
  if(history===undefined)history=await advanceBankHistory(env);
  if(!history?.rows?.length)return;
  const rows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
- await autoApproveReports(env,rows);
+ await settleApprovedReports(env,rows);
  if(history.closing?.entries?.length)await syncPaidAdvances(env);
 }
 const uploadAllowed=(u,row,purpose)=>purpose==='um'?own(u,row)&&['draft','returned'].includes(row.status):purpose==='pjum'?own(u,row)&&['disbursed','pjum_returned','pjum_draft'].includes(row.status):purpose==='payment'?advanceFinance(u)&&row.status==='approved':purpose==='settlement'?(advanceFinance(u)&&row.status==='settlement'||own(u,row)&&['pjum_draft','pjum_returned'].includes(row.status)):false;
@@ -705,8 +688,8 @@ export async function advancesRoute(req,env,u,ctx){
   await proof(env,id,'settlement');if(amount(body.amount)!==Math.abs(row.total-row.actual))fail(400,'Nominal penyelesaian harus sama dengan selisih UM dan realisasi.');const settledDate=date(body.date);if(settledDate>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}))fail(400,'Tanggal penyelesaian tidak boleh di masa depan.');changes.settlement_reference=string(body.reference,160);Object.assign(snapshot,{amount:body.amount,date:settledDate,reference:changes.settlement_reference,direction:row.total>row.actual?'refund':'reimbursement'});
  }
  let updated=await mutate(env,row,u,action,changes,{...snapshot,note:changes.note||''},allocation);
- if(['report_submit','report_check'].includes(action)||action==='report_approve'&&updated.status==='settlement'){
-  await autoApproveReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results,updated.id);
+ if(action==='report_approve'&&updated.status==='settlement'){
+  await settleApprovedReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results,updated.id);
   updated=await read(env,row.id);
  }
  if(['submit','report_submit','report_check','approve'].includes(action)&&ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
