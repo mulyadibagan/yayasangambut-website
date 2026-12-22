@@ -1,0 +1,129 @@
+import {pjumDetail,verifiedRefundCredit} from './advances.mjs';
+import {cleanPjum,matchPjum} from './pjum-match.mjs';
+import {financeProject,savingGatheringAdvanceId} from './finance-integration.mjs';
+import {bankIdentity,pjumRecognition} from './finance-monthly-sources.mjs';
+import {today} from './pjum-evidence.mjs';
+const actor='bank-reconciliation@system.invalid';
+const day=86400000;
+const lastSubmit="SELECT id FROM yg_advance_events WHERE request_id=yg_advance_requests.id AND action='report_submit' ORDER BY version DESC LIMIT 1";
+const revision='SELECT coalesce(max(seq),0) FROM yg_book_log';
+const ref=v=>String(v||'').trim().toUpperCase().replace(/^(CK|JM)[ -]*/,'').replace(/^0+(?=\d+$)/,'');
+export function phase(submitted,now){
+ const elapsed=now-Date.parse(submitted);
+ return elapsed>=2*day?48:elapsed>=day?24:0;
+}
+export async function remind(db,row,at){
+ const report=JSON.parse(row.report);
+ const number=String(report.report_number||row.id).replace(/[\r\n]+/g,' ').slice(0,90);
+ const payload={action:'sendPjumSubmission',recipient:'rienaprasiddha@yayasangambut.org',
+  number:'Pengingat 24 jam · '+number,amount:row.actual,advanceAmount:row.total,requestId:row.id,
+  notificationKey:'pjum:'+crypto.randomUUID(),reminderFor:row.submission};
+ return db.prepare(`INSERT INTO yg_pjum_review_emails(id,request_id,payload,next_attempt_at)
+ SELECT ?,id,?,? FROM yg_advance_requests WHERE id=? AND status='pjum_submitted' AND version=? AND (?)=(${lastSubmit})
+ ON CONFLICT(id) DO NOTHING`).bind('reminder24:'+row.submission,JSON.stringify(payload),at,row.id,row.version,row.submission).run();
+}
+export function evidenceReady(row,data){
+ const {report,checks,drive,files}=data;
+ if(!cleanPjum(report,checks,row.actual)||checks.rows.some(c=>!c.read||c.comparisons.some(v=>v.status!=='Cocok'))||
+    !files.some(f=>f.purpose==='pjum'&&/\.xlsx$/i.test(f.filename))||!drive.enabled)return false;
+ return files.filter(f=>['pjum','settlement'].includes(f.purpose)).every(f=>
+  drive.files.some(x=>x.file_id===f.id&&x.status==='archived'&&x.web_url));
+}
+export function plan(row,data,all,history,input,asOf){
+ if(!evidenceReady(row,data)||row.status!=='pjum_submitted'||!row.payment_reference||row.settlement_reference||
+    row.actual>row.total||all.some(x=>x.id!==row.id&&ref(x.payment_reference)===ref(row.payment_reference)))return;
+ const id=row.legacy_id||'UM-WORKFLOW-'+row.id,reportId='PJUM-WORKFLOW-'+row.id;
+ const project=financeProject(data.payload.project_id),date=data.report.report_date;
+ const {register,entries,documents}=input;
+ if(!project||!date||!row.paid_date||!data.report.report_number||!data.report.items.length)return;
+ const requests=register.projects.filter(p=>p.id===project).flatMap(p=>p.requests).filter(u=>u.id===id);
+ const u=requests[0],r=u?.reports[0];
+ if(requests.length!==1||!u.paid||u.reports.length!==1||r.id!==reportId||!r.submitted||r.approved||r.date!==date||
+    u.amount!==row.total*100||r.amount!==row.actual*100||u.underReview!==r.amount||u.draft||u.approved||
+    u.refund!==u.amount-r.amount||u.reimbursement||register.warnings?.some(x=>[id,reportId].includes(x.id)))return;
+ const refund=u.refund?verifiedRefundCredit(row,data,history,all,asOf):null;
+ if(u.refund&&!refund)return;
+ const proof={id:reportId,parentUmId:id,project,actualAmount:row.actual,advanceAmount:row.total,submittedAt:date,
+  ...(refund?{bankStatus:'Cocok',bankAmount:u.refund/100,bankDate:refund.date,bankReference:refund.reference}:{})};
+ const match=matchPjum({id,project,paymentDate:row.paid_date,paymentReference:row.payment_reference,advanceAmount:row.total},proof,history,financeProject,asOf);
+ if(!match||match.refund!==(refund?.id??null))return;
+ const refs=[match.payment,match.refund].filter(Boolean).map(bankIdentity);
+ if(refs.some(x=>!x)||new Set(refs).size!==refs.length)return;
+ if(register.allocationIssues?.some(x=>refs.includes(x.bank)))return;
+ const checked=(bank,amount,dr,cr,date)=>{
+  const list=entries.filter(e=>bankIdentity(e.bankId)===bank),e=list[0];
+  return list.length===1&&e.posted&&e.date===date&&e.amount===amount&&financeProject(e.project)===project&&
+   e.debit===dr&&e.credit===cr&&(!e.requestId||e.requestId===id)&&documents.get(e)?.size&&e;
+ };
+ const account='117 · Uang muka kegiatan',bank='1102 · Bank';
+ const paid=checked(refs[0],u.amount,account,bank,row.paid_date);
+ if(!paid||!paid.source||refund&&checked(refs[1],u.refund,bank,account,refund.date)?.source!==data.postedRefund.journalId)return;
+ if(entries.some(e=>e.source==='JV-PJUM-'+reportId||e.reports?.some(x=>x.id===reportId||x.url&&x.url===r.url)||
+  e.relatedMovements?.some(v=>refs.includes(bankIdentity(v)))||!e.bankId&&(e.requestId===id||
+   financeProject(e.project)===project&&e.amount===r.amount&&(e.credit===account||e.debit==='5201 · Beban kegiatan program'))))return;
+ const approved={...u,approved:r.amount,reports:[{...r,approved:true,status:'Disetujui',workflowStatus:'closed'}]};
+ let [line]=pjumRecognition({id:project},approved,date,paid);
+ if(project==='YG'&&row.id===savingGatheringAdvanceId&&r.amount===2922041300&&match.payment==='2026:144'&&match.refund==='2026:158')
+  line={source:'JV-PJUM-'+reportId,kind:'pjum',requestId:id,project,date,advance:u.number,url:u.url,reports:approved.reports,
+   stage:'Realisasi PJUM',amount:r.amount,debit:'5201 · Beban kegiatan program',credit:account};
+ if(!line)return;
+ return {line:{...line,relatedMovements:refs,reviewedRealization:true},reference:refund?.reference??null};
+}
+
+export async function commit(db,row,{line,reference},at,rev,links){
+ if(phase(row.submittedAt,Date.parse(at))!==48)return false;
+ const event=crypto.randomUUID(),key='journal_pjum_posting:'+line.requestId;
+ const note='Persetujuan otomatis 48 jam · '+line.source;
+ const snapshot={source:'automatic_pjum_48h',submission:row.submission,submittedAt:row.submittedAt,
+  actual:row.actual,advance:row.total,refs:line.relatedMovements,reference,journal:line.source,note};
+ // D1 rolls the entire batch back on an insert constraint or period lock.
+ const result=await db.batch([
+  db.prepare(`UPDATE yg_advance_requests SET version=version+1,last_event=?,updated_at=?,status='closed',note=?,settlement_reference=?
+   WHERE id=? AND version=? AND status='pjum_submitted' AND settlement_reference IS NULL
+   AND ?=(${lastSubmit}) AND ?=(${revision})
+   AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1') IS ?
+   AND NOT EXISTS(SELECT 1 FROM yg_close WHERE month=?)
+   AND NOT EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=?)
+   AND NOT EXISTS(SELECT 1 FROM yg_advance_requests other WHERE other.id<>yg_advance_requests.id AND other.settlement_reference=?)`)
+   .bind(event,at,note,reference,row.id,row.version,row.submission,rev,links,line.date.slice(0,7),key,reference),
+  db.prepare(`INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at)
+   SELECT ?,id,?,'report_approve',version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?`)
+   .bind(event,actor,JSON.stringify(snapshot),row.id,event),
+  db.prepare(`INSERT INTO finance_settings(setting_key,setting_value)
+   SELECT ?,? FROM yg_advance_requests WHERE id=? AND last_event=?`)
+   .bind(key,JSON.stringify([{...line,posted:true,postedBy:actor,postedAt:at}]),row.id,event)
+ ]);
+ return result[0].meta.changes===1;
+}
+export async function runDeadlines(env,now,install,read){
+ const db=env.DB,at=new Date(now).toISOString();
+ const {results:pending}=await db.prepare(`SELECT r.*,e.id AS submission,e.created_at AS submittedAt,
+  EXISTS(SELECT 1 FROM yg_pjum_review_emails WHERE id='reminder24:'||e.id) AS reminded
+  FROM yg_advance_requests r JOIN yg_advance_events e ON e.request_id=r.id AND e.action='report_submit'
+  WHERE r.status='pjum_submitted' AND e.version=(SELECT MAX(version) FROM yg_advance_events WHERE request_id=r.id AND action='report_submit')
+  AND e.created_at<=? ORDER BY e.created_at,r.id`).bind(new Date(now-day).toISOString()).all();
+ if(!pending.length)return;
+ const due=pending.filter(r=>phase(r.submittedAt,now)===48);
+ // Stagger repeat checks, including when a report cannot pass automatically.
+ const slot=Math.floor(now/300000);
+ const batch=due.length?Array.from({length:Math.min(3,due.length)},(_,i)=>due[(slot*3+i)%due.length]):[];
+ for(const r of pending)if(!r.reminded&&phase(r.submittedAt,now)>=24)await remind(db,r,at);
+ if(!batch.length)return;
+ const eligible=[];
+ for(const row of batch){
+  const data=await pjumDetail(env,row);
+  if(evidenceReady(row,data))eligible.push({row,data});
+ }
+ if(!eligible.length)return;
+ await install(db);
+ const {rev}=await db.prepare('SELECT ('+revision+') AS rev').first();
+ const links=(await db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first())?.setting_value??null;
+ const config=JSON.parse(links||'{}');
+ const input=await read(env,new URL('/finance/controls',env.APP_ORIGIN));
+ const history={rows:input.rows,verifiedReturns:[...(config.umReturns||[]),...(config.reportedUmReturns||[])]};
+ const all=(await db.prepare('SELECT id,payment_reference,settlement_reference FROM yg_advance_requests').all()).results;
+ for(const {row,data} of eligible){
+  const decision=plan(row,data,all,history,input,today());
+  if(decision&&await commit(db,row,decision,at,rev,links))break; // refresh register after any write
+ }
+}
