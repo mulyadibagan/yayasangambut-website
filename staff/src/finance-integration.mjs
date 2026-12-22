@@ -1,3 +1,4 @@
+import {archiveView} from './finance-archive-gl.mjs';
 import {attachEmailEvidence} from './um-email-evidence.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
 import {bankNoteSignature,archiveMatches,reviewedArchiveLinks} from './pjum-match.mjs';
@@ -503,7 +504,7 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
  const setting=register===undefined?await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first():null;
  const reconciliation=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first();
  const sourceMetadata=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_archive_metadata_v1'").first();
- const history=register===undefined?(setting?JSON.parse(setting.setting_value):null):structuredClone(register);
+ const history=await archiveView(register===undefined?(setting?JSON.parse(setting.setting_value):null):structuredClone(register));
  if(history){
   const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE (setting_key GLOB 'journal_bank_note:*' AND (json_type(setting_value, '$.parts')='array' OR json_extract(setting_value,'$.text') LIKE 'Setoran PJUM gabungan | %')) OR (setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.kind') IN ('opening-return','manual-bank'))").first();
   const bankNotes=JSON.parse(notes?.allocations||'[]').map(n=>JSON.parse(n));
