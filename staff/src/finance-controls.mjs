@@ -54,6 +54,11 @@ export function inspect(rows,entries,documents,project=x=>x,register={}){
  }
  for(const [id,{parts,lines}] of groups){
   const date=parts[0].date;
+  if(parts.length===1&&parts[0].glReference){
+   if(lines.length)flag(date,id,'Potensi duplikasi jurnal dengan buku besar historis');
+   if(parts[0].glReference.checkDate)flag(date,id,'Periksa tanggal GL baris 95 SPM24 · tertulis 23 otk 24');
+   if(!lines.length)continue;
+  }
   if(!lines.length){flag(date,id,'Belum ada jurnal bank');continue}
   const delta=new Map(),add=(name,v)=>{
    const key=project(name==='Gaji staf · alokasi menunggu rincian'?'Gaji staf':name);
@@ -175,7 +180,7 @@ export async function controls(req,env,user,owner,read){
  const months=[...new Set(rows.map(r=>r.date?.slice(0,7)).filter(m=>/^20\d\d-(0[1-9]|1[012])$/.test(m)))].sort().reverse();
  const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date()).slice(0,7);
  const closed=(await db.prepare('SELECT * FROM yg_close ORDER BY month DESC').all()).results;
- const eligible=m=>months.includes(m)&&m<current&&!issues.some(x=>x.month?x.month===m:!x.year||x.year===m.slice(0,4))&&!closed.some(x=>x.month===m);
+ const eligible=m=>months.includes(m)&&!rows.some(r=>r.glReference&&r.date.slice(0,7)===m)&&m<current&&!issues.some(x=>x.month?x.month===m:!x.year||x.year===m.slice(0,4))&&!closed.some(x=>x.month===m);
  if(req.method==='POST'){
   const data=await req.formData(),m=data.get('month');
   if(data.get('action')==='pjums'){
@@ -210,6 +215,9 @@ export async function controls(req,env,user,owner,read){
  const years=[...new Set(issues.map(x=>x.year||'lain'))].sort().reverse();
  const filter=url.searchParams.get('tahun');
  const visible=years.includes(filter)?issues.filter(x=>(x.year||'lain')===filter):issues;
+ const priority=x=>!x.year||x.year>='2026'||/duplikasi/i.test(x.reason)?1:/tanggal/i.test(x.reason)?3:2;
+ const ordered=[...visible].sort((a,b)=>priority(a)-priority(b));
+ const archived=rows.filter(r=>r.glReference).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id,'id',{numeric:true}));
  const log=(await db.prepare('SELECT stamp,actor,ref,operation FROM yg_book_log ORDER BY seq DESC LIMIT 50').all()).results;
  return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <title>Kontrol pembukuan YG</title><style>body{max-width:980px;margin:3% auto;padding:16px;color:#153b37;font:16px/1.55 system-ui}a{color:#00675b}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}input,button,select{font:inherit;padding:8px;margin:5px}button{background:#00584c;color:white;border:0}section{overflow:auto}</style>
@@ -218,7 +226,19 @@ export async function controls(req,env,user,owner,read){
  <p>Diperiksa saat halaman dibuka. Cocokkan juga rekening koran asli dan isi bukti sebelum menutup bulan.</p>
  <nav><a href="?">Semua tahun (${issues.length})</a> ${years.map(y=>` · <a href="?tahun=${y}">${y==='lain'?'Tanpa tahun':y} (${issues.filter(x=>(x.year||'lain')===y).length})</a>`).join('')}</nav>
  <p>${visible.length} temuan ditampilkan. Satu transaksi dapat memiliki beberapa temuan.</p>
- <section><table><tr><th>Bulan</th><th>Referensi</th><th>Perlu diperiksa</th></tr>${visible.map(x=>`<tr><td>${escape(x.month||x.year)}</td><td><a href="${x.report?'#report-'+encodeURIComponent(x.report):x.claim?'/finance/advances/claims/'+x.claim+'#rincian':'/finance/journal?'+(identity(x.id)?'view=rekonsiliasi-bank&mutasi=semua#mutasi-':'view=jurnal&status=posted#')+encodeURIComponent(x.id)}">${escape(x.id)}</a></td><td>${escape(x.reason)}</td></tr>`).join('')}</table></section>
+ <p>${['Tahun berjalan atau risiko ganda','Rekonsiliasi historis','Tanggal historis'].map((label,i)=>'P'+(i+1)+' · '+label+' ('+ordered.filter(x=>priority(x)===i+1).length+')').join(' · ')}</p>
+ <section><table><tr><th>Prioritas</th><th>Bulan</th><th>Referensi</th><th>Perlu diperiksa</th></tr>${ordered.map(x=>`<tr><td>P${priority(x)}</td><td>${escape(x.month||x.year)}</td><td><a href="${x.report?'#report-'+encodeURIComponent(x.report):x.claim?'/finance/advances/claims/'+x.claim+'#rincian':'/finance/journal?'+(identity(x.id)?'view=rekonsiliasi-bank&mutasi=semua#mutasi-':'view=jurnal&status=posted#')+encodeURIComponent(x.id)}">${escape(x.id)}</a></td><td>${escape(x.reason)}</td></tr>`).join('')}</table></section>
+ <section id="arsip-gl"><h2>Arsip mutasi dan buku besar 2022–2025</h2>
+ <p>${archived.length} mutasi cocok menurut urutan, tanggal bank dan nominal dengan daftar yang diperiksa. Referensi GL tidak menambah jurnal atau kas. Bandingkan proyek kas dengan kode GL sebelum memakai alokasi historis.</p>
+ ${[2025,2024,2023,2022].map(y=>{
+  const list=archived.filter(r=>+r.year===y),c=register.coverage?.find(c=>+c.year===y);
+  if(!list.length)return '';
+  const gl=list[0].glReference;
+  const amount=v=>(v/100).toLocaleString('id-ID',{minimumFractionDigits:2});
+  return `<details><summary>${y} · ${list.length} mutasi</summary><a href="https://docs.google.com/spreadsheets/d/${escape(gl.file)}/edit">Buka GL · ${escape(gl.sheet)}</a>
+  ${c?.sourceEnding!=null?'<p>Saldo akhir register Rp'+amount(c.sourceEnding)+' · presisi GL Rp'+amount(c.ending)+'</p>':''}
+  <table><tr><th>Mutasi</th><th>Tanggal</th><th>Kas proyek</th><th>Arus Rp</th><th>Baris dan kode GL</th></tr>${list.map(r=>'<tr><td>'+escape(r.id)+'</td><td>'+escape(r.date)+'</td><td>'+escape(r.project)+'</td><td>'+amount(r.credit-r.debit)+'</td><td>'+escape(r.glReference.label)+(r.glReference.checkDate?' · cek tanggal':'')+'</td></tr>').join('')}</table></details>`;
+ }).join('')}</section>
  ${renderReview(reviews,register?.correspondence||[],owner,rev,closed)}
  <h2>Tutup buku</h2><p>Penguncian berlaku pada jurnal tersimpan, baris Mandiri dan saldo awal tahun terkait. Tidak ada pembukaan ulang melalui halaman ini.</p>
  ${owner&&months.some(eligible)?`<form method="post"><input type="hidden" name="rev" value="${rev}"><select name="month" required><option value="">Pilih bulan</option>${months.filter(eligible).map(m=>'<option>'+m+'</option>').join('')}</select><label>Ketik ulang bulan <input name="confirm" required placeholder="YYYY-MM"></label><button>Kunci bulan</button></form>`:''}
