@@ -108,7 +108,7 @@ function suggest(row,projects,advances,donations){
  const um=advances.filter(r=>row.debit>0&&r.type==='UM'&&r.workflowStatus==='approved'&&tokens.includes(String(r.documentNumber).toUpperCase())&&cents(r.amount)===cents(row.debit)&&row.date>=r.submittedAt?.slice(0,10));
  const project=um.length===1?projects.filter(p=>[p.key,p.label].map(normalize).includes(normalize(um[0].project))||p.key==='APRIL'&&/^APRIL Group$/i.test(um[0].project)):[];
  const ref=normalize(row.reference);
- const donors=donations.filter(({payload:p})=>row.credit>0&&!p.bankId&&p.date===row.date&&cents(p.amount)===cents(row.credit)&&ref.length>=6&&normalize(p.reference)===ref);
+ const donors=donations.filter(({payload:p})=>row.credit>0&&!p.businessAccount&&!p.bankId&&p.date===row.date&&cents(p.amount)===cents(row.credit)&&ref.length>=6&&normalize(p.reference)===ref);
  let bucket=project.length===1?project[0].key:'';
  const donation=donors.length===1?donors[0]:null;
  if(donation)bucket=donation.payload.allocations.some(a=>a.kind==='salary')?'STAFF_PENDING':'YG';
@@ -429,6 +429,9 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  const projects=[...history.closing.projects.map(p=>({key:p.key,label:labels[p.key]||p.name||p.label||p.key})),...['YG','STAFF_PENDING'].map(key=>({key,label:labels[key]}))];
  if(projects.some(p=>p.key==='APRIL'))projects.push({key:'APRIL_SERVICES',label:'APRIL Dayun · Dana Jasa'},{key:'APRIL_ACTIVITIES',label:'APRIL Dayun · Dana Kegiatan'});
  const draft=planBankRows(parseMandiriPaste(data.text),history.closing).map(row=>isCheck699042(row)?{...row,bucket:check699042.key}:suggest(row,projects,advances,donations));
+ if(draft.some(r=>donations.some(({payload:p})=>p.businessAccount&&r.credit>0&&
+   (normalize(r.reference)===normalize(p.reference)||r.date===p.date&&cents(r.credit)===cents(p.amount)))))
+  fail(409,'Verifikasi rekening asal. Donasi Tabungan Bisnis tidak dapat diimpor ke register Bintaro.');
  if(draft.some(isCheck699042))projects.push({key:check699042.key,label:check699042.label});
  const paymentItems=[...advancePaymentItems(workflows.results),...await paidClaimItems(env,draft.filter(r=>r.status==='new'&&!isCheck699042(r)))];
  for(const [i,row] of draft.entries()){
@@ -452,7 +455,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(previousUpdates.some(update=>update.row.archiveIndex>=history.closing.entries.length))fail(409,'Register memiliki impor yang sedang diterapkan. Periksa kembali setelah register sinkron.');
  const result=appendLiveBank(history,rows,data.choices,user.email);
  // The two private settings are updated in one compare-and-swap statement.
- const sql='WITH matches AS MATERIALIZED (SELECT COUNT(*) AS total FROM finance_settings WHERE (setting_key=? AND setting_value=?) OR (setting_key=? AND setting_value=?)) UPDATE finance_settings SET setting_value=CASE setting_key WHEN ? THEN ? ELSE ? END WHERE setting_key IN (?,?) AND (SELECT total FROM matches)=2';
+ const sql='WITH matches AS MATERIALIZED (SELECT COUNT(*) AS total FROM finance_settings WHERE (setting_key=? AND setting_value=?) OR (setting_key=? AND setting_value=?)) UPDATE finance_settings SET setting_value=CASE setting_key WHEN ? THEN ? ELSE ? END WHERE setting_key IN (?,?) AND (SELECT total FROM matches)=2 AND (SELECT COUNT(*) FROM finance_settings WHERE setting_key GLOB \'journal_manual:*\' AND json_extract(setting_value,\'$.businessAccount\') IS NOT NULL)=?';
  const snapshot=JSON.stringify(result.history);
  const links=[];
  const repeats=new Set(rows.filter((row,i)=>row.donation&&rows.findIndex(other=>other.donation===row.donation)!==i).map(row=>row.donation));
@@ -463,7 +466,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   links.push(q(env,"UPDATE yg_donations SET payload=json_set(payload,'$.bankId',?),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND json_extract(payload,'$.bankId') IS NULL AND EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)",bankId,donor.id,donor.version,historyKey,snapshot));
  }
  const saved=await env.DB.batch([
-  q(env,sql,historyKey,rawHistory,updatesKey,rawUpdates,historyKey,snapshot,JSON.stringify([...previousUpdates,...result.updates]),historyKey,updatesKey),
+  q(env,sql,historyKey,rawHistory,updatesKey,rawUpdates,historyKey,snapshot,JSON.stringify([...previousUpdates,...result.updates]),historyKey,updatesKey,donations.filter(d=>d.payload.businessAccount).length),
   q(env,"INSERT INTO audit(actor,action,target,created_at) SELECT ?, 'bank_import', ?, CURRENT_TIMESTAMP WHERE changes()=2",user.id,crypto.randomUUID()),
   ...links,
  ]);
