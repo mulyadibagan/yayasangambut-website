@@ -102,6 +102,10 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
   const date=reportDate(report.date);
   const item={id:report.id,number:report.number,um:r.number,request:r.id,project:p.id,amount:report.amount,
    date,refs,source:report.url,reason:'Periksa dokumen dan akun realisasi'};
+  if(found.length===1&&found[0].correction){
+   item.refs=found[0].relatedMovements||[];
+   item.date=found[0].date;
+  }
   list.push(item);
   if(found.length&&auditSheet(r,report,p.id)){
    item.reason='Potensi pembukuan ulang beban audit 2025 · periksa jurnal terkait';
@@ -116,7 +120,7 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
    }
    if(found.length===1&&line.requestId===r.id&&line.credit===account&&line.amount===report.amount&&
     project(line.project)===project(item.openingFund||p.id)){
-    item.journal=line.source;item.reason='Dibukukan';
+    item.journal=line.source;item.reason=line.correction?'Dibukukan · '+line.correction:'Dibukukan';
    }else item.reason='Periksa jurnal yang sudah ada, termasuk pemisahan baris';
    continue;
   }

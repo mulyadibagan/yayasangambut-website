@@ -1507,7 +1507,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const rows = batch + shown.filter(entry=>!entry.staffBatch).map(entry => {
     const documents = evidenceLinks(entry) || [
       sourceLink(entry.advance,entry.url ?? entry.request?.url,url.origin),
-      ...(entry.reports ?? []).map(report=>sourceLink(report.number,report.url,url.origin)),
+      ...[...(entry.reports ?? []),...(entry.supporting ?? [])].map(report=>sourceLink(report.number,report.url,url.origin)),
     ].filter(Boolean).join(' · ');
     const match = canPost && !entry.posted && entry.stage===umStage && entry.request
       ? matchedAdvance(entry.request,statements) : null;

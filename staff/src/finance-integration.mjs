@@ -1,3 +1,4 @@
+import {applyCorrections,revisionFor} from './penabulu-revision.mjs';
 import {archiveView} from './finance-archive-gl.mjs';
 import {attachEmailEvidence} from './um-email-evidence.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
@@ -345,6 +346,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
    records.set(parent,{...u,project:fund});records.set(id,{...r,project:fund});
   }
  }
+ applyCorrections(records,financeProject);
  const list=[...records.values()],groups=new Map(),usedRefunds=new Set(),allocatedReturns=new Map();
  const allocationIssues=[];
  const matchedArchives=archiveMatches(list,history,financeProject,new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),allocationIssues);
@@ -395,6 +397,15 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
    if(r.id==='PJUM-2025-015B'&&r.auditSplit&&expected===1000000&&g.id==='SPM25'){
     addSettlement('refund',r,expected,'2025-11-19',r.bankReference||'GL_2025 · 123');
     continue;
+   }
+   if(expected===8500000&&reports.length===1&&revisionFor(um,r,financeProject)?.index===70){
+    const matches=(history?.rows||[]).filter(b=>bankIdentity(b.id)==='2026:75'&&financeProject(b.project)==='PENABULU'&&
+     b.date==='2026-06-25'&&!b.dateIssue&&b.credit===expected&&b.debit===0);
+    const b=matches[0];
+    if(matches.length===1&&!usedRefunds.has(b.id)&&!allocatedReturns.has(b.id)&&
+      !(history.verifiedReturns||[]).some(x=>Number(x.index)===75&&x.umId&&x.umId!==um.id)){
+     usedRefunds.add(b.id);addSettlement('refund',r,expected,b.date,b.reference);continue;
+    }
    }
    const linked=linkedGroup.get(r.id);
    if(linked){
