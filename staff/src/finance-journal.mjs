@@ -982,6 +982,9 @@ export function addBankDocument(documents, evidence, url, journal=false) {
     if(!evidence.url)return;
     const target = URL.parse(evidence.url, url.origin);
     if (target?.protocol !== 'https:' || target.username || target.password) return;
+    // Historical entries retain their original URL. Resolve only YG's two known Finance hosts.
+    if(target.origin==='https://staff.yayasangambut.org' && url.origin==='https://finance.yayasangambut.org' &&
+       target.pathname.startsWith('/finance/'))target.hostname=url.hostname;
     const internal = target.origin === url.origin && target.pathname.startsWith('/finance/');
     const mail=journal&&journalMailLink(target);
     if (!internal && !mail && !['drive.google.com', 'docs.google.com'].includes(target.hostname)) return;
