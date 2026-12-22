@@ -89,13 +89,6 @@ test('equal prior expense requires distinct, documented funding and report',()=>
  a.bankId=v.entries[0].bankId;
  assert.equal(reviewReports(v)[0].line,undefined);
 });
-test('bulk approval is retained for verified non-Mandiri correspondence',()=>{
- const r={id:'PJUM-2026-EMAIL-012',sourceEmailId:'19cd47d29218fae1',code:'10/YG_PF/II/2026',advanceAmount:55732000,amount:55610000,type:'PJUM',status:'Disetujui'};
- assert.match(reviewedCorrespondence(r).note,/BRKS/);
- assert.equal(r.status,'Disetujui');
- assert.equal(reviewedCorrespondence({...r,amount:12}),null);
-});
-
 test('SPM25 reconciles a split receipt once and preserves source and cash',()=>{
  const um={type:'UM',id:'UM-2025-015B',project:'SPM25',amount:41410000,status:'Dicairkan'};
  const p={type:'PJUM',parentUmId:um.id,id:'PJUM-2025-015B',amount:41310000,status:'Disetujui',bankDate:'2025-11-19',bankAmount:100000};
@@ -115,14 +108,6 @@ test('SPM25 reconciles a split receipt once and preserves source and cash',()=>{
  assert.equal(p.amount,41310000);
  assert.equal(integrateFinance([um,{...p,bankAmount:90000}],[],null).records[1].amount,41310000);
 });
-test('BRKS source and amount must agree even for normalized document numbers',()=>{
- const p={id:'PJUM-2026-EMAIL-012',sourceEmailId:'19cd47d29218fae1',documentNumber:'10 / YG-PF / II / 2026',amount:55610000,type:'PJUM',status:'Disetujui'};
- assert.match(reviewedCorrespondence(p).note,/BRKS/);
- for(const patch of [{advanceAmount:123},{sourceEmailId:'other'},{parentUmId:'other'},{amount:123}]){
-  assert.equal(reviewedCorrespondence({...p,...patch}),null);
- }
-});
-
 test('audit labels require the same historical project, report and amount',()=>{
  const report={id:'PJUM-2025-014A',approved:true,amount:6379740000};
  const p={id:'ARC3',requests:[{id:'UM-2025-014',reports:[report]}]};
@@ -135,20 +120,6 @@ test('audit labels require the same historical project, report and amount',()=>{
  assert.doesNotMatch(review().reason,/sesuai GL/);
 });
 
-test('exact BRKS attachment with legacy operational label never creates a Mandiri entry',()=>{
- const p={type:'PJUM',id:'PJUM-2026-EMAIL-012',status:'Disetujui',code:'-',project:'Operasional YG',
-  title:'Pembelian Peralatan dan Persiapan Kegiatan',amount:55610000,document_url:'https://mail.google.com/mail/u/0/#all/19cd47d29218fae1'};
- const reg=integrateFinance([p],[],null);
- assert.match(reg.correspondence[0].note,/122.000/);
- assert.equal(reg.records[0].project,'YG_PF · BRKS');
- assert.equal(reg.projects.length,0);
- assert.equal(reg.warnings.length,0);
- for(const bad of [{amount:1},{sourceEmailId:'other'},{document_url:p.document_url+'x'},{advanceAmount:5000}]){
-  const data=integrateFinance([{...p,...bad}],[],null);
-  assert.equal(data.correspondence.length,0);
-  assert.equal(data.warnings.length,1);
- }
-});
 test('archive controls still flag conflicts and duplicate IDs',async()=>{
  const {inspect}=await import('../src/finance-controls.mjs');
  const report={id:'PJUM-2025-014A',number:'first',approved:true,amount:6379740000};
@@ -162,15 +133,48 @@ test('archive controls still flag conflicts and duplicate IDs',async()=>{
  request.reports.push({...report});
  assert.equal(issues().length,2);
 });
-test('BRKS references reconcile without a journal or a second project receipt',async()=>{
- const {renderReview}=await import('../src/finance-pjum-review.mjs');
- const row={id:'PJUM-2026-EMAIL-012',sourceEmailId:'19cd47d29218fae1',title:'Pembelian Peralatan dan Persiapan Kegiatan',amount:55610000,type:'PJUM',status:'Disetujui'};
- const reg=integrateFinance([row,row],[],null);
- const [pf]=reg.correspondence;
- assert.equal(reg.correspondence.length,1);
- assert.equal(pf.advance,pf.actual+pf.refund);
- assert.match(renderReview([],reg.correspondence,false,'',[]),/Mutasi BRKS dan kas PF/);
+test('external archive is ignored before matching, even when approved or given a parent',()=>{
+ const um={id:'UM-2026-EMAIL-012',type:'UM',status:'Dicairkan',project:'YG',amount:55732000};
+ const p={type:'PJUM',status:'Disetujui',project:'YG',amount:55610000,parentUmId:um.id};
+ const records=[um,...['012','014','016'].map(n=>({...p,id:'PJUM-2026-EMAIL-'+n})),
+  {...p,id:'copy',source_email_id:'19cd47d29218fae1'},
+  {...p,id:'link',documentUrl:'https://mail.google.com/mail/u/0/#all/19cd47d29218fae1'},
+  {...p,id:'later',bankName:'BRKS'}];
+ const before=structuredClone(records);
+ const reg=integrateFinance(records,[],null);
+ assert.deepEqual(records,before);
+ assert.deepEqual(reg.records.map(x=>x.id),[um.id]);
+ assert.equal(reg.projects[0].requests[0].reports.length,0);
+ assert.equal(reg.correspondence.length,0);
+ assert.equal(reg.warnings.length,0);
+ assert.equal(reg.totals.pjumApproved,0);
  assert.equal(reg.totals.cashIn,0);
  assert.equal(reg.totals.cashOut,0);
- assert.equal(reg.totals.pjumApproved,0);
+});
+test('same amount, UM number suffix or mention in title does not exclude a YG record',()=>{
+ const r={type:'PJUM',id:'PJUM-2026-EMAIL-013',amount:55610000,title:'BRKS',project:'YG'};
+ assert.equal(integrateFinance([r],[],null).records.length,1);
+});
+test('fallback snapshot excludes external mail and reflects the SPM audit once',async()=>{
+ const {prepareFallback,updateSpmAuditNote}=await import('../scripts/finance-live-integration.mjs');
+ const {mkdtemp,writeFile,readFile,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const dir=await mkdtemp(tmpdir()+'/archive-scope-');
+ try{
+  const rows=[{id:'PJUM-2026-EMAIL-012',type:'PJUM'},{id:'UM-2025-015B',type:'UM',project:'SPM25',amount:41410000},
+   {id:'PJUM-2025-015B',type:'PJUM',status:'Disetujui',parentUmId:'UM-2025-015B',amount:41310000}];
+  const path=dir+'/gmail-2025-records.ts';
+  await writeFile(path,'export const gmail2025Records='+JSON.stringify(rows));
+  await prepareFallback(path,2025,rows);
+  const first=await readFile(path,'utf8');
+  await prepareFallback(path,2025,rows);
+  assert.equal(await readFile(path,'utf8'),first);
+  const {gmail2025Records}=await import(path);
+  assert.equal(gmail2025Records.length,2);
+  assert.equal(gmail2025Records[1].amount,41400000);
+  assert.equal(rows[2].amount,41310000);
+  await writeFile(dir+'/note.json',JSON.stringify('Agroforestry Rp41.400.000 pada laporan donor, Rp41.310.000 pada PJUM. Selisih Rp90.000 belum direkonsiliasi.'));
+  await updateSpmAuditNote(dir);
+  assert.match(JSON.parse(await readFile(dir+'/note.json','utf8')),/donasi lembaga/);
+ }finally{await rm(dir,{recursive:true,force:true});}
 });

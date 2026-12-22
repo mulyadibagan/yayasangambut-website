@@ -201,10 +201,6 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
  return list;
 }
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-export function brksReference(r){
- return r?.account==='BRKS'&&r.id==='PJUM-2026-EMAIL-012'?
-  `<p id="brks-pf"><strong>${esc(r.id)}</strong> · ${esc(r.note)} <a href="${esc(r.source)}">Bukti PJUM</a> · <a href="${esc(r.register)}">Mutasi BRKS dan kas PF</a></p>`:'';
-}
 export function renderReview(list,other,owner,rev,closed){
  const money=n=>Number.isSafeInteger(n)?'Rp'+(n/100).toLocaleString('id-ID'):'—';
  const approved=list.filter(x=>x.line&&!closed.some(c=>c.month===x.date.slice(0,7)));
@@ -218,5 +214,5 @@ export function renderReview(list,other,owner,rev,closed){
  ${(x.journal||x.settled)?`<a href="/finance/journal?view=jurnal&amp;status=posted#${encodeURIComponent(x.journal||x.settled)}">${esc(x.journal||x.settled)}</a>`:''}</td>
  <td>${owner&&approved.includes(x)?`<label><input type="checkbox" name="line" value="${esc(JSON.stringify(x.line))}">${x.reason}</label>`:esc(x.reason)}</td></tr>`).join('')}</table>
  ${owner&&approved.length?'<button>Bukukan realisasi terpilih tanpa transaksi bank</button>':''}</form>
- ${other.length?'<h3>Arsip di luar PJUM Mandiri</h3>'+other.map(r=>brksReference(r)||`<p>${esc(r.id)} · ${esc(r.note)} ${r.claim?'<a href="/finance/advances/claims/3#rincian">KPB 2 APRIL</a>':''}</p>`).join(''):''}</section>`;
+ ${other.length?'<h3>Arsip di luar PJUM Mandiri</h3>'+other.map(r=>`<p>${esc(r.id)} · ${esc(r.note)} ${r.claim?'<a href="/finance/advances/claims/3#rincian">KPB 2 APRIL</a>':''}</p>`).join(''):''}</section>`;
 }
