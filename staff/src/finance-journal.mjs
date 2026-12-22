@@ -1193,7 +1193,15 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
   };
   const monthLabel = new Intl.DateTimeFormat('id-ID', {month:'long', year:'numeric', timeZone:'UTC'});
 
-  return `<section><h2>Posisi kas Mandiri</h2>${opening?.precisionNote ? "<p>"+escape(opening.precisionNote)+"</p>" : ""}
+  const business=entries.filter(e=>e.businessAccount&&e.posted&&(!validDate||e.date<=cutoff));
+  const extra=business.reduce((sum,e)=>sum+e.amount,0);
+  const breakdown=business.length?`<section><h2>Kas yayasan · dua rekening Mandiri</h2>
+   <p>Bintaro · 1102 · register hingga ${escape(cutoff)} · ${closing===null?'—':bankMoney(closing)}</p>
+   <p>Pekanbaru Nangka · 1102.02 · Tabungan Bisnis ••••9894 · ${bankMoney(extra)} berdasarkan bukti transfer</p>
+   <p>Total tercatat ${closing===null?'—':bankMoney(closing+extra)}. Saldo Pekanbaru belum dicocokkan dengan rekening koran.</p>
+   ${business.map(e=>`<p>${escape(e.date)} · ${escape(e.stage)} · ${bankMoney(e.amount)} · ${sourceLink('Bukti',e.reports[0].url,url.origin)}</p>`).join('')}
+   </section>`:'';
+  return breakdown+`<section><h2>Posisi kas Mandiri</h2>${opening?.precisionNote ? "<p>"+escape(opening.precisionNote)+"</p>" : ""}
     <p class="note">Cakupan tanggal transaksi register ${escape(from || '—')} sampai ${escape(to || '—')}.</p>
     <form class="filter" method="get">
       <input type="hidden" name="view" value="rekonsiliasi-bank">
@@ -1678,7 +1686,7 @@ ${data.cashAvailable && !requestId ? `<section id="cakupan-bank"><h2>Cakupan mut
 <p class="note">Status bagan akun · Draf</p>
 <div class="table-wrap"><table><thead><tr><th>Kode</th><th>Akun</th><th>Kelompok laporan</th><th>Catatan pemetaan</th></tr></thead><tbody>
 <tr><td>1101</td><td>Kas</td><td>Aset lancar</td><td>Pisahkan kas dan saldo tiap rekening bank</td></tr>
-<tr><td>1102</td><td>Bank</td><td>Aset lancar</td><td>Rinci per rekening</td></tr>
+<tr><td>1102</td><td>Bank</td><td>Aset lancar</td><td>Rinci per rekening</td></tr><tr><td>1102.02</td><td>Mandiri Tabungan Bisnis Pekanbaru Nangka</td><td>Aset lancar</td><td>Kas umum YG</td></tr>
 <tr><td>1121</td><td>Piutang lain-lain</td><td>Aset lancar</td><td>Rinci per pihak dan cocokkan dengan audit</td></tr>
 <tr><td>117</td><td>Uang muka kegiatan</td><td>Aset lancar</td><td>Kode historis campuran. Gunakan untuk UM yang sudah diidentifikasi</td></tr>
 <tr><td>1141</td><td>Beban dibayar di muka</td><td>Aset lancar</td><td>Rinci per kontrak atau periode</td></tr>
