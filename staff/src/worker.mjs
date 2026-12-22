@@ -306,6 +306,10 @@ async function route(req,env,ctx){
     if(url.pathname.startsWith('/api/finance'))fail(404,'Halaman tidak ditemukan.');
     if(url.pathname==='/finance/controls')return controls(req,env,u,financeOwner(u),()=>bookInputs(env,url));
     if(['POST','PUT'].includes(req.method)&&(url.pathname.startsWith('/finance/journal/')||url.pathname==='/finance/bank/api'))await install(env.DB);
+    if(url.pathname==='/finance/journal/pekanbaru'){
+      const {pkuPage}=await import('./pku-page.mjs');
+      return pkuPage(req,env,u,financeOwner(u));
+    }
     if(url.pathname==='/finance/bank/api')return bankImportRoute(req,env,u,payload,ctx);
     if(url.pathname==='/finance/project-income/api'){
       const key='project_receipt_history_v1';
