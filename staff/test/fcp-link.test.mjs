@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+const hook=registerHooks({resolve(s,c,next){if(s==='sanitize-html')return {url:'data:text/javascript,export default ()=>""',shortCircuit:true};return next(s,c);}});
+const {integrateFinance}=await import('../src/finance-integration.mjs');
+const {legacyAdvances}=await import('../src/advance-legacy.mjs');
+const {pjumChoices}=await import('../public/pjum-options.js');
+hook.deregister();
+const um={id:'UM-2025-016B',type:'UM',title:'Mangrove Site Identification',project:'FCP',amount:34300000,status:'Dicairkan',submitter:'Mulyadi'};
+test('FCP submission removes only its own UM from the picker and never creates cash',()=>{
+ const other={...um,id:'other'};
+ const first=integrateFinance([um,other],[],null);
+ const next=integrateFinance(first.records,[],null);
+ assert.equal(next.records.length,3);
+ const choices=pjumChoices([],legacyAdvances(next.records),{email:'mulyadi@yayasangambut.org'});
+ assert.deepEqual(choices.map(x=>x.key),['archive:other']);
+ assert.equal(next.totals.pjumUnderReview,3430000000);
+ assert.equal(next.totals.pjumApproved,0);
+ assert.equal(next.totals.cashIn,0);assert.equal(next.totals.cashOut,0);
+ assert.equal(integrateFinance([{...um,amount:1}],[],null).records.length,1);
+ assert.equal(integrateFinance([um,{type:'PJUM',id:'x',parentUmId:um.id,status:'Perlu Revisi',amount:34300000}],[],null).records.length,2);
+});
