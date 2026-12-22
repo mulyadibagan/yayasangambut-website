@@ -1,0 +1,106 @@
+name: Read-only Finance media integrity check
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/finance-media-check.yml]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: staff-production
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staff-production
+    timeout-minutes: 35
+    steps:
+      - name: Check snapshot against live objects without publishing file data
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ARCHIVE: ${{ secrets.PRIVATE_FINANCE_ARCHIVE_KEY }}
+        run: |
+          set -eu
+          umask 077
+          /usr/bin/python3 - <<'PY'
+          import os, json, hashlib, urllib.request as http, urllib.error, time, sqlite3, concurrent.futures, gzip, threading, sys
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+          env=os.environ
+          assert all(env.get(x) for x in ['ACCOUNT','CF','ARCHIVE'])
+          base='https://api.cloudflare.com/client/v4/accounts/'+env['ACCOUNT']
+          source='/r2/buckets/yg-staff-media/objects'
+          dest='yg-finance-private-backup-20261222'
+          run='51023603448-1'
+          target='/r2/buckets/'+dest+'/objects/'+run+'/'
+          def request(path,method='GET',body=None,binary=False):
+              data=json.dumps(body).encode() if isinstance(body,dict) else body
+              headers={'Authorization':'Bearer '+env['CF'],'Content-Type':'application/json' if isinstance(body,dict) else 'application/octet-stream','Accept-Encoding':'identity'}
+              for n in range(5):
+                  try:
+                      with http.urlopen(http.Request(base+path,data=data,headers=headers,method=method),timeout=90) as res:
+                          raw=res.read()
+                      if binary: return raw
+                      obj=json.loads(raw)
+                      if not obj['success']: raise ValueError('api')
+                      return obj
+                  except urllib.error.HTTPError as e:
+                      if e.code not in (429,500,502,503,504) or n==4: raise
+                      time.sleep(2**n)
+          def inventory():
+              objs={}; cursor=''
+              for i in range(30):
+                  r=request(source+'?limit=500'+cursor)
+                  for x in r['result']:objs[x['key']]=x
+                  c=(r.get('result_info') or {}).get('cursor')
+                  if not c:break
+                  cursor='&cursor='+urllib.parse.quote(c,safe='')
+              else:raise ValueError('pagination')
+              assert objs
+              return objs
+          def sha(x):return hashlib.sha256(x).hexdigest()
+          from collections import Counter
+          import io,zipfile,subprocess,shutil
+          blob=request(target+'manifest.json.enc',binary=True)
+          assert sha(blob)=='202307be714f6e32de583ee05545c3b76df9220713dbe81d788e1ee707449165'
+          k=hashlib.scrypt(env['ARCHIVE'].encode(),salt=blob[4:20],n=16384,r=8,p=1,dklen=32)
+          m=json.loads(AESGCM(k).decrypt(blob[20:32],blob[32:],b'manifest.json.enc'))
+          assert m['run']==run and len(m['objects'])==388
+          current=inventory()
+          allowed={'advances','expense-claims','invoice-private','donations','payroll-private','finance','pjum','receipts','finance-private','payroll','invoices','finance-attachments','donation-private'}
+          def group(key):
+              p=key.split('/')[0]
+              if p=='invoice-private': return 'invoice-'+('files' if key.startswith('invoice-private/files/') else 'archive')
+              return p if p in allowed else 'other'
+          print('BASELINE',Counter(group(x['metadata']['key']) for x in m['objects']),flush=True)
+          print('LIVE',Counter(group(x) for x in current),flush=True)
+          def verify(row):
+              key=row['metadata']['key']; g=group(key)
+              try:
+                  if key not in current:return g,'missing'
+                  if any(p in ('','.','..') for p in key.split('/')):return g,'invalid path'
+                  data=request(source+'/'+urllib.parse.quote(key,safe='/'),binary=True)
+                  if len(data)!=int(row['metadata']['size']) or sha(data)!=row['sha256']:return g,'different'
+                  if not data:return g,'empty'
+                  if g=='other':return g,'identical'
+                  if data.startswith(b'%PDF'):
+                      if b'%%EOF' not in data[-4096:]:return g,'check PDF'
+                      if shutil.which('pdfinfo'):
+                          r=subprocess.run(['pdfinfo','-'],input=data,capture_output=True,timeout=20)
+                          if r.returncode:return g,'check PDF'
+                      return g,'PDF'
+                  if data.startswith(b'PK'):
+                      with zipfile.ZipFile(io.BytesIO(data)) as z:
+                          if sum(f.file_size for f in z.infolist())>150000000 or z.testzip():return g,'check ZIP'
+                          return g,'xlsx' if 'xl/workbook.xml' in z.namelist() else 'zip'
+                  if data.startswith((b'\xff\xd8',b'\x89PNG',b'RIFF')):
+                      if shutil.which('identify') and subprocess.run(['identify','-'],input=data,capture_output=True,timeout=20).returncode:return g,'check image'
+                      return g,'image'
+                  return g,'identical other format'
+              except Exception as e:return g,'check '+type(e).__name__
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              counts=Counter(pool.map(verify,m['objects']))
+          print('RESULT',counts)
+          assert sum(counts.values())==388
+          assert not any(t.startswith(('check','missing','different','invalid','empty')) for g,t in counts)
+          PY
