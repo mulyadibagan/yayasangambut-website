@@ -56,5 +56,12 @@ function dateIso(s){const m=String(s).match(/^(\d{1,2})\s+(\w+)\s+(20\d{2})/),mo
 export async function applySavedDonations(env,report,source){
  const rows=await savedDonations(env);if(!rows.length)return {...report,donations:[],donationAdditional:0,donationTotal:0,donationIssues:[]};
  const setting=await q(env,"SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first();
- return donationReport(report,source,rows,setting?JSON.parse(setting.setting_value):undefined);
+ const out=donationReport(report,source,rows,setting?JSON.parse(setting.setting_value):undefined);
+ if(rows.some(r=>r.payload.businessAccount)){
+  const {pkuEntries,businessDelta}=await import('./pku-ledger.mjs');
+  const entries=await pkuEntries(env);
+  if(out.bookBalance!=null)out.bookBalance=(cents(out.bookBalance)+businessDelta(entries))/100;
+  if(out.generalSaving!=null)out.generalSaving=(cents(out.generalSaving)+businessDelta(entries,'YG'))/100;
+ }
+ return out;
 }
