@@ -308,18 +308,38 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    payroll=staffSaving(report,JSON.parse(setting?.setting_value||'{}'),archive,month);
   }
   const pending=(cents(closing.pendingStaffCash||0)-cents(live?report.donationPendingUsed||0:0))/100;
+  const pk=await pkuEntries(env);
+  const register=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',statementKey).first();
+  const second=register?JSON.parse(register.setting_value).rows:[];
+  const latest=second.at(-1);
+  const combinedBank=latest?(cents(closing.bankClosing)+cents(latest.balance))/100:closing.bankClosing;
+  const pkuInfo={balance:latest?.balance??0,count:second.length,date:latest?.date,
+   pending:second.filter(r=>!r.source).length,projectDelta:pk.filter(e=>e.posted&&e.cashKey!=='YG'&&!e.internalTransfer).reduce((sum,e)=>sum-e.amount,0)};
   let audit=null;
+  const extraSaving=[];
   if(detail&&live){
    try{
-    audit=savingAudit(closing,report,source,staffKey,await bankSummary(env,history),projectRegister(history).projects,pending);
+    const linked=new Set();
+    let donations=0;
+    for(const row of second){
+     if(!row.source||linked.has(row.source))continue;
+     linked.add(row.source);
+     const d=report.donations?.find(item=>'JV-DON-'+item.id===row.source&&item.date===row.date&&cents(item.amount)===cents(row.credit)&&!item.bankMatched);
+     const entry=pk.find(e=>e.posted&&e.source===row.source&&e.pkuKey===row.key);
+     if(d)donations+=cents(d.amount);
+     const amount=d?d.allocations.filter(a=>a.kind==='general').reduce((n,a)=>n+a.amount,0):
+      entry?.cashKey==='YG'?row.credit-row.debit:0;
+     if(amount)extraSaving.push({date:row.date,description:'Pekanbaru · '+row.description,source:row.source,amount});
+    }
+    const info={...pkuInfo,donations,book:donations+businessDelta(pk),unique:linked.size};
+    audit=savingAudit(closing,report,source,staffKey,await bankSummary(env,history),projectRegister(history).projects,pending,info);
    }catch{audit=null;} // Keep balances accessible, never report a failed check as matched.
   }
-  const pk=await pkuEntries(env);
   const adj=key=>businessDelta(pk,key)/100;
   return response({to:history.to,closing:{
-   ...(detail?{audit}:{}),
+   combinedBank,pekanbaruDate:pkuInfo.date,...(detail?{audit,extraSaving,pekanbaruCount:pkuInfo.count}:{}),
    ...(detail?{payroll,entries:closing.entries.map(({index,date,description,reference,debit,credit,balance,allocations,bankAllocations})=>({index,date,description,reference,debit,credit,balance,allocations,bankAllocations}))}:{}),
-   canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash+pk.filter(e=>e.cashKey!=='YG').reduce((v,e)=>v-e.amount/100,0),transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,balance:p.balance+adj(p.key),...(p.key==='SPMCLS'?{bookedAdvance:spmManagementStatus(history).remaining}:{}),name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
+   canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash+pkuInfo.projectDelta/100,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,balance:p.balance+adj(p.key),...(p.key==='SPMCLS'?{bookedAdvance:spmManagementStatus(history).remaining}:{}),name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
  }
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
