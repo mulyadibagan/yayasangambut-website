@@ -268,3 +268,23 @@ test('quick PJUM uses background queue only after workbook, PDF, draft and refun
   background:async r=>{order.push('queue');assert.equal(r.report.items[0].page,1);return r}});
  assert.deepEqual(order,['b.pdf','a.xlsx','save','c.jpg','queue']);
 });
+
+test('receipt trial is owner-only, uses stored pages and writes nothing even on retry',async()=>{
+ const {env,db,row}=await queuedFixture();
+ const path='/'+row.id+'/receipt_trial';
+ const trial=(offset,who='director')=>call(env,who,path,'POST',{offset,version:row.version});
+ await reject(()=>trial(0),403);
+ db.exec("UPDATE yg_advance_requests SET status='pjum_submitted'");
+ await reject(()=>trial(0,'finance'),403);
+ await reject(()=>trial(4),400);
+ await reject(()=>trial(0),503);
+ env.AI={run:async()=>({response:'{}'})};
+ const snapshot=()=>['yg_advance_ocr','yg_advance_requests','yg_advance_events','finance_transactions','yg_advance_files'].map(n=>db.prepare('SELECT * FROM '+n).all());
+ const before=snapshot();
+ for(const offset of [0,3,0]){
+  const r=await body(await trial(offset));
+  assert.equal(r.rows.length,offset?1:3);assert.equal(r.rows[0].index,offset+1);
+  assert.ok(r.rows.every(x=>x.error&&x.fields.some(f=>f.status==='Belum terbaca')));
+ }
+ assert.deepEqual(snapshot(),before);
+});
