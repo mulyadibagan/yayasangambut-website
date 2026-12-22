@@ -296,7 +296,7 @@ export function advancePaymentItems(rows){
 
 export async function paidClaimItems(env,rows){
  if(!rows.some(r=>/\bKPB[ /-]*\d/i.test(r.description)))return [];
- const claims=await env.DB.prepare("SELECT claim_number,amount,allocation,payment_date FROM yg_expense_claims WHERE payment_date IS NOT NULL AND claim_number IS NOT NULL").all();
+ const claims=await env.DB.prepare("SELECT claim_number,amount,allocation,payment_date FROM yg_expense_claims WHERE COALESCE(payment_reference,'') NOT LIKE 'PKU:%' AND payment_date IS NOT NULL AND claim_number IS NOT NULL").all();
  return claims.results.map(r=>({kind:'KPB',number:r.claim_number,amount:r.amount,paid:r.payment_date,
   project:r.allocation?financeProject(r.allocation.split('·')[0].trim()):null}));
 }
@@ -665,7 +665,12 @@ export async function advancesRoute(req,env,u,ctx){
  if(action==='disburse'){
   changes.paid_date=date(body.date);
   if(changes.paid_date>today())fail(400,'Tanggal pencairan tidak boleh di masa depan.');
-  changes.payment_reference=string(body.reference,160);
+  const {paymentRef}=await import('./pku-ledger.mjs');
+  changes.payment_reference=paymentRef(body.payment_account,string(body.reference,160));
+  snapshot.payment_account=body.payment_account||'BTR';
+  if(snapshot.payment_account==='PKU'){
+   const {install}=await import('./finance-controls.mjs');await install(env.DB);
+  }
   const normalizeRef=value=>String(value??'').trim().replace(/^(?:CK|JM)[ -]*/i,'').replace(/^0+(?=\d+$)/,'');
   const reference=normalizeRef(changes.payment_reference);
   const history=await advanceBankHistory(env);

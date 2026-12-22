@@ -185,9 +185,13 @@ async function changeClaim(env, user, form, id, ctx) {
       if (paid < row.expense_date) fail(400, 'Tanggal penggantian mendahului pembayaran pribadi.');
       const proof = form.get('payment');
       const other = field(form, 'partner', 15, false);
+      const account=field(form,'payment_account',3,false);
+      if(account==='PKU'&&other)fail(409,'Gunakan satu bukti per KPB Pekanbaru untuk pencocokan mutasi.');
+      const {paymentRef}=await import('./pku-ledger.mjs');
+      const paidRef=paymentRef(account,field(form,'payment_reference',other||proof?.size?130:160));
       if (other || proof?.size) {
         if (field(form, 'payment_url', 1000, false)) fail(400, 'Pilih PDF atau tautan saja.');
-        const ref = field(form, 'payment_reference', 130);
+        const ref = paidRef;
         if (other && !/^[1-9][0-9]*$/.test(other)) fail(400, "Nomor klaim tidak valid.");
         const pair = other && await query(env, "SELECT * FROM yg_expense_claims WHERE id=? AND status='approved' AND applicant_email=?",
           Number(other), row.applicant_email).first();
@@ -217,7 +221,7 @@ async function changeClaim(env, user, form, id, ctx) {
         }, {payment: {...attachmentTypes.receipts, label:'Bukti pencairan'}});
       }
       update = ["status='paid', closed_by=?, closed_at=?, payment_date=?, payment_reference=?, payment_url=?",
-        email, at, paid, field(form, 'payment_reference', 160), driveLink(form, 'payment_url')];
+        email, at, paid, paidRef, driveLink(form, 'payment_url')];
       break;
     }
   }
@@ -257,7 +261,7 @@ function actionForms(row, user, rows) {
       ? '<label>Alasan pengembalian<textarea name="reason" maxlength="1000" required></textarea></label>'
       : action === 'pay'
         ? `<p>Catat transfer yang sudah dilakukan sebesar ${currency.format(row.amount)}.</p>
-          <div class="grid"><label>Tanggal transfer<input name="payment_date" type="date" required></label>
+          <label>Rekening pencairan KPB<select name="payment_account"><option value="BTR">Mandiri Bintaro · 8440</option><option value="PKU">Mandiri Pekanbaru Nangka · 9894</option></select></label><div class="grid"><label>Tanggal transfer<input name="payment_date" type="date" required></label>
           <label>Referensi transfer Yayasan<input name="payment_reference" maxlength="160" required></label></div>
           <label>Bukti pencairan PDF (maks. 5 MB)<input type="file" name="payment" accept=".pdf"></label>
           <label>Atau tautan Drive untuk satu klaim<input name="payment_url" type="url" maxlength="1000"></label>

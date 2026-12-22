@@ -1,0 +1,93 @@
+import {fail,sha} from './core.mjs';
+import {financeProject} from './finance-integration.mjs';
+import {parseMandiriPaste,historyKey} from './finance-bank-import.mjs';
+import {proposal,statementKey,appendRows} from './pku-ledger.mjs';
+import {bookInputs} from './finance-journal.mjs';
+import {today} from './payroll-data.mjs';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const money=n=>'Rp '+n.toLocaleString('id-ID',{maximumFractionDigits:2});
+const path='/finance/journal/pekanbaru';
+export async function pkuPage(req,env,user,owner){
+ const post=req.method==='POST';
+ if(!post&&req.method!=='GET')fail(405,'Metode tidak tersedia.');
+ if(post&&(!owner||req.headers.get('Origin')!==env.APP_ORIGIN))fail(403,'Hanya Direktur dapat menyimpan.');
+ const q=(sql,...args)=>env.DB.prepare(sql).bind(...args);
+ const setting=async key=>(await q('SELECT setting_value FROM finance_settings WHERE setting_key=?',key).first())?.setting_value;
+ const raw=await setting(statementKey),history=await setting(historyKey);
+ if(!history)fail(409,'Register Bintaro belum tersedia.');
+ const main=JSON.parse(history),state=JSON.parse(raw||'{"rows":[]}'),revision=await sha(raw||'');
+ const form=post?await req.formData():null,action=form?.get('action');
+ if(post&&revision!==form.get('revision'))fail(409,'Register berubah. Muat ulang.');
+ const text=String(form?.get('statement')||'');
+ const preview=action==='preview';
+ if(preview||action==='import'){
+  if(form.get('account')!=='9894')fail(400,'Konfirmasi empat angka terakhir rekening Pekanbaru.');
+
+ }
+ const rows=preview||action==='import'?appendRows(state.rows,parseMandiriPaste(text),today()):state.rows;
+ const {entries,register}=await bookInputs(env,new URL(req.url));
+ const payments=register.projects.flatMap(p=>p.requests.filter(r=>r.paid&&r.paymentReference?.startsWith('PKU:')).map(r=>({
+  kind:'UM',id:r.id,number:r.number,date:r.paymentDate,ref:r.paymentReference,amount:r.amount,project:p.id,url:r.url})));
+ for(const c of register.claims)if(c.status==='paid'&&c.payment_url&&c.payment_reference?.startsWith('PKU:'))payments.push({
+  kind:'KPB',id:c.id,number:c.claim_number,date:c.payment_date,ref:c.payment_reference,amount:c.amount*100,
+  project:financeProject(c.allocation.split('·')[0].trim()),url:'/finance/advances/claims/'+c.id+'#rincian',proof:c.payment_url});
+ const buckets=new Map(main.closing.projects.map(p=>[financeProject(p.key),p.key]));buckets.set('YG','YG');
+ const bank=main.rows.map(r=>({...r,project:financeProject(r.project)}));
+ const plan=r=>proposal(r,{bank,entries,payments,projects:buckets});
+ if(post&&!preview){
+  let entry=null;
+  if(action==='import'){
+   if(rows.length===state.rows.length)fail(409,'Tidak ada mutasi baru.');
+   if(form.get('digest')!==await sha(text))fail(409,'Periksa ulang pratinjau.');
+   const locked=(await q('SELECT month FROM yg_close').all()).results;
+   if(rows.slice(state.rows.length).some(r=>locked.some(l=>l.month===r.date.slice(0,7))))fail(409,'Periode sudah ditutup.');
+   state.rows=rows;
+  }else if(action==='post'){
+   const r=rows.find(r=>r.key===form.get('key'));
+   const p=r&&!r.source&&plan(r);
+   if(!p||form.get('digest')!==await sha(JSON.stringify(p)))fail(409,'Pasangan tidak sesuai atau sudah dibukukan.');
+   if(p.claimId){
+    const treatment=form.get('treatment');
+    if(!['expense','liability'].includes(treatment))fail(400,'Periksa akun KPB.');
+    if(treatment==='liability')p.debit='Utang penggantian biaya';
+   }
+   if(p.link)r.source=p.link;
+   else{
+    r.source='JV-PKU-'+(await sha(r.key)).slice(0,24);
+    entry={...p,source:r.source,postedBy:user.email,postedAt:new Date().toISOString(),cashKey:buckets.get(p.project)};
+    if(p.internalTransfer)entry.reports=[{number:'Mutasi Pekanbaru',url:path+'#'+r.source}];
+   }
+  }else fail(400,'Aksi tidak tersedia.');
+  state.actor=user.email;state.stamp=new Date().toISOString();
+  const ops=[q(`INSERT INTO finance_settings(setting_key,setting_value) SELECT ?,? WHERE
+    COALESCE((SELECT setting_value FROM finance_settings WHERE setting_key=?),'')=? AND
+    (SELECT setting_value FROM finance_settings WHERE setting_key=?)=?
+    ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value`,
+    statementKey,JSON.stringify(state),statementKey,raw||'',historyKey,history)];
+  if(entry)ops.push(q('INSERT INTO finance_settings(setting_key,setting_value) SELECT ?,? WHERE changes()=1',
+    'journal_bank_posting:'+(entry.bankId||entry.source),JSON.stringify(entry)));
+  ops.push(q("INSERT INTO audit(actor,action,target,created_at) SELECT ?,?,?,CURRENT_TIMESTAMP WHERE changes()=1",
+    user.id,'pku_'+action,entry?.source||form.get('key')||state.stamp));
+  const saved=await env.DB.batch(ops);
+  if(!saved[0].meta.changes)fail(409,'Register sudah berubah.');
+  return new Response(null,{status:303,headers:{Location:path}});
+ }
+ const hidden=(k,v)=>'<input type="hidden" name="'+k+'" value="'+esc(v)+'">';
+ const start='<form method="post">'+hidden('revision',revision);
+ const list=await Promise.all(rows.map(async r=>{
+  const p=!r.source&&plan(r);
+  const label=r.source?esc(r.source):p?esc(p.stage+' · '+p.project+(p.advance?' · '+p.advance:'')):'Perlu verifikasi';
+  return '<tr id="'+esc(r.source)+'"><td>'+esc(r.postedAt)+'</td><td>'+esc(r.description)+'<br>'+esc(r.reference)+'</td><td>'+money(r.debit)+'</td><td>'+money(r.credit)+'</td><td>'+money(r.balance)+'</td><td>'+label+
+   (p&&owner&&!preview?start+hidden('key',r.key)+hidden('digest',await sha(JSON.stringify(p)))+(p.claimId?'<select name="treatment" required><option value="">Pilih akun debit KPB</option><option value="liability">Pelunasan utang penggantian biaya</option><option value="expense">Beban kegiatan program pertama kali</option></select>':'')+'<button name="action" value="post">'+(p.link?'Tautkan tanpa jurnal baru':'Bukukan satu jurnal')+'</button></form>':'')+'</td></tr>';
+ }));
+ const book=entries.filter(e=>e.businessAccount||e.pkuKey).reduce((n,e)=>n+(e.debit.startsWith('1102.02 ')?e.amount:-e.amount),0)/100;
+ return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mandiri Pekanbaru · YG Finance</title>
+ <style>body{font:16px/1.5 system-ui;color:#143e37;margin:4%}textarea{width:98%}td,th{padding:10px;text-align:left;border-bottom:1px solid #ccc}button{background:#125644;color:white;padding:10px;border:0;border-radius:6px;margin:6px 0}a{color:#15614c}</style>
+ <a href="/finance/journal?view=rekonsiliasi-bank">← Rekonsiliasi Mandiri</a> · <a href="/finance/journal?view=buku-besar">Buku besar</a>
+ <h1>Mandiri Pekanbaru Nangka · 9894</h1>
+ <p>1102.02 · Buku besar ${money(book)} · ${preview?'Pratinjau':'Register'} ${rows.length?money(rows.at(-1).balance):'belum tersedia'} · ${rows.filter(r=>!r.source).length} belum tertaut</p>
+ <p>Tempel enam kolom Mandiri berurutan dari setoran awal atau lanjutkan saldo terakhir. Menyimpan mutasi belum membukukan jurnal. Untuk transfer internal, impor sisi Bintaro ke YG terlebih dahulu. Periksa kedua rekening dan referensi sebelum membukukan. Tidak ada pengiriman uang.</p>
+ ${owner?(preview?start+hidden('account','9894')+hidden('digest',await sha(text))+'<textarea hidden name="statement">'+esc(text)+'</textarea><button name="action" value="import">Simpan '+(rows.length-state.rows.length)+' mutasi baru</button> <a href="'+path+'">Batal</a></form>':start+'<label>Empat angka terakhir rekening <input name="account" required maxlength="4" pattern="9894"></label><label>Mutasi Pekanbaru saja<textarea rows="5" required name="statement" placeholder="Tanggal dan jam | Uraian | Referensi | Debit | Kredit | Saldo"></textarea></label><button name="action" value="preview">Pratinjau</button></form>'):''}
+ <div style="overflow:auto"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Debit</th><th>Kredit</th><th>Saldo</th><th>Jurnal dan alokasi</th></tr></thead><tbody>${list.reverse().join('')}</tbody></table></div></html>`,
+ {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'}});
+}

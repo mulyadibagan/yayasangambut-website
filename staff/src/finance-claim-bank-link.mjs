@@ -13,6 +13,7 @@ export function claimBankLinks(rows,claims,inScope){
   const number=Number(claim.claim_number);
   const token=Number.isSafeInteger(number)&&number>0?new RegExp('\\bKPB[ /-]*0*'+number+'\\b','i'):null;
   for(const row of rows){
+   if(ref.startsWith('pku:')!==!!row.pkuKey)continue;
    const id=physical(row);
    if(!id||row.credit||row.debit!==claim.amount*100||!inScope(row,claim))continue;
    if(claim.payment_date&&row.date!==claim.payment_date)continue;

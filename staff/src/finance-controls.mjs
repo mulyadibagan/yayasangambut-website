@@ -84,7 +84,7 @@ export function inspect(rows,entries,documents,project=x=>x,register={}){
   if(c.status==='paid'){
    if(c.payment_reference)once('kpb:'+c.payment_date+':'+c.payment_reference.trim().toUpperCase(),c.payment_date,key);
    if(!c.payment_url)claimFlag(c.payment_date,'Bukti pencairan KPB belum tertaut');
-   if(links.length!==1||links[0].date!==c.payment_date||links[0].amount!==c.amount*100||links[0].credit!==bank||
+   if(links.length!==1||links[0].date!==c.payment_date||links[0].amount!==c.amount*100||(links[0].credit!==bank&&!(links[0].pkuKey&&links[0].claimId===c.id&&links[0].credit.startsWith('1102.02 ')))||
       !documents.has(links[0]))claimFlag(c.payment_date,'Periksa jurnal pembayaran KPB dan mutasi');
   }else if(links.length)claimFlag(links[0].date,'Status KPB belum dibayar tetapi sudah ada jurnal');
  }
@@ -113,6 +113,10 @@ const lines="json_each(CASE json_type(NEW.setting_value) WHEN 'array' THEN NEW.s
 export const schema=[
  'CREATE TABLE IF NOT EXISTS yg_close(month TEXT PRIMARY KEY,actor TEXT,stamp TEXT DEFAULT CURRENT_TIMESTAMP,total INTEGER)',
  'CREATE TABLE IF NOT EXISTS yg_book_log(seq INTEGER PRIMARY KEY,stamp TEXT DEFAULT CURRENT_TIMESTAMP,actor TEXT,ref TEXT,operation TEXT,before_value TEXT,after_value TEXT)',
+ ...['INSERT','UPDATE'].map(op=>`CREATE TRIGGER IF NOT EXISTS yg_pku_guard_${op} BEFORE ${op} ON finance_settings WHEN NEW.setting_key='pku_statement_v1' BEGIN
+ SELECT RAISE(ABORT,'YG_LOCK') WHERE EXISTS(SELECT 1 FROM json_each(NEW.setting_value,'$.rows') r JOIN yg_close c ON c.month=substr(r.value->>'$.date',1,7)
+ WHERE NOT EXISTS (SELECT 1 FROM finance_settings f,json_each(f.setting_value,'$.rows') x WHERE f.setting_key=NEW.setting_key AND x.value=r.value));
+ INSERT INTO yg_book_log(actor,ref,operation) VALUES(NEW.setting_value->>'$.actor',NEW.setting_key,'${op}'); END`),
  ...['INSERT','UPDATE'].flatMap(op=>[
  `CREATE TRIGGER IF NOT EXISTS yg_guard_${op} BEFORE ${op} ON finance_settings WHEN ${posted} BEGIN
  SELECT RAISE(ABORT,'YG_LOCK') WHERE EXISTS(SELECT 1 FROM ${lines} l JOIN yg_close c ON c.month IN
@@ -160,7 +164,11 @@ const installed=new WeakMap();
 export async function install(db){
  if(!installed.has(db))installed.set(db,(async()=>{
   const claims=await db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='yg_expense_claims'").first();
-  const statements=[...schema,...(claims?.present?claimSchema:[])];
+  const both=claims?.present&&await db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='yg_advance_requests'").first();
+  const statements=[...schema,...(claims?.present?claimSchema:[]),...(both?.present?['yg_advance_requests','yg_expense_claims'].map(table=>`CREATE TRIGGER IF NOT EXISTS yg_pku_ref_${table} BEFORE UPDATE OF payment_reference ON ${table}
+ WHEN NEW.payment_reference LIKE 'PKU:%' BEGIN
+ SELECT RAISE(ABORT,'YG_DUP') WHERE EXISTS(SELECT 1 FROM yg_advance_requests WHERE payment_reference=NEW.payment_reference)
+ OR EXISTS(SELECT 1 FROM yg_expense_claims WHERE payment_reference=NEW.payment_reference); END`):[])];
   const names=statements.map(sql=>sql.match(/IF NOT EXISTS (\w+)/)[1]);
   const count=await db.prepare('SELECT count(*) AS n FROM sqlite_master WHERE name IN ('+names.map(()=>'?').join(',')+')').bind(...names).first();
   if(count?.n!==names.length)return db.batch(statements.map(sql=>db.prepare(sql)));
@@ -180,7 +188,12 @@ export async function controls(req,env,user,owner,read){
  const {rows,entries,documents,project,register}=input;
  const reviews=reviewReports(input);
  const {issues,count}=inspect(rows,entries,documents,project,register);
- const months=[...new Set(rows.map(r=>r.date?.slice(0,7)).filter(m=>/^20\d\d-(0[1-9]|1[012])$/.test(m)))].sort().reverse();
+ const pku=JSON.parse((await db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='pku_statement_v1'").first())?.setting_value||'{"rows":[]}').rows;
+ for(const r of pku)if(!r.source||!entries.some(e=>e.source===r.source&&e.amount===Math.round((r.debit+r.credit)*100)))
+  issues.push({month:r.date.slice(0,7),year:r.date.slice(0,4),id:'PKU '+r.postedAt,reason:'Mutasi Pekanbaru belum cocok dengan jurnal'});
+ for(const e of entries)if((e.businessAccount||e.pkuKey)&&!pku.some(r=>r.source===e.source))
+  issues.push({month:e.date.slice(0,7),year:e.date.slice(0,4),id:e.source,reason:'Menunggu mutasi Pekanbaru'});
+ const months=[...new Set([...rows,...pku].map(r=>r.date?.slice(0,7)).filter(m=>/^20\d\d-(0[1-9]|1[012])$/.test(m)))].sort().reverse();
  const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date()).slice(0,7);
  const closed=(await db.prepare('SELECT * FROM yg_close ORDER BY month DESC').all()).results;
  const revised=owner?penabuluPlan(input,closed,issues):[];

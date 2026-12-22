@@ -7,6 +7,7 @@ import {sheetReport} from './finance-sheet.mjs';
 import {disbursement,reconcileSplit} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
 import {financeProject} from './finance-integration.mjs';
+import {pkuEntries,overlayProjects,businessDelta} from './pku-ledger.mjs';
 import {projectRegister} from './project-register.mjs';
 import {financeCashConsistency} from './finance-cash-consistency.mjs';
 import {readAramco} from './aramco-register.mjs';
@@ -217,7 +218,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    queue.verify+=blocked.size;
    if(!analysis)return response({...queue,asOf:history.to});
    const key=new URL(req.url).searchParams.get('project');
-   const project=projectRegister(history).projects.find(p=>p.key===key);
+   const project=overlayProjects(projectRegister(history),await pkuEntries(env)).projects.find(p=>p.key===key);
    if(!project)fail(404,'Proyek tidak ada di register aktif.');
    const id=financeProject(key);
    const saved=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?','project_activity_v1:'+id).first();
@@ -242,7 +243,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   if(view==='project-cash'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    const evidence=await projectEvidenceIndex(env,history,new URL(req.url));
-   return response(projectRegister(history,evidence));
+   return response(overlayProjects(projectRegister(history,evidence),await pkuEntries(env)));
   }
   if(view==='salary-reserve'){
    if(!financeOwner(user))return response({owner:false});
@@ -303,10 +304,12 @@ export async function bankImportRoute(req,env,user,payload,ctx){
     audit=savingAudit(closing,report,source,staffKey,await bankSummary(env,history),projectRegister(history).projects,pending);
    }catch{audit=null;} // Keep balances accessible, never report a failed check as matched.
   }
+  const pk=await pkuEntries(env);
+  const adj=key=>businessDelta(pk,key)/100;
   return response({to:history.to,closing:{
    ...(detail?{audit}:{}),
    ...(detail?{payroll,entries:closing.entries.map(({index,date,description,reference,debit,credit,balance,allocations,bankAllocations})=>({index,date,description,reference,debit,credit,balance,allocations,bankAllocations}))}:{}),
-   canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,...(p.key==='SPMCLS'?{bookedAdvance:spmManagementStatus(history).remaining}:{}),name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
+   canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash+pk.filter(e=>e.cashKey!=='YG').reduce((v,e)=>v-e.amount/100,0),transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,balance:p.balance+adj(p.key),...(p.key==='SPMCLS'?{bookedAdvance:spmManagementStatus(history).remaining}:{}),name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
  }
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
@@ -433,7 +436,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    (normalize(r.reference)===normalize(p.reference)||r.date===p.date&&cents(r.credit)===cents(p.amount)))))
   fail(409,'Verifikasi rekening asal. Donasi Tabungan Bisnis tidak dapat diimpor ke register Bintaro.');
  if(draft.some(isCheck699042))projects.push({key:check699042.key,label:check699042.label});
- const paymentItems=[...advancePaymentItems(workflows.results),...await paidClaimItems(env,draft.filter(r=>r.status==='new'&&!isCheck699042(r)))];
+ const paymentItems=[...advancePaymentItems(workflows.results).filter(p=>!p.reference?.startsWith('PKU:')),...await paidClaimItems(env,draft.filter(r=>r.status==='new'&&!isCheck699042(r)))];
  for(const [i,row] of draft.entries()){
   if(row.status!=='new'||isCheck699042(row)||!row.debit)continue;
   const combined=combinedAllocation(paymentItems,{...row,debit:cents(row.debit)});
