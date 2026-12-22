@@ -9,8 +9,8 @@ export function isoDate(value,sourceYear){
  const numeric=s.match(/^(\d{1,2})[/-](\d{1,2})[/-](20\d{2})$/);
  if(numeric)return calendar(`${numeric[3]}-${numeric[2].padStart(2,'0')}-${numeric[1].padStart(2,'0')}`);
  const months=['jan','feb','mar','apr','mei','jun','jul','agu','sep','okt','nov','des'];
- const m=s.toLowerCase().match(/^(\d{1,2})\s+([a-z]+)\s+(20\d{2})/);
- if(m){const key={may:'mei',aug:'agu',oct:'okt',dec:'des'}[m[2].slice(0,3)]||m[2].slice(0,3),month=months.indexOf(key)+1;if(month)return calendar(`${m[3]}-${String(month).padStart(2,'0')}-${m[1].padStart(2,'0')}`);}
+ const m=s.toLowerCase().match(/^(\d{1,2})[\s-]+([a-z]+)[\s-]+(20\d{2})/);
+ if(m){const key={may:'mei',aug:'agu',agt:'agu',oct:'okt',dec:'des'}[m[2].slice(0,3)]||m[2].slice(0,3),month=months.indexOf(key)+1;if(month)return calendar(`${m[3]}-${String(month).padStart(2,'0')}-${m[1].padStart(2,'0')}`);}
  throw Error('Bank report date needs an explicit adapter');
 }
 export function category(row){
