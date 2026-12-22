@@ -19,6 +19,7 @@ jobs:
         env:
           CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE: ${{ vars.STAFF_D1_DATABASE_ID }}
           ARCHIVE: ${{ secrets.PRIVATE_FINANCE_ARCHIVE_KEY }}
         run: |
           set -eu
@@ -68,10 +69,22 @@ jobs:
           assert m['run']==run and len(m['objects'])==388
           current=inventory()
           allowed={'advances','expense-claims','invoice-private','donations','payroll-private','finance','pjum','receipts','finance-private','payroll','invoices','finance-attachments','donation-private'}
+          sql="""SELECT 'UM-PJUM' category,storage_key k,size n FROM yg_advance_files
+          UNION ALL SELECT 'KPB',json_extract(j.value,'$.key'),NULL FROM yg_expense_claims c,json_each(c.attachments) j WHERE j.key IN ('workbook','receipts','payment')
+          UNION ALL SELECT 'donation',object_key,NULL FROM yg_donations
+          UNION ALL SELECT 'donation',storage_key,size FROM yg_donation_files
+          UNION ALL SELECT 'payroll',object_key,NULL FROM yg_payroll_documents
+          UNION ALL SELECT 'payroll',object_key,size FROM yg_payroll_files
+          UNION ALL SELECT 'invoice-file','invoice-private/files/'||id,size FROM yg_invoice_files
+          UNION ALL SELECT 'invoice-original',pdf_key,NULL FROM yg_invoices WHERE pdf_key IS NOT NULL"""
+          rows=request('/d1/database/'+env['DATABASE']+'/query','POST',{'sql':sql,'params':[]})['result'][0]['results']
+          refs={r['k']:r['category'] for r in rows if r['k']}
+          print('DBROWS',Counter(r['category'] for r in rows),'UNIQUE',Counter(refs.values()),'MISSING',Counter(g for k,g in refs.items() if k not in current),'SIZE_DIFF',Counter(r['category'] for r in rows if r['n'] and int(r['n'])!=int(current.get(r['k'],{}).get('size',0))),flush=True)
+          known={'assets','inventory','tasks','timesheets','uploads','media','letters','documents','news','gallery','kups','kups-documents','advance-print','signatures','staff','events','posts','images','private','email','reports','photos','products','agenda'}
           def group(key):
+              if key in refs:return refs[key]
               p=key.split('/')[0]
-              if p=='invoice-private': return 'invoice-'+('files' if key.startswith('invoice-private/files/') else 'archive')
-              return p if p in allowed else 'other'
+              return p if p in allowed|known else 'other'
           print('BASELINE',Counter(group(x['metadata']['key']) for x in m['objects']),flush=True)
           print('LIVE',Counter(group(x) for x in current),flush=True)
           def verify(row):
@@ -80,9 +93,9 @@ jobs:
                   if key not in current:return g,'missing'
                   if any(p in ('','.','..') for p in key.split('/')):return g,'invalid path'
                   data=request(source+'/'+urllib.parse.quote(key,safe='/'),binary=True)
-                  if len(data)!=int(row['metadata']['size']) or sha(data)!=row['sha256']:return g,'different'
+                  if len(data)!=int(row['metadata']['size']) or (row.get('sha256') and sha(data)!=row['sha256']):return g,'different'
                   if not data:return g,'empty'
-                  if g=='other':return g,'identical'
+                  if g=='invoice-private' and key.endswith('.json'):return g,'config'
                   if data.startswith(b'%PDF'):
                       if b'%%EOF' not in data[-4096:]:return g,'check PDF'
                       if shutil.which('pdfinfo'):
@@ -100,6 +113,8 @@ jobs:
               except Exception as e:return g,'check '+type(e).__name__
           with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
               counts=Counter(pool.map(verify,m['objects']))
+              extra=set(current)-{x['metadata']['key'] for x in m['objects']}
+              print('NEW',Counter(pool.map(verify,[dict(metadata=current[x]) for x in extra])))
           print('RESULT',counts)
           assert sum(counts.values())==388
           assert not any(t.startswith(('check','missing','different','invalid','empty')) for g,t in counts)
