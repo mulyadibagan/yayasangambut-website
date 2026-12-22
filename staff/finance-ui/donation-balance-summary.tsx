@@ -30,10 +30,10 @@ function BankBalances(){
  {failed?<p role="status">Saldo gabungan belum tersedia. <a href="/finance/journal?view=rekonsiliasi-bank">Periksa register bank</a></p>:!data?<p>Memuat saldo kedua rekening…</p>:<>
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,260px),1fr))',gap:10}}>
  {([
- ['Mandiri Bintaro · 8440',data.bintaro,'Per '+date(data.bintaroDate),'/finance/journal?view=rekonsiliasi-bank'],
- ['Mandiri Pekanbaru Nangka · 9894',data.pekanbaru,'Per '+date(data.pekanbaruDate),'/finance/journal/pekanbaru'],
- ['Total dua rekening',data.total,'Saldo terakhir masing-masing register','/finance/journal?view=rekonsiliasi-bank']
- ] as const).map(([label,amount,note,href],i)=><a key={label} href={href} style={{display:'grid',gap:6,padding:18,borderRadius:14,background:i===2?'#104b40':'#edf6f3',color:i===2?'white':'#104b40',textDecoration:'none'}}>
+ ['Total dua rekening',data.total,'Lihat alokasi kas dan selisih','/finance/closing-2026'],
+ ['Mandiri Bintaro · 8440',data.bintaro,'Mutasi terakhir '+date(data.bintaroDate),'/finance/journal?view=rekonsiliasi-bank'],
+ ['Mandiri Pekanbaru Nangka · 9894',data.pekanbaru,'Mutasi terakhir '+date(data.pekanbaruDate),'/finance/journal/pekanbaru']
+ ] as const).map(([label,amount,note,href],i)=><a key={label} href={href} style={{display:'grid',gap:6,padding:18,borderRadius:14,background:i===0?'#104b40':'#edf6f3',color:i===0?'white':'#104b40',textDecoration:'none'}}>
  <span>{label}</span><strong style={{fontSize:21}}>{money.format(amount)}</strong><small>{note}</small></a>)}
  </div>
  {data.pending>0&&<p>{data.pending} mutasi Pekanbaru sudah termasuk saldo register dan belum tertaut ke jurnal.</p>}
