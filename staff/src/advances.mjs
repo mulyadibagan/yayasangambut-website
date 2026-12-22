@@ -569,6 +569,28 @@ export async function advancesRoute(req,env,u,ctx){
  if(action==='drive'&&req.method==='POST'){if(id===dayunRequestId)await syncDayunReview(env,row);await syncAdvanceDrive(env,id);return json(await detail(env,row));}
  if(action==='receipt_job'&&req.method==='POST')return json(await receiptJob(env,row,u,await input(req),ctx));
  const body=await input(req);if(body.version!==row.version)fail(409,'Pengajuan berubah. Muat ulang.');
+ // Read-only benchmark. Derive evidence exclusively from the saved report.
+ if(action==='receipt_trial'&&req.method==='POST'){
+  if(!director(u)||!own(u,row)||!['pjum_submitted','pjum_checked','settlement','closed'].includes(row.status))
+   fail(403,'Uji baca hanya untuk laporan Direktur sendiri yang sudah dikirim.');
+  const report=JSON.parse(row.report||'{}'),items=report.items||[],offset=body.offset;
+  if(!Number.isInteger(offset)||offset<0||offset>=items.length||offset%3!==0)fail(400,'Kelompok halaman tidak tersedia.');
+  const files=(await q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND purpose='pjum'",id).all()).results;
+  const pages=items.slice(offset,offset+3).map(({file_id,page})=>{
+   const file=files.find(f=>f.id===file_id&&['application/pdf','image/jpeg','image/png'].includes(f.mime));
+   if(!file||!Number.isInteger(page)||page<1||page>(file.pages||1))fail(400,'Periksa tautan halaman kuitansi.');
+   return {file_id,page,file};
+  });
+  if(!env.AI)fail(503,'Layanan pembacaan otomatis tidak tersedia.');
+  const start=Date.now();
+  const scans=await scanBatch(env,pages);
+  const elapsed=Date.now()-start;
+  const checks=receiptChecks({...report,items:items.slice(offset,offset+3),receipt_reviews:[]},files,scans,row.paid_date);
+  return json({elapsed,rows:checks.rows.map((r,i)=>({
+   index:offset+i+1,retried:!!r.result?.retried,error:!!r.result?.error,
+   fields:r.comparisons.map(c=>({label:c.label,status:c.status}))
+  }))});
+ }
  if(action==='receipt_review'&&req.method==='POST'){
   if(!own(u,row)||!['pjum_draft','pjum_returned'].includes(row.status))fail(403,'Hanya pelapor dapat mengonfirmasi kuitansi pada draf PJUM.');
   const data=await detail(env,row),report=data.report,index=body.index,check=data.checks?.rows[index];
