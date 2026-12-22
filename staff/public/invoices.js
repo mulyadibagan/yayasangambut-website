@@ -29,7 +29,7 @@ function bankChoices(edit){
  box=document.createElement('div');box.id='bank-choices';
  const options=[['Mandiri Bintaro',state.seed],['Mandiri Pekanbaru Nangka',{
   account_name:'YAYASAN GAMBUT',account:state.businessAccount,bank:'Bank Mandiri KCP Pekanbaru Nangka',
-  bank_address:'Jl. Tuanku Tambusai, Pekanbaru, Riau, Indonesia',swift:'BMRIIDJAXXX'}]];
+  bank_address:'Komplek Paninsula, Jl. Tuanku Tambusai No. 18, Pekanbaru, Riau, Indonesia',swift:'BMRIIDJAXXX'}]];
  for(const [name,bank] of options){
   if(!bank.account)continue;
   const button=document.createElement('button');button.type='button';button.textContent=name+' · '+bank.account.slice(-4);
