@@ -1,0 +1,25 @@
+name: Verify YG Finance backup prerequisites
+on:
+  push:
+    branches: [ops/finance-backup-20261222]
+    paths: [.github/workflows/finance-backup.yml]
+permissions: {}
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    environment: staff-production
+    timeout-minutes: 3
+    steps:
+      - name: Verify source access without exporting records
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE: ${{ vars.STAFF_D1_DATABASE_ID }}
+        run: |
+          set -eu
+          test -n "$CF" && test -n "$ACCOUNT" && test -n "$DATABASE" || exit 1
+          api="https://api.cloudflare.com/client/v4/accounts/$ACCOUNT"
+          curl -fsS -H "Authorization: Bearer $CF" "$api/d1/database/$DATABASE" | jq -e '.result.name=="yg-staff"' >/dev/null
+          echo "Database accessible"
+          curl -fsS -H "Authorization: Bearer $CF" "$api/r2/buckets/yg-staff-media/objects?limit=1" | jq -e '.success and (.result|length>0)' >/dev/null
+          echo "Object inventory accessible"
