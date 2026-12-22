@@ -1,3 +1,4 @@
+import {financeReturnPath} from '../src/finance-return.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -55,6 +56,17 @@ test('Finance pilot requires staff, binds code to browser and revokes on staff l
   assert.equal((await call(staff+'/finance/sso')).status,400);
   assert.equal(await (await call(staff+'/finance/advances/api')).text(),'old');
   assert.equal(await (await call(staff+'/finance/advances','','POST')).text(),'old');
+  // Start without a fragment, exactly as received over HTTP.
+  for(const [path,anchor] of [['/finance/advances/claims/3','#rincian'],['/finance/advances/claims/21?from=email','#rincian'],['/finance/advances/claims',''],['/finance/advances/claims/3/files/workbook',''],['/finance/payroll?id=3','']]){
+    const start=await call(f+path);
+    const login=await call(loc(start));
+    assert.equal(loc(login),staff+'/');
+    const saved=login.headers.get('Set-Cookie').split(';')[0].split('=')[1];
+    const back=financeReturnPath(decodeURIComponent(saved));
+    const resume=await call(staff+back,'__Host-yg-session=staff');
+    const done=await call(loc(resume),start.headers.get('Set-Cookie').split(';')[0]);
+    assert.equal(loc(done),f+path+anchor);
+  }
   const review=await call(f+'/finance/advances?id=123&view=review&from=staff',sid);
   assert.equal(new URL(loc(review)).searchParams.get('next'),'/finance/advances?id=123&view=review');
   const refresh=await call(f+'/finance/?from=staff',sid);

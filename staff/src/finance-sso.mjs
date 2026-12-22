@@ -28,6 +28,9 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
     if(req.method!=='GET'||!/^([a-f0-9]{64})$/.test(challenge||'')||dest==='/'||dest.startsWith('/finance/sso'))return reject(400);
     try{await session(req,env);}catch(e){
       if(e.status!==401)throw e;
+      // Browsers omit fragments from HTTP. Restore the claim target across Google sign-in.
+      if(/^\/finance\/advances\/claims\/[1-9]\d*$/.test(dest.split('?')[0])&&!dest.includes('#'))
+        url.searchParams.set('next',dest+'#rincian');
       const back=financeReturnPath(path+url.search);
       return jump(staff+'/',[cookie('__Host-yg-finance-return',encodeURIComponent(back),600)]);
     }
