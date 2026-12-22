@@ -1,3 +1,4 @@
+import {archiveView} from './finance-archive-gl.mjs';
 import {auditSheet,auditUrl} from './finance-pjum-review.mjs';
 import {attachEmailEvidence} from './um-email-evidence.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
@@ -942,6 +943,7 @@ async function paidEmailAdvances(env){
 
 export async function withBankEvidence(env,history,url){
   if(!history?.rows?.length)return history;
+  history=await archiveView(history);
   const [archive,receipts,advances]=await Promise.all([
     repaymentSetting(env,'finance_restoration_v1'),
     (async()=>{
@@ -1468,7 +1470,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       }
     }
   }
-  const archivePanel=(historic.length?`<details><summary>Referensi PJUM audit 2025 (${historic.length})</summary><p>Arsip ini tidak menambah saldo atau beban tahun berjalan. <a href="${auditUrl}">Buka buku besar audit 2025</a></p><ul>${historic.join('')}</ul></details>`:'');
+  const archivePanel='<p><a href="/finance/controls#arsip-gl">Mutasi dan buku besar 2022–2025 per proyek</a> · Referensi di luar saldo berjalan</p>'+(historic.length?`<details><summary>Referensi PJUM audit 2025 (${historic.length})</summary><p>Arsip ini tidak menambah saldo atau beban tahun berjalan. <a href="${auditUrl}">Buka buku besar audit 2025</a></p><ul>${historic.join('')}</ul></details>`:'');
   const heading = isLedger ? 'Buku Besar' : 'Jurnal Umum';
   if (isLedger) {
     const eligible = opened ? selected.filter(inYear) : selected;
