@@ -340,7 +340,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   }
   const adj=key=>businessDelta(pk,key)/100;
   return response({to:history.to,closing:{
-   combinedBank,pekanbaruDate:pkuInfo.date,...(detail?{audit,extraSaving,evidenceCounts,pekanbaruCount:pkuInfo.count,pekanbaruPending:pkuInfo.pending}:{}),
+   combinedBank,pekanbaruDate:pkuInfo.date,pekanbaruBalance:pkuInfo.balance,pekanbaruCount:pkuInfo.count,pekanbaruPending:pkuInfo.pending,...(detail?{audit,extraSaving,evidenceCounts}:{}),
    ...(detail?{payroll,entries:closing.entries.map(({index,date,description,reference,debit,credit,balance,allocations,bankAllocations})=>({index,date,description,reference,debit,credit,balance,allocations,bankAllocations}))}:{}),
    canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash+pkuInfo.projectDelta/100,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,balance:p.balance+adj(p.key),...(p.key==='SPMCLS'?{bookedAdvance:spmManagementStatus(history).remaining}:{}),name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
  }
