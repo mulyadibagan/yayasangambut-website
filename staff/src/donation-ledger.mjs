@@ -16,10 +16,10 @@ export function donationReport(report,source,donations,reconciliation={staffAllo
  for(const row of donations){
   const p=row.payload;if(!p)continue;
   if(p.date.slice(0,4)!==source.asOf.slice(0,4)){issues.push({donation_id:row.id,message:'Donasi lintas tahun memerlukan rekonsiliasi saldo awal.'});continue;}
-  const candidates=source.entries.filter(e=>String(e.date).startsWith(p.date)||dateIso(e.date)===p.date).filter(e=>cents(e.credit)===cents(p.amount)&&!e.debit);
+  const candidates=p.businessAccount?[]:source.entries.filter(e=>String(e.date).startsWith(p.date)||dateIso(e.date)===p.date).filter(e=>cents(e.credit)===cents(p.amount)&&!e.debit);
   const exact=candidates.filter(e=>(p.bankId&&p.bankId===source.asOf.slice(0,4)+':'+e.index)||(norm(p.reference).length>=6&&norm(e.reference)===norm(p.reference)));
   const bank=exact.length===1?exact[0]:null;
-  if(exact.length>1||!bank&&(candidates.length||p.date<=source.asOf)){issues.push({donation_id:row.id,message:'Donasi belum cocok dengan register bank. Tautkan mutasi agar tidak dihitung dua kali.'});continue;}
+  if(exact.length>1||!p.businessAccount&&!bank&&(candidates.length||p.date<=source.asOf)){issues.push({donation_id:row.id,message:'Donasi belum cocok dengan register bank. Tautkan mutasi agar tidak dihitung dua kali.'});continue;}
   if(bank&&claimed.has(bank.index)){issues.push({donation_id:row.id,message:'Satu mutasi digunakan oleh beberapa laporan donasi.'});continue;}
   if(bank)claimed.add(bank.index);
   const old=bank?(reconciliation.staffAllocations||[]).find(a=>a.index===bank.index):null;
