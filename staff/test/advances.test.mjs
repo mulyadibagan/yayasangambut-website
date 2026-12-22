@@ -24,7 +24,7 @@ test('PDF preview stays private and inline only when requested; default download
  await reject(()=>call(env,'other',path+'?preview=1'),403);
 });
 test('only the three named active accounts can submit; volume arithmetic is server-owned',()=>{for(const who of ['director','finance','staff'])assert.equal(advanceAccess(users[who]),true);assert.equal(advanceAccess(users.other),false);assert.equal(advanceAccess({...users.staff,disabled:1}),false);assert.equal(advanceInput({...sample,total:1}).total,1000000);assert.throws(()=>advanceInput({...sample,items:[{...sample.items[0],quantity:-1}]}));assert.throws(()=>advanceInput({...sample,end:'2026-10-01'}));});
-test('end-to-end UM, PJUM and refund with finance review, immutable evidence and audit',async()=>{
+async function approvedFixture(){
  const {env,db,objects}=setup();let row=await body(await call(env,'staff','','POST',sample));assert.equal(row.total,1000000);assert.match(row.number,/^UM-20\d{2}-\d{5}$/);const id=row.id;
  assert.equal((await body(await call(env,'director'))).length,1);assert.equal((await body(await call(env,'finance'))).length,1);
  await reject(()=>call(env,'other','/'+id),403);await reject(()=>call(env,'staff','/'+id+'/approve','POST',{version:row.version}),403);
@@ -47,6 +47,10 @@ test('end-to-end UM, PJUM and refund with finance review, immutable evidence and
  assert.match(submission.notificationKey,/^pjum:/);
  row=await body(await call(env,'finance','/'+id+'/report_check','POST',{version:row.version,evidence_reviewed:true,note:'Bukti dan tanda tangan telah diperiksa.'}));assert.deepEqual(db.prepare('SELECT payload FROM yg_pjum_review_emails WHERE request_id=?').all(id).map(r=>JSON.parse(r.payload).action).sort(),['notifyUmReview','sendPjumReview','sendPjumSubmission','sendUmApproval']);row=await body(await call(env,'director','/'+id+'/report_approve','POST',{version:row.version}));assert.equal(row.status,'settlement');
  row=await upload(env,'finance',row,'settlement');await reject(()=>call(env,'finance','/'+id+'/settle','POST',{version:row.version,date:'2026-11-02',reference:'RETURN-1',amount:1}),400);
+ return {env,db,objects,id,row};
+}
+test('end-to-end UM, PJUM and refund with finance review, immutable evidence and audit',async()=>{
+ let {env,db,objects,id,row}=await approvedFixture();
  row=await body(await call(env,'finance','/'+id+'/settle','POST',{version:row.version,date:'2026-11-02',reference:'RETURN-1',amount:200000}));assert.equal(row.status,'closed');assert.equal(row.files.length,3);assert.equal(row.events.length,row.version);assert.equal(db.prepare('SELECT amount FROM finance_transactions').get().amount,123);
  await reject(()=>upload(env,'staff',row,'pjum'),403);
 });
@@ -144,4 +148,43 @@ test('bank reconciliation changes status and logs one event without posting a jo
  assert.equal(JSON.parse(events[0].snapshot).previousStatus,'submitted');
  assert.equal(db.prepare('SELECT setting_value FROM finance_settings').get().setting_value,raw);
  assert.equal(db.prepare('SELECT count(*) n FROM finance_transactions').get().n,1);
+});
+
+test("approved PJUM closes once against the original bank posting",async()=>{
+ const {env,db,id,row}=await approvedFixture();
+ const {reconcileAdvanceDisbursements}=await import('../src/advances.mjs');
+ db.exec("CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT); CREATE TABLE yg_advance_drive(request_id TEXT,file_id TEXT,status TEXT,web_url TEXT,error TEXT)");
+ db.prepare("UPDATE yg_advance_requests SET payload=json_set(payload,'$.project_id','SPM-CLS') WHERE id=?").run(id);
+ env.FINANCE_DRIVE_FOLDER_ID='test';
+ const proof=row.files.find(f=>f.purpose==='settlement');
+ db.prepare("INSERT INTO yg_advance_drive VALUES (?,?,'archived','proof-url',NULL)").run(id,proof.id);
+ const bank={year:2026,id:'2026:97',date:'2026-11-02',project:'SPM-CLS',credit:20000000,debit:0,reference:'REF-97'};
+ const {financeProject}=await import('../src/finance-integration.mjs');
+ const note={bankId:bank.id,source:'journal-97',kind:'manual-bank',posted:true,date:bank.date,project:financeProject(bank.project),amount:bank.credit,debit:'1102 · Bank',credit:'117 · Uang muka kegiatan',reports:[{number:'Bukti pembayaran',url:'proof-url'}]};
+ const put=(k,v)=>db.prepare('INSERT OR REPLACE INTO finance_settings VALUES(?,?)').run(k,JSON.stringify(v));
+ put('journal_bank_posting:97',note);
+ const state=()=>db.prepare('SELECT status FROM yg_advance_requests WHERE id=?').get(id).status;
+ for(const invalid of [[{...bank,credit:1}],[{...bank,project:'OTHER'}],[bank,{...bank,id:'2026:98'}]]){
+  put('finance_bank_history_v1',{rows:invalid});await reconcileAdvanceDisbursements(env);assert.equal(state(),'settlement');
+ }
+ put('finance_bank_history_v1',{rows:[bank]});
+ const ledger=()=>db.prepare('SELECT * FROM finance_settings ORDER BY setting_key').all();
+ const beforeClose=ledger();
+ await reconcileAdvanceDisbursements(env);await reconcileAdvanceDisbursements(env);
+ assert.equal(state(),'closed');assert.deepEqual(ledger(),beforeClose);
+ assert.equal(db.prepare("SELECT count(*) n FROM yg_advance_events WHERE action='settle'").get().n,1);
+});
+test('three receipt pages share one PDF download and parse',async()=>{
+ const {PDFDocument}=await import('pdf-lib');
+ const {scanBatch}=await import('../src/pjum-evidence.mjs');
+ const pdf=await PDFDocument.create();for(let i=0;i<3;i++)pdf.addPage();
+ const bytes=await pdf.save();let reads=0,loads=0;
+ const original=PDFDocument.load;
+ PDFDocument.load=(...args)=>{loads++;return original.apply(PDFDocument,args)};
+ try{
+  const env={MEDIA:{async get(){reads++;return {arrayBuffer:async()=>bytes.buffer}}}};
+  const results=await scanBatch(env,[1,2,3].map(page=>({file_id:'a',file:{storage_key:'a',mime:'application/pdf'},page})));
+  assert.deepEqual(results.map(r=>r.page),[1,2,3]);assert.equal(reads,1);assert.equal(loads,1);
+  assert.ok(results.every(r=>r.result.error));
+ }finally{PDFDocument.load=original}
 });
