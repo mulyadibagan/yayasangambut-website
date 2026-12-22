@@ -1,0 +1,56 @@
+import {financeReturnPath} from './finance-return.mjs';
+export const financeOrigin='https://finance.yayasangambut.org';
+const staff='https://staff.yayasangambut.org';
+const valid=s=>/^[a-f0-9-]{72}$/.test(s||'');
+const reject=status=>new Response(null,{status,headers:{'Cache-Control':'no-store'}});
+function jump(location,cookies=[]){
+  const headers=new Headers({Location:location,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
+  for(const value of cookies) headers.append('Set-Cookie',value);
+  return new Response(null,{status:303,headers});
+}
+export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,cookie}){
+  const url=new URL(req.url), path=url.pathname, jar=cookies(req);
+  const q=(sql,...args)=>env.DB.prepare(sql).bind(...args);
+  const onFinance=url.origin===financeOrigin;
+  if(env.FINANCE_SSO !== 'pilot'||env.APP_ORIGIN!==staff)
+    return onFinance?reject(404):route(req,env,ctx);
+  if(!onFinance){
+    if(url.origin!==staff||path!=='/finance/sso')return route(req,env,ctx);
+    const challenge=url.searchParams.get('challenge');
+    const dest=financeReturnPath(url.searchParams.get('next'));
+    if(req.method!=='GET'||!/^([a-f0-9]{64})$/.test(challenge||'')||dest==='/'||dest.startsWith('/finance/sso'))return reject(400);
+    try{await session(req,env);}catch(e){
+      if(e.status!==401)throw e;
+      const back=financeReturnPath(path+url.search);
+      return jump(staff+'/',[cookie('__Host-yg-finance-return',encodeURIComponent(back),600)]);
+    }
+    const code=token();
+    await q('DELETE FROM finance_sso WHERE expires<=?',Date.now()).run();
+    await q('INSERT INTO finance_sso VALUES(?,?,?,?,?)',await sha(code),await sha(jar['__Host-yg-session']),challenge,dest,Date.now()+60000).run();
+    return jump(financeOrigin+'/sso/callback?code='+code);
+  }
+  if(path==='/sso/callback'){
+    const code=url.searchParams.get('code'), proof=jar['__Host-finance-proof'];
+    if(req.method!=='GET'||!valid(code)||!valid(proof))return reject(403);
+    const row=await q('DELETE FROM finance_sso WHERE id=? AND challenge=? AND expires>? RETURNING parent,destination',await sha(code),await sha(proof),Date.now()).first();
+    if(!row)return reject(403);
+    const sid=token();
+    await q("INSERT INTO finance_sso SELECT ?,id,'','',expires FROM sessions WHERE id=? AND expires>?",await sha(sid),row.parent,Date.now()).run();
+    return jump(financeOrigin+row.destination,[cookie('__Host-finance-proof','',0),cookie('__Host-finance-session',sid,28800)]);
+  }
+  if(path==='/')return req.method==='GET'?jump(financeOrigin+'/finance/'):reject(405);
+  if(path==='/finance/sso'||!(path==='/finance'||path.startsWith('/finance/')))return reject(404);
+  const sid=jar['__Host-finance-session'];
+  const link=valid(sid)&&await q("SELECT f.parent FROM finance_sso f JOIN sessions s ON f.parent=s.id WHERE f.id=? AND f.challenge='' AND s.expires>? AND f.expires>?",await sha(sid),Date.now(),Date.now()).first();
+  if(!link){
+    const dest=financeReturnPath(path+url.search);
+    if(req.method!=='GET'||dest==='/'||/\/api(?:\/|$)/.test(path)||!req.headers.get('Accept')?.includes('text/html'))return reject(401);
+    const proof=token();
+    const back=new URL('/finance/sso',staff);
+    back.searchParams.set('challenge',await sha(proof));
+    back.searchParams.set('next',dest);
+    if(back.pathname.length+back.search.length>2048)return reject(414);
+    return jump(back.href,[cookie('__Host-finance-proof',proof,600)]);
+  }
+  return route(req,{...env,APP_ORIGIN:financeOrigin,financeParent:link.parent},ctx);
+}
