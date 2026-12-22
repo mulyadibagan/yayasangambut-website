@@ -18,14 +18,26 @@ export function readAdvanceWorkbook(bytes){
  return {sheets,readSheet,sheetXml,pathFor,date1904:/date1904="(?:1|true)"/.test(workbook)};
 }
 
+export function explicitRecipient(description,column){
+ const parts=String(description).split(/(?:^|[\s(,;])(?:a\s*[./]\s*n\.?(?=\s)|atas nama(?=\s)|(?:nama )?penerima\s*:)\s*/i);
+ if(parts.length>2)return '';
+ const named=(parts[1]||'').split(/\s+desa\b/i)[0].trim().replace(/\)$/,'').trim();
+ const cell=String(column??'').trim();
+ if(cell&&named&&cell.toLowerCase()!==named.toLowerCase())return '';
+ const name=cell||named;
+ return name.length<=240&&/^\p{L}[\p{L} .'\x2d]*$/u.test(name)&&!(/^(?:nihil|null|kosong|n\/a)$/i.test(name))?name:'';
+}
 // Only the YG PJUM table is read. Cached values are used without evaluating formulas.
 export function importPjumExcel(bytes,includeLayout=false){
  if(bytes.length>5*1024*1024)fail(413,'Excel maksimal 5 MB.');
  const {sheets,readSheet,pathFor,date1904}=readAdvanceWorkbook(bytes);
  if(date1904)fail(400,'Gunakan kalender Excel 1900.');
  const sheet=sheets.find(s=>attr(s,'name').toUpperCase()==='PJUM');if(!sheet)fail(400,'Sheet PJUM tidak ditemukan.');const cells=readSheet(sheet),pumSheet=sheets.find(s=>['PUM','UM'].includes(attr(s,'name').toUpperCase())),pum=pumSheet?readSheet(pumSheet):null;
- const get=(col,r)=>cells.get(col+r),items=[],warnings=[],rowNumbers=[];let activity='';
+ const get=(col,r)=>cells.get(col+r),items=[],warnings=[],rowNumbers=[];let activity='',payees=[];
  for(let r=1;r<=2000;r++){
+  if(/^(?:no(?:mor)?\.?\s*(?:receipt|k[wu]itansi|bukti))$/i.test(String(get('K',r)||'').trim())){
+   payees=['L','M','N'].filter(col=>/^(?:nama )?penerima$/i.test(String(get(col,r)||'').trim()));
+  }
   const code=String(get('A',r)||'').trim().match(/^(\d+(?:\.\d+)+)\.?(?:\s|$)/);if(code)activity=code[1];
   if(!/^\d+(?:\.\d+)?$/.test(get('A',r)||'')||!get('B',r))continue;
   const serial=Number(get('A',r));if(serial<36526||serial>73050)continue;
@@ -33,7 +45,8 @@ export function importPjumExcel(bytes,includeLayout=false){
   const description=String(get('B',r)),rate=Number(get('C',r)),quantity=Number(get('D',r)||1),times=Number(get('F',r)||1),days=Number(get('H',r)||1),subtotal=Math.round(rate*quantity*times*days);
   if(!Number.isSafeInteger(subtotal)||subtotal<0)fail(400,'Nominal Excel tidak valid pada baris '+r+'.');
   if(Number(get('J',r))!==subtotal)fail(400,'Jumlah Excel berbeda dari faktor biaya pada baris '+r+'. Periksa rumusnya.');
-  const recipient=description.match(/a\.n\.?\s+(.+?)(?=\s+desa\b|$)/i)?.[1]||'';
+  const recipient=payees.length>1?'':explicitRecipient(description,payees.length?get(payees[0],r):'');
+
   rowNumbers.push(r);
   items.push({date:new Date(Date.UTC(1899,11,30)+Math.floor(serial)*86400000).toISOString().slice(0,10),description,rate,quantity,times,days,unit:String(get('E',r)||'unit'),activity_code:activity,subtotal,receipt_no:String(get('K',r)).trim(),recipient,file_id:'',page:items.length+1});
  }

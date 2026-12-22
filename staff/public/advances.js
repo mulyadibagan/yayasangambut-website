@@ -632,9 +632,9 @@ function receiptTrial(box,row){
     server+=batch.elapsed;
     for(const r of batch.rows){
      done++;if(r.retried)retried++;if(r.error)failed++;
-     const issues=[];
+     const issues=r.reason?[r.reason]:[];
      for(const f of r.fields){
-      if(f.status==='Tidak tercantum di Excel')continue;
+      if(f.status==='Tidak tercantum di Excel'){issues.push(f.label+' kosong di Excel');continue;}
       available++;
       if(f.status==='Cocok'){matched++;continue}
       if(f.status==='Berbeda')different++;else unread++;
