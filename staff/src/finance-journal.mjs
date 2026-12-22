@@ -1,4 +1,4 @@
-import {auditSheet,auditUrl,brksReference} from './finance-pjum-review.mjs';
+import {auditSheet,auditUrl} from './finance-pjum-review.mjs';
 import {attachEmailEvidence} from './um-email-evidence.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
 import {preciseOpening} from './opening-precision.mjs';
@@ -1468,9 +1468,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       }
     }
   }
-  const brks=(!projectId&&!accountName&&!from&&!through&&(isLedger||status==='posted'))?
-    brksReference(data.correspondence?.find(r=>r.account==='BRKS')):'';
-  const archivePanel=(brks?`<details><summary>Kas YG_PF · rekening terpisah dari Mandiri</summary>${brks}</details>`:'')+(historic.length?`<details><summary>Referensi PJUM audit 2025 (${historic.length})</summary><p>Arsip ini tidak menambah saldo atau beban tahun berjalan. <a href="${auditUrl}">Buka buku besar audit 2025</a></p><ul>${historic.join('')}</ul></details>`:'');
+  const archivePanel=(historic.length?`<details><summary>Referensi PJUM audit 2025 (${historic.length})</summary><p>Arsip ini tidak menambah saldo atau beban tahun berjalan. <a href="${auditUrl}">Buka buku besar audit 2025</a></p><ul>${historic.join('')}</ul></details>`:'');
   const heading = isLedger ? 'Buku Besar' : 'Jurnal Umum';
   if (isLedger) {
     const eligible = opened ? selected.filter(inYear) : selected;
