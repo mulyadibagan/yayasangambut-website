@@ -9,11 +9,15 @@ test('combined GL withdrawals: reference shares only, fail closed if evidence ch
  const records=[{type:'UM',id:'UM-2025-016B',project:'FCP',title:'Mangrove Site Identification',amount:34300000,status:'Dicairkan'},
  {type:'UM',id:'UM-2025-A',documentNumber:'01/YG_Gen/04/25',project:'YG',title:'Servis Acer',amount:3108000,status:'Dicairkan'},
  {type:'PJUM',parentUmId:'UM-2025-A',id:'PJUM-A',project:'YG',amount:3108000,status:'Dilaporkan via Drive',documentUrl:'https://docs.google.com/spreadsheets/d/14kxpQbJMdJYDKUQeif2dQz-nJGIhRfgX/edit'}];
- const rows=[{id:'2025:88',date:'2025-09-11',project:'SPM/FCP',debit:5561000000,credit:0,glReference:{file,label:'98 SPM/FCP'}},
+ const rows=[{id:'2025:88',date:'2025-09-11',project:'SPM 2025',debit:5561000000,credit:0,glReference:{file,label:'98 SPM/FCP'}},
  {id:'2025:31',project:'Kolibri',date:'2025-04-11',debit:8810800000,credit:0,glReference:{file,label:'41 Kolibri'}}];
  const run=()=>integrateFinance(records,[],{rows});
  const register=run();
  assert.equal(register.totals.cashOut,14371800000);
+ const cash=Object.fromEntries(register.projects.map(p=>[p.id,p.cashOut]));
+ assert.deepEqual(cash,{YG:310800000,Kolibri:8500000000,FCP:3430000000,SPM25:2131000000});
+ assert.equal(run().totals.cashOut,14371800000);
+ assert.equal(register.totals.outstanding,0);
  const review=reviewReports({register,entries:[],documents:new Map()});
  assert.equal(review.length,2);
  assert.ok(review.every(r=>r.auditSheet&&!r.line&&r.auditUrl.includes(file)));
@@ -46,3 +50,19 @@ for(const [id,fund,paid,refund,amount,back] of [[coachingId,'APRIL',143,157,2137
   entries[1].amount--;entries.push({...line,posted:true});assert.equal(run(),undefined);
  });
 }
+import {linkAcerComponent} from '../src/finance-integration.mjs';
+import {pjumRegister} from '../public/pjum-register.js';
+test('Drive Acer component is shown once without closing the combined UM',()=>{
+ const fileId='14kxpQbJMdJYDKUQeif2dQz-nJGIhRfgX';
+ const driveReport={id:'acer',project:'YG',fileId,number:'01/YG_Gen/04/25',amount:3108000,url:'https://docs.google.com/spreadsheets/d/'+fileId+'/edit'};
+ const u={id:'combined',amount:8810800000,paid:true,reports:[],emailEvidence:{covered:85000000,remaining:0,driveReport}};
+ const data={auditedAcer:true,projects:[{id:'Kolibri',requests:[u]}]};
+ linkAcerComponent(data);linkAcerComponent(data);
+ assert.equal(pjumRegister([],data).length,1);
+ assert.equal(pjumRegister([],data)[0].group,'done');
+ assert.equal(u.reports.length,0);
+ const next={...data,acerReference:null};
+ u.emailEvidence.covered--;
+ linkAcerComponent(next);
+ assert.equal(pjumRegister([],next)[0].group,'review');
+});

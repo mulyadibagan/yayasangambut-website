@@ -257,6 +257,8 @@ export async function controls(req,env,user,owner,read){
  const priority=x=>!x.year||x.year>='2026'||/duplikasi/i.test(x.reason)?1:/tanggal/i.test(x.reason)?3:2;
  const ordered=[...visible].sort((a,b)=>priority(a)-priority(b));
  const allocations=new Map((register.projects||[]).flatMap(p=>p.requests.flatMap(r=>(r.reports||[]).filter(x=>x.auditShare).map(x=>[x.auditShare.bank,x]))));
+ const acer=register.acerReference;
+ if(acer)allocations.set('2025:31',acer);
  const shareLink=id=>{
   const x=allocations.get(id);
   if(!x)return '';
@@ -273,6 +275,7 @@ export async function controls(req,env,user,owner,read){
  <p>${visible.length} temuan ditampilkan. Satu transaksi dapat memiliki beberapa temuan.</p>
  <p>${['Tahun berjalan atau risiko ganda','Rekonsiliasi historis','Tanggal historis'].map((label,i)=>'P'+(i+1)+' · '+label+' ('+ordered.filter(x=>priority(x)===i+1).length+')').join(' · ')}</p>
  <section><table><tr><th>Prioritas</th><th>Bulan</th><th>Referensi</th><th>Perlu diperiksa</th></tr>${ordered.map(x=>`<tr><td>P${priority(x)}</td><td>${escape(x.month||x.year)}</td><td><a href="${x.report?'#report-'+encodeURIComponent(x.report):x.claim?'/finance/advances/claims/'+x.claim+'#rincian':'/finance/journal?'+(identity(x.id)?'view=rekonsiliasi-bank&mutasi=semua#mutasi-':'view=jurnal&status=posted#')+encodeURIComponent(x.id)}">${escape(x.id)}</a></td><td>${escape(x.reason)}</td></tr>`).join('')}</table></section>
+ ${acer?`<p id="report-${escape(acer.id)}"><a href="${escape(acer.url)}">Servis Acer · ${escape(acer.number)}</a> · YG Rp3.108.000 dari mutasi 2025:31 · <a href="https://docs.google.com/spreadsheets/d/${acer.auditShare.file}/edit">GL_2025 41 · BB Lem L133</a> · referensi tanpa jurnal baru</p>`:''}
  <section id="arsip-gl"><h2>Arsip mutasi dan buku besar 2022–2025</h2>
  <p>${archived.length} mutasi cocok menurut urutan, tanggal bank dan nominal dengan daftar yang diperiksa. Referensi GL tidak menambah jurnal atau kas. Bandingkan proyek kas dengan kode GL sebelum memakai alokasi historis.</p>
  ${[2025,2024,2023,2022].map(y=>{

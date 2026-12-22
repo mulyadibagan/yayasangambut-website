@@ -349,7 +349,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
  applyCorrections(records,financeProject);
  const list=[...records.values()],groups=new Map(),usedRefunds=new Set(),allocatedReturns=new Map();
  for(const r of list)delete r.auditShare;
- attachAuditedShares(list,history);
+ const glShares=attachAuditedShares(list,history);
  const allocationIssues=[];
  const matchedArchives=archiveMatches(list,history,financeProject,new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),allocationIssues);
  const group=value=>{const id=financeProject(value);if(!groups.has(id))groups.set(id,{id,umPaid:0,pjumApproved:0,pjumUnderReview:0,pjumDraft:0,refundVerified:0,reimbursementVerified:0,outstanding:0,overrun:0,cashIn:0,cashOut:0,netCash:0,requests:[]});return groups.get(id);};
@@ -530,7 +530,13 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
   else warnings.push({id:r.id,reason:'PJUM belum memiliki UM asal yang cocok.'});
  }
  const seen=new Set();
- for(const row of history?.rows||[]){if(!row.id||seen.has(row.id))throw Error('Identitas mutasi bank ganda.');seen.add(row.id);if(!Number.isSafeInteger(row.credit)||!Number.isSafeInteger(row.debit)||row.credit<0||row.debit<0)throw Error('Nominal mutasi bank tidak valid.');const g=group(row.project);g.cashIn+=row.credit;g.cashOut+=row.debit;}
+ for(const row of history?.rows||[]){if(!row.id||seen.has(row.id))throw Error('Identitas mutasi bank ganda.');seen.add(row.id);if(!Number.isSafeInteger(row.credit)||!Number.isSafeInteger(row.debit)||row.credit<0||row.debit<0)throw Error('Nominal mutasi bank tidak valid.');const g=group(row.project);g.cashIn+=row.credit;g.cashOut+=row.debit;
+  const share=glShares.get(row.id);
+  if(share&&g.id!==share.project){
+   g.cashOut-=share.amount;
+   group(share.project).cashOut+=share.amount;
+  }
+ }
  const projects=[...groups.values()].map(g=>({...g,netCash:g.cashIn-g.cashOut})).sort((a,b)=>a.id.localeCompare(b.id));
  const keys=['umPaid','pjumApproved','pjumUnderReview','pjumDraft','refundVerified','reimbursementVerified','outstanding','overrun','cashIn','cashOut','netCash'];
  const totals=Object.fromEntries(keys.map(k=>[k,projects.reduce((n,p)=>n+p[k],0)]));
@@ -544,7 +550,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
   if(yearRows.reduce((n,r)=>n+r.credit,0)!==c.incoming||yearRows.reduce((n,r)=>n+r.debit,0)!==c.outgoing)throw Error('Jumlah arus kas berbeda dari register bank.');
   if(c.carryDifference)warnings.push({id:String(c.year),reason:'Saldo awal tahun berbeda dari saldo akhir tahun sebelumnya.'});
  }
- return {records:list,projects,totals,warnings,correspondence,allocationIssues,cashAvailable:!!history,bankAsOf:history?.to||null,bankClosing:coverage.at(-1)?.ending??null,coverage};
+ return {auditedAcer:glShares.has('2025:31'),records:list,projects,totals,warnings,correspondence,allocationIssues,cashAvailable:!!history,bankAsOf:history?.to||null,bankClosing:coverage.at(-1)?.ending??null,coverage};
 }
 
 export async function readIntegratedFinance(env,archive,{includeApprovalEvents=false,reconcileAdvances=true,register,workflowRows}={}){
@@ -581,7 +587,13 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
    if(d?.report&&d.actor&&d.at)decisions.set(d.report,d);
   }
  }
- return {...integrateFinance(combined,workflows,history,events,decisions),asOf:new Date().toISOString()};
+ const data=integrateFinance(combined,workflows,history,events,decisions);
+ if(data.auditedAcer){
+  const evidence=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'um_report_evidence:*'").all();
+  attachEmailEvidence(data.projects,evidence.results);
+  linkAcerComponent(data);
+ }
+ return {...data,asOf:new Date().toISOString()};
 }
 export async function financeIntegrationRoute(req,env,user){
  if(!financeDashboardAccess(user))return new Response('Akses ditolak',{status:403});
@@ -619,6 +631,7 @@ export function groupedRefundReview(project,r,rows){
 
 // Allocations inside combined withdrawals. Never create bank rows.
 function attachAuditedShares(list,history){
+ const shares=new Map();
  const file='1MOxrm9HXCgLdtGgxo7kdh9rjiTrUcZTY';
  for(const [project,bank,date,total,label,amount,proof,sheet] of [
   ['FCP','2025:88','2025-09-11',5561000000,'98 SPM/FCP',34300000,'1UkdybQIOpSxy4staoCDbG_DfyfNYYEyt','FCP 16–33'],
@@ -626,16 +639,37 @@ function attachAuditedShares(list,history){
  ]){
   const b=history?.rows?.find(x=>x.id===bank);
   if(b?.glReference?.file!==file||b.glReference.label!==label||b.date!==date||b.debit!==total||b.credit!==0)continue;
+  // Split the audited bank row even if the report is pending. Preserve the bank total.
+  if(project==='YG'?b.project==='Kolibri':['SPM 2025','SPM25','SPM/FCP'].includes(b.project))
+   shares.set(bank,{project,amount:amount*100});
   const matches=list.filter(x=>x.type==='PJUM'&&!x.archiveCopyOf&&x.documentUrl?.includes('/'+proof+'/'));
   if(matches.length!==1)continue;
   const r=matches[0],u=list.find(x=>x.id===r.parentUmId&&x.type==='UM');
   if(!u||u.workflowId||r.workflowId||!isPaid(u)||financeProject(u.project)!==project||financeProject(r.project)!==project||
+     ['Ditolak','Dibatalkan','Draf','Perlu Revisi'].includes(u.status)||
      Number(u.advanceAmount??u.amount)!==amount||Number(r.actualAmount??r.amount)!==amount||
      (r.advanceAmount&&Number(r.advanceAmount)!==amount)||Number(r.balance||0)!==0||
      list.some(x=>x!==r&&x.type==='PJUM'&&!x.archiveCopyOf&&x.parentUmId===u.id)||
      !['Dilaporkan ke Riena','Dilaporkan via Drive','Dilaporkan','Disetujui','Selesai','Ditutup'].includes(r.status))continue;
-  if(project==='FCP'?u.id!=='UM-2025-016B':norm(u.documentNumber)!=='01yggen0425'||!/acer/i.test(u.title+' '+r.title))continue;
+  if(project==='FCP'?u.id!=='UM-2025-016B':![u.documentNumber,r.documentNumber,r.umNumber].some(n=>norm(n)==='01yggen0425')||
+     !/acer/i.test(u.title+' '+r.title))continue;
   r.auditShare={bank,file,sheet:sheet+' · GL_2025 '+label+' · '+bank,amount:amount*100,project,previous:r.status};
   r.status='Selesai';
  }
+ return shares;
+}
+
+// The original UM also covers Kolibri. Link the Drive component for reference only.
+export function linkAcerComponent(data){
+ if(!data.auditedAcer)return;
+ const requests=data.projects.flatMap(p=>p.requests);
+ const file='14kxpQbJMdJYDKUQeif2dQz-nJGIhRfgX';
+ const matches=requests.filter(r=>r.emailEvidence?.driveReport?.fileId===file);
+ if(matches.length!==1)return;
+ const r=matches[0],doc=r.emailEvidence.driveReport;
+ if(!r.paid||r.amount!==8810800000||r.emailEvidence.covered!==85000000||r.emailEvidence.remaining!==0||
+    doc.project!=='YG'||doc.number!=='01/YG_Gen/04/25'||doc.amount!==3108000||!doc.id||!doc.url?.includes('/'+file+'/')||
+    requests.some(u=>u.reports.some(x=>x.id===doc.id||x.url?.includes('/'+file+'/')||x.number===doc.number&&x.amount===310800000)))return;
+ data.acerReference={id:doc.id,request:r.id,number:doc.number,url:doc.url,amount:310800000,
+  auditShare:{project:'YG',bank:'2025:31',sheet:'BB Lem L133 · GL_2025 41 Kolibri',file:'1MOxrm9HXCgLdtGgxo7kdh9rjiTrUcZTY'}};
 }
