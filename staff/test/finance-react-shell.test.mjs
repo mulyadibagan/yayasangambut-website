@@ -18,7 +18,7 @@ test('Finance React shell is idempotent and leaves financial source files untouc
   await writeFile(join(root,'app/finance-ledger-2026.ts'),ledger);
   await applyFinanceReactShell(root);const once=await readFile(join(root,'app/layout.tsx'),'utf8');
   await applyFinanceReactShell(root);assert.equal(await readFile(join(root,'app/layout.tsx'),'utf8'),once);assert.equal(await readFile(join(root,'app/finance-ledger-2026.ts'),'utf8'),ledger);
-  assert.equal((once.match(/<FinanceStaffTools \/>/g)||[]).length,1);assert.ok(!once.includes('Dashboard Staf YG'));assert.ok(once.includes('favicon.png'));assert.ok(once.includes('https://staff.yayasangambut.org'));
+  assert.equal((once.match(/<FinanceStaffTools \/>/g)||[]).length,1);assert.ok(!once.includes('Dashboard Staf YG'));assert.ok(once.includes('favicon.png'));assert.ok(once.includes('https://finance.yayasangambut.org'));
   const nav=await readFile(join(root,'app/finance-staff-tools.tsx'),'utf8');for(const path of ['/finance/invoices','/finance/payroll','/finance/email-sync'])assert.ok(nav.includes(path));assert.ok(!nav.includes('useEffect'));assert.ok((await readFile(join(root,'app/finance-staff-shell.css'),'utf8')).includes('.yg-finance-tools'));
  }finally{await rm(root,{recursive:true,force:true});}
  assert.throws(()=>financeLayout('export default ()=>null'),/anchor missing/);

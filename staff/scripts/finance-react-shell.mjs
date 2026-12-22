@@ -13,9 +13,9 @@ export function financeLayout(source){
  source=source.replace(/<a\b(?=[^>]*href=["']\/["'])[^>]*>\s*(?:←|&larr;|&#8592;)?\s*(?:Dashboard Staf YG|Portal staf YG)\s*<\/a>/g,'');
  source="import DonationBalanceSummary from './donation-balance-summary';\nimport FinanceNotifications from './finance-notifications';\nimport ProjectAdvancePanel from './project-advances';\nimport FinanceStaffTools from './finance-staff-tools';\nimport './finance-staff-shell.css';\nimport './finance-notifications.css';\n"+source;
  source=source.replace('{children}','<FinanceStaffTools /><FinanceNotifications /><ProjectAdvancePanel /><DonationBalanceSummary />\n        {children}');
- source=source.replace(/metadataBase:\s*new URL\([^)]*\)/,'metadataBase: new URL("https://staff.yayasangambut.org")');
+ source=source.replace(/metadataBase:\s*new URL\([^)]*\)/,'metadataBase: new URL("https://finance.yayasangambut.org")');
  source=source.replace(/(["'])\/favicon\.(?:svg|ico)\1/g,'"/favicon.png?v=yg-20261019-1"');
- source=source.replace(/(["'])\/og\.png\1/g,'"https://staff.yayasangambut.org/brand/yayasan-gambut-logo.png"');
+ source=source.replace(/(["'])\/og\.png\1/g,'"https://finance.yayasangambut.org/brand/yayasan-gambut-logo.png"');
  return source;
 }
 

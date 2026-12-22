@@ -127,7 +127,7 @@ Akun calon penanggung jawab muncul setelah login Workspace pertama; akun nonakti
 
 ## Private YG finance migration
 
-The finance application is prepared for `https://staff.yayasangambut.org/finance`.
+The finance application is prepared for `https://finance.yayasangambut.org/finance`.
 This replaces the redirect with a private `yg-finance` Worker service binding. The
 finance Worker has no public route, workers.dev URL, or preview URL. Every HTML,
 asset, PDF, and API request passes the staff session check and the Mulyadi-only

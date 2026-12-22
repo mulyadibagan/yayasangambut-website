@@ -47,6 +47,16 @@ test('Finance pilot requires staff, binds code to browser and revokes on staff l
   assert.equal((await call(page,sid,'DELETE')).status,405);
   assert.equal(await (await call(staff+'/finance/','__Host-yg-session=staff','POST')).text(),'old');
   env.FINANCE_SSO='active';
+  for(const path of ['/finance','/finance/','/finance/advances?id=123&view=review','/finance/payroll?id=456','/finance/advances/claims/3','/finance/donations?id=7','/finance/journal?view=buku-besar']){
+    const old=await call(staff+path);
+    assert.equal(old.status,303);
+    assert.equal(loc(old),f+path);
+  }
+  assert.equal((await call(staff+'/finance/sso')).status,400);
+  assert.equal(await (await call(staff+'/finance/advances/api')).text(),'old');
+  assert.equal(await (await call(staff+'/finance/advances','','POST')).text(),'old');
+  const review=await call(f+'/finance/advances?id=123&view=review&from=staff',sid);
+  assert.equal(new URL(loc(review)).searchParams.get('next'),'/finance/advances?id=123&view=review');
   const refresh=await call(f+'/finance/?from=staff',sid);
   assert.equal(new URL(loc(refresh)).origin,staff);
   assert.equal(new URL(loc(refresh)).searchParams.get('next'),'/finance/');
@@ -56,4 +66,12 @@ test('Finance pilot requires staff, binds code to browser and revokes on staff l
   assert.equal((await call(page,sid,'POST')).status,401);
   assert.equal((await call(page,sid)).status,303);
   db.close();
+});
+
+test('Finance mail templates use the Finance host for all workflow links',()=>{
+ for(const name of ['UmReview','PjumReviewNotifications','PayrollNotifications','ExpenseClaimNotifications']){
+  const source=readFileSync(new URL('../integrations/'+name+'.gs',import.meta.url),'utf8');
+  assert.ok(source.includes('https://finance.yayasangambut.org/finance/'),name);
+  assert.ok(!source.includes('https://staff.yayasangambut.org/finance'),name);
+ }
 });

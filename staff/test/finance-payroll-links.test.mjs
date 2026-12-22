@@ -5,9 +5,9 @@ const path='/finance/payroll/pdf/12345678-1234-1234-1234-123456789012';
 const original='https://staff.yayasangambut.org'+path;
 const pilot='https://finance.yayasangambut.org'+path;
 test('One salary PDF keeps the same journal identity across staff and Finance',()=>{
-  assert.equal(salaryFormLink(original),original);
-  assert.equal(salaryFormLink(pilot),original);
-  assert.equal(salaryFormLink(pilot+'?download=1'),original+'?download=1');
+  assert.equal(salaryFormLink(original),pilot);
+  assert.equal(salaryFormLink(pilot),pilot);
+  assert.equal(salaryFormLink(pilot+'?download=1'),pilot+'?download=1');
   const drive='https://drive.google.com/file/d/sample/view';
   assert.equal(salaryFormLink(drive),drive);
 });

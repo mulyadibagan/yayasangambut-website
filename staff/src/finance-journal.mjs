@@ -732,8 +732,8 @@ export function salaryFormLink(value){
   const u=new URL(value);
   if(u.username||u.password)return '';
   // One canonical URL keeps the existing duplicate check effective across both hosts.
-  if(u.origin==='https://finance.yayasangambut.org')u.hostname='staff.yayasangambut.org';
-  if((u.origin==='https://staff.yayasangambut.org'&&/^\/finance\/payroll\/pdf\/[a-f0-9-]{36}$/.test(u.pathname))||
+  if(u.origin==='https://staff.yayasangambut.org')u.hostname='finance.yayasangambut.org';
+  if((u.origin==='https://finance.yayasangambut.org'&&/^\/finance\/payroll\/pdf\/[a-f0-9-]{36}$/.test(u.pathname))||
     (u.origin==='https://drive.google.com'&&/^\/file\/d\/[\w-]+(?:\/view)?$/.test(u.pathname))||
     (u.origin==='https://docs.google.com'&&/^\/spreadsheets\/d\/[\w-]+(?:\/edit)?$/.test(u.pathname)))return u.href;
  }catch{}
@@ -754,7 +754,7 @@ async function postArchiveJournal(env,user,body,reply){
   const url=salaryFormLink(body.get('salaryForm'));
   if(!entry||!url||body.get('checkedSalary')!=='yes'||body.get('signature')!==bankNoteSignature(rows.filter(r=>bankIdentity(r.id)===id))||
     ((await readBankNotes(env)).get(id)||[]).some(n=>n.parts?.length)||
-    existing.some(e=>e.kind==='salary-archive'&&e.url?.split(/[?#]/)[0].replace(/\/(view|edit)$/,'')===url.split(/[?#]/)[0].replace(/\/(view|edit)$/,'')))
+    existing.some(e=>e.kind==='salary-archive'&&salaryFormLink(e.url)?.split(/[?#]/)[0].replace(/\/(view|edit)$/,'')===url.split(/[?#]/)[0].replace(/\/(view|edit)$/,'')))
     return reply('Periksa mutasi, tautan form gaji dan kemungkinan jurnal ganda.',409);
   plan=[entry];
   if(JSON.stringify(plan)===body.get('preview')){
@@ -1296,7 +1296,7 @@ export async function bankSummary(env,history){
   if(!year)throw Error('Periode Mandiri belum tersedia.');
   const opening=await repaymentSetting(env,'journal_opening_active:'+year);
   return bankReconciliation(history,opening?JSON.parse(opening):null,
-    entries,[],new URL('https://staff.yayasangambut.org/finance/journal'),null,true);
+    entries,[],new URL('https://finance.yayasangambut.org/finance/journal'),null,true);
 }
 // Derive the analytical posting from the original transfer only.
 export function arcCloseoutJournal(closing,existing=[]){

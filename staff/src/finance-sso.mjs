@@ -15,6 +15,13 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
   if(!['pilot','active'].includes(env.FINANCE_SSO)||env.APP_ORIGIN!==staff)
     return onFinance?reject(404):route(req,env,ctx);
   if(!onFinance){
+    // Preserve previously sent links without redirecting the login handshake or API calls.
+    if(env.FINANCE_SSO==='active'&&url.origin===staff&&req.method==='GET'&&
+       (path==='/finance'||path.startsWith('/finance/'))&&path!=='/finance/sso'&&
+       !/[/]api(?:[/]|$)/.test(path)&&!path.startsWith('/finance/sso/')&&
+       (!req.headers.has('Sec-Fetch-Dest')||req.headers.get('Sec-Fetch-Dest')==='document'||req.headers.get('Sec-Fetch-Dest')==='iframe')){
+      return jump(financeOrigin+path+url.search);
+    }
     if(url.origin!==staff||path!=='/finance/sso')return route(req,env,ctx);
     const challenge=url.searchParams.get('challenge');
     const dest=financeReturnPath(url.searchParams.get('next'));
@@ -45,7 +52,7 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
   const sid=jar['__Host-finance-session'];
   const link=valid(sid)&&await q("SELECT f.parent FROM finance_sso f JOIN sessions s ON f.parent=s.id WHERE f.id=? AND f.challenge='' AND s.expires>? AND f.expires>?",await sha(sid),Date.now(),Date.now()).first();
   // Recheck the currently signed-in staff account when entering from the dashboard.
-  const fromStaff=path==='/finance/'&&url.searchParams.get('from')==='staff'&&req.method==='GET';
+  const fromStaff=['/finance/','/finance/advances','/finance/donations'].includes(path)&&url.searchParams.get('from')==='staff'&&req.method==='GET';
   if(fromStaff)url.searchParams.delete('from');
   if(!link||fromStaff){
     const dest=financeReturnPath(path+url.search);
@@ -63,6 +70,14 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
   if(req.method!=='GET'||!response.ok||!response.headers.get('Content-Type')?.includes('text/html'))return response;
   return new HTMLRewriter()
     .on('a[href="/"]',{element(el){el.setAttribute('href',staff+'/');}})
+    .on('a[href]',{element(el){
+      if(env.FINANCE_SSO!=='active')return;
+      const href=el.getAttribute('href');
+      if(!href?.startsWith(staff+'/finance'))return;
+      const link=new URL(href);
+      if(link.origin===staff&&(link.pathname==='/finance'||link.pathname.startsWith('/finance/'))&&link.pathname!=='/finance/sso')
+        el.setAttribute('href',financeOrigin+link.pathname+link.search+link.hash);
+    }})
     .on('body',{element(el){
       if(env.FINANCE_SSO==='pilot')el.prepend('<aside style="background:#fff4cd;color:#302600;padding:10px;text-align:center;font:14px system-ui">Uji coba baca saja · <a style="color:#134936;text-decoration:underline" href="https://staff.yayasangambut.org/finance/">Buka YG Finance untuk transaksi</a></aside>',{html:true});
     }}).transform(response);

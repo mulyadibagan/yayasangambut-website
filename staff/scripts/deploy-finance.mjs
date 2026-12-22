@@ -114,7 +114,7 @@ if(reconciliationUpdates[0].results.length){
   if(items.reduce((sum,item)=>sum+item.net,0)!==bank.debit)throw Error('Payroll allocation total differs.');
   const rows=items.filter(item=>item.net>0).map(item=>({
    staff:canonicalStaffName(item.name),savingId:'PAYROLL-BANK-'+bank.archiveIndex+'-'+item.staff_id,expenseDate:update.asOf,monthKey:request.period,year:Number(request.period.slice(0,4)),
-   sourceType:'PAYMENT_CONFIRMED',sourceUrl:'https://staff.yayasangambut.org/finance/payroll',sourceDescription:bank.description,sourceLabel:'Mutasi bank dan formulir gaji disetujui',sourceRow:'Bank '+bank.archiveIndex,
+   sourceType:'PAYMENT_CONFIRMED',sourceUrl:'https://finance.yayasangambut.org/finance/payroll',sourceDescription:bank.description,sourceLabel:'Mutasi bank dan formulir gaji disetujui',sourceRow:'Bank '+bank.archiveIndex,
    sourceFileName:'',sourceFileId:'',sheetRow:0,location:'',amount:0,claimAmount:0,paidAmount:item.net,usageAmount:0,carryForward:0,currency:'IDR',status:'AVAILABLE',project:item.program,projectGroup:item.program,notes:'Pengeluaran gaji sesuai formulir dan mutasi bank.'
   }));
   config.staffAllocations.push({index:bank.archiveIndex,date:bank.postedAt,reference:bank.reference,debit:bank.debit,credit:0,rows,note:bank.description,payrollRequestId:bank.payrollRequestId});

@@ -14,7 +14,10 @@ if(host){
     const item=document.createElement('li'),title=document.createElement('strong'),text=document.createElement('p'),link=document.createElement('a');
     title.textContent=row.title||'PJUM '+row.number+' selesai diperiksa Finance';
     text.textContent=row.applicant+' · '+new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(row.total)+(row.note?' · '+row.note:'');
-    link.textContent=row.actionLabel||'Buka untuk persetujuan';link.href=row.href;
+    link.textContent=row.actionLabel||'Buka untuk persetujuan';const target=new URL(row.href,'https://finance.yayasangambut.org');
+    if(target.origin!=='https://finance.yayasangambut.org'||!target.pathname.startsWith('/finance/')||target.username||target.password)continue;
+    target.searchParams.set('from','staff');
+    link.href=target.href;
     item.append(title,text,link);list.append(item);
    }
    host.replaceChildren(heading,list);host.hidden=rows.length===0;

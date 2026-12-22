@@ -39,7 +39,7 @@ function sendPjumReview_(payload) {
       submission && amount !== null ? 'Realisasi PJUM: ' + rupiah(amount) : '',
       submission && difference !== null ? (difference < 0 ? 'Kekurangan: ' : 'Sisa UM: ') + rupiah(Math.abs(difference)) : '',
       note ? 'Catatan pemeriksaan: ' + note : '',
-      'Tautan pemeriksaan: https://staff.yayasangambut.org/finance/advances?id=' + requestId + (submission ? '&view=review' : ''),
+      'Tautan pemeriksaan: https://finance.yayasangambut.org/finance/advances?id=' + requestId + (submission ? '&view=review' : ''),
       'Referensi notifikasi: ' + marker
     ].filter(Boolean).join('\n\n');
     properties.setProperty(marker, 'sending');

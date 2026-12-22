@@ -60,7 +60,7 @@ function sendPayrollApproval_(payload) {
       'Persetujuan ini bukan bukti bahwa transfer telah dilakukan.',
       'PDF formulir pengajuan gaji yang telah disetujui terlampir. Dokumen berisi rincian pengajuan tanpa rincian pemeriksaan internal.',
       'Salinan yang sama tersedia di YG Finance bagi akun yang berwenang:',
-      'https://staff.yayasangambut.org/finance/payroll?id=' + payload.requestId, '',
+      'https://finance.yayasangambut.org/finance/payroll?id=' + payload.requestId, '',
       'Mohon jaga kerahasiaan dokumen gaji terlampir.',
       'Referensi notifikasi: ' + marker
     ].join('\n');
