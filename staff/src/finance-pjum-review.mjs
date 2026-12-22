@@ -83,6 +83,13 @@ export function auditSheet(request,report,project){
  return null;
 }
 export const auditUrl='https://docs.google.com/spreadsheets/d/1OfaeExkNoIvixVHu8uwYDx2-0lucbW2M/edit';
+const prepaid='1141 · Beban dibayar di muka';
+const reviewed=new Map([
+ ['PJUM-2026-EMAIL-006',[70,'UM-2026-RESTORASI-001','RESTO',500000000,'2026-06-11','2026-06-09','5201 · Beban kegiatan program','19eab5395e8b7b2c']],
+ ['PJUM-2026-EMAIL-020',[6,'UM-2026-EMAIL-016','YG',3000000000,'2026-01-21','2026-02-10',prepaid,'19c464640395db23']],
+ ['PJUM-2026-EMAIL-021',[3,'UM-2026-BANK-001','SPMCLS',327000000,'2026-01-13','2026-02-01',prepaid,'19c19b6375035f93']],
+ ['PJUM-WORKFLOW-113d9d19-1155-466c-baff-706f759aa73b',[135,'MAIL-1A1D833EBC88B1FE','YG',4350000000,'2026-11-16','2026-11-17','1201 · Aset tetap — biaya perolehan']]
+]);
 export function reviewReports({register={},entries,documents,project=x=>x}){
  const list=[];
  const records=new Map((register.records||[]).map(x=>[x.id,x]));
@@ -103,6 +110,10 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
   if(found.length){
    const line=found[0];
    if(line.openingGroup&&r.id==='UM-2025-023')item.openingFund=report.id==='PJUM-2026-EMAIL-022'?'PPCF':report.id==='PJUM-2025-SPM25-04'?'SPM25':null;
+   const expected=reviewed.get(report.id);
+   if(expected&&(line.debit!==expected[6]||line.project!==expected[2]||line.amount!==expected[3]||line.date!==(expected[4]>expected[5]?expected[4]:expected[5])||line.requestId!==expected[1]||!line.relatedMovements?.includes('2026:'+expected[0]))){
+    item.reason='Periksa akun, tanggal dan referensi jurnal yang sudah ada';continue;
+   }
    if(found.length===1&&line.requestId===r.id&&line.credit===account&&line.amount===report.amount&&
     project(line.project)===project(item.openingFund||p.id)){
     item.journal=line.source;item.reason='Dibukukan';
@@ -132,6 +143,38 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
     continue;
    }
    openingItems(register,entries,documents,project,r,report,item,records.get(report.id));
+   continue;
+  }
+  const rule=reviewed.get(report.id);
+  if(rule){
+   const [index,parent,target,value,day,submitted,dr,email]=rule;
+   const ref='2026:'+index;
+   const payments=entries.filter(e=>bankId(e)===ref&&e.credit===bank&&e.debit===account&&e.amount===value);
+   const e=payments[0],source='JV-PJUM-'+report.id;
+   const url=email?'https://mail.google.com/mail/u/0/#all/'+email:report.url;
+   item.source=url;
+   if(r.id!==parent||project(p.id)!==target||report.amount!==value||r.amount!==value||r.approved!==value||
+     r.reports.length!==1||r.refund||r.reimbursement||r.draft||r.underReview||date!==submitted||
+     !url||(!email&&url!=='/finance/advances?id='+report.id.slice('PJUM-WORKFLOW-'.length))||
+     register.warnings?.some(w=>[r.id,report.id].includes(w.id))||register.allocationIssues?.some(w=>w.bank===ref)){
+    item.reason='Periksa pasangan UM, proyek, nilai atau tanggal laporan';continue;
+   }
+   if(payments.length!==1||!e.posted||!e.source||e.date!==day||project(e.project)!==target||
+      !documents.get(e)?.size||(e.requestId&&e.requestId!==r.id)){
+    item.reason='Periksa pencairan dan bukti '+ref;continue;
+   }
+   if(entries.some(x=>x!==e&&(x.source===source||x.source===e.source||x.requestId===r.id||
+     x.reports?.some(t=>t.id===report.id||t.url===url)||
+     (x.credit===account&&project(x.project)===target&&(x.amount===value||x.relatedMovements?.includes(ref)))||
+     (x.debit===dr&&x.amount===value&&project(x.project)===target)))){
+    item.reason='Periksa jurnal terkait sebelum realisasi';continue;
+   }
+   item.date=date<day?day:date;
+   item.refs=[ref];
+   item.reason='Debit '+dr+' · kredit 117 · pencairan '+e.source+' sudah tercatat';
+   item.line={source,kind:'pjum',stage:'Realisasi PJUM',date:item.date,dateBasis:date<day?'Tanggal pencairan setelah laporan '+date:'Tanggal laporan PJUM',
+    project:target,requestId:r.id,advance:r.number==='-'?r.id:r.number,url:r.url||url,
+    reports:[{id:report.id,number:report.number,url,amount:value}],amount:value,debit:dr,credit:account,relatedMovements:[ref],paymentSource:e.source};
    continue;
   }
   if(!fund)continue;
@@ -217,14 +260,14 @@ export function renderReview(list,other,owner,rev,closed){
  const money=n=>Number.isSafeInteger(n)?'Rp'+(n/100).toLocaleString('id-ID'):'—';
  const approved=list.filter(x=>x.line&&!closed.some(c=>c.month===x.date.slice(0,7)));
  return `<section id="pjums"><h2>Pencocokan PJUM</h2>
- <p>${list.length} laporan disetujui · ${approved.length} siap dibukukan. Tautan mutasi menunjukkan sumber kas. Pembukuan realisasi hanya memindahkan nilai dari uang muka ke beban.</p>
+ <p>${list.length} laporan disetujui · ${approved.length} siap dibukukan. Tautan mutasi menunjukkan sumber kas. Pembukuan realisasi hanya memindahkan nilai dari uang muka ke akun realisasi tanpa mengubah kas.</p>
  <form method="post" action="/finance/controls"><input type="hidden" name="action" value="pjums"><input type="hidden" name="rev" value="${rev}">
  <table><tr><th>UM dan laporan</th><th>Realisasi</th><th>Mutasi dan buku besar</th><th>Hasil</th></tr>
  ${list.map(x=>`<tr id="report-${esc(x.id)}"><td><a href="/finance/journal?project=${encodeURIComponent(x.project)}&amp;um=${encodeURIComponent(x.request)}">${esc(x.project)} · ${esc(x.um)}</a><br>${/^https:\/\/|^\/finance\//.test(x.source||'')?`<a href="${esc(x.source)}">${esc(x.number)}</a>`:esc(x.number)}<br>${esc(x.date)}</td><td>${money(x.amount)}</td><td>${x.refs.map(id=>`<a href="/finance/journal?view=rekonsiliasi-bank&amp;mutasi=semua#mutasi-${id}">${id}</a>`).join(' ')}
  <a href="/finance/journal?view=buku-besar&amp;proyek=${encodeURIComponent(x.openingFund||x.project)}">Buku besar</a>
  ${x.auditSheet?`<br><a href="${auditUrl}">GL audit 2025 · ${esc(x.auditSheet)}</a>`:''}
  ${(x.journal||x.settled)?`<a href="/finance/journal?view=jurnal&amp;status=posted#${encodeURIComponent(x.journal||x.settled)}">${esc(x.journal||x.settled)}</a>`:''}</td>
- <td>${owner&&approved.includes(x)?`<label><input type="checkbox" name="line" value="${esc(JSON.stringify(x.line))}">${x.reason}</label>`:esc(x.reason)}</td></tr>`).join('')}</table>
+ <td>${owner&&approved.includes(x)?`<label><input type="checkbox" name="line" value="${esc(JSON.stringify(x.line))}">${esc(x.reason)}</label>`:esc(x.reason)}</td></tr>`).join('')}</table>
  ${owner&&approved.length?'<button>Bukukan realisasi terpilih tanpa transaksi bank</button>':''}</form>
  ${other.length?'<h3>Arsip di luar PJUM Mandiri</h3>'+other.map(r=>`<p>${esc(r.id)} · ${esc(r.note)} ${r.claim?'<a href="/finance/advances/claims/3#rincian">KPB 2 APRIL</a>':''}</p>`).join(''):''}</section>`;
 }
