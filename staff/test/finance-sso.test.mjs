@@ -24,6 +24,12 @@ test('Finance pilot requires staff, binds code to browser and revokes on staff l
   assert.equal((await call(f+'/api/users')).status,404);
   assert.equal((await call(f+'/finance/bank/api')).status,401);
   assert.equal((await call(f+'/finance/','','POST')).status,401);
+  env.ASSETS={fetch:r=>new Response(new URL(r.url).pathname)};
+  for(const path of ['/advances.js','/pjum-options.js','/advances.css','/brand/yayasan-gambut-logo.png']){
+    assert.equal(await (await call(f+path+'?v=1')).text(),path);
+    assert.equal((await call(f+path,'','POST')).status,405);
+  }
+  assert.equal((await call(f+'/app.js')).status,404);
   const page=f+'/finance/advances?year=2026';
   const start=await call(page);
   const proof=start.headers.get('Set-Cookie').split(';')[0];

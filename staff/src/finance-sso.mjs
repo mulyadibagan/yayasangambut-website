@@ -39,6 +39,8 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
     return jump(financeOrigin+row.destination,[cookie('__Host-finance-proof','',0),cookie('__Host-finance-session',sid,28800)]);
   }
   if(path==='/')return req.method==='GET'?jump(financeOrigin+'/finance/'):reject(405);
+  const asset=/^\/(?:brand\/yayasan-gambut-logo\.png|favicon\.(?:ico|png)|(?:style|finance-shell|april-project-cash|advances|invoices|payroll)\.css|(?:advances|pjum-options|pjum-register|pjum-pair|document-signature|project-budget|invoice-bank|invoice-money|invoice-print|invoices|payroll|payroll-report|payroll-review|payroll-staff)\.js)$/.test(path);
+  if(asset)return ['GET','HEAD'].includes(req.method)?env.ASSETS.fetch(req):reject(405);
   if(path==='/finance/sso'||!(path==='/finance'||path.startsWith('/finance/')))return reject(404);
   const sid=jar['__Host-finance-session'];
   const link=valid(sid)&&await q("SELECT f.parent FROM finance_sso f JOIN sessions s ON f.parent=s.id WHERE f.id=? AND f.challenge='' AND s.expires>? AND f.expires>?",await sha(sid),Date.now(),Date.now()).first();
@@ -54,5 +56,11 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
   }
   // Keep all transaction writes on the established staff origin during the pilot.
   if(!['GET','HEAD'].includes(req.method))return new Response('Uji coba hanya untuk membaca. Simpan perubahan melalui Login Staf di alamat lama.',{status:405,headers:{Allow:'GET, HEAD','Cache-Control':'no-store'}});
-  return route(req,{...env,APP_ORIGIN:financeOrigin,financeParent:link.parent},ctx);
+  const response=await route(req,{...env,APP_ORIGIN:financeOrigin,financeParent:link.parent},ctx);
+  if(req.method!=='GET'||!response.ok||!response.headers.get('Content-Type')?.includes('text/html'))return response;
+  return new HTMLRewriter()
+    .on('a[href="/"]',{element(el){el.setAttribute('href',staff+'/');}})
+    .on('body',{element(el){
+      el.prepend('<aside style="background:#fff4cd;color:#302600;padding:10px;text-align:center;font:14px system-ui">Uji coba baca saja · <a style="color:#134936;text-decoration:underline" href="https://staff.yayasangambut.org/finance/">Buka YG Finance untuk transaksi</a></aside>',{html:true});
+    }}).transform(response);
 }
