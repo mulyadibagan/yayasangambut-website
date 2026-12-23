@@ -93,7 +93,10 @@ export async function applyFinancePresentation(root){
    source=source.replace('import PendingStaffAllocation',"import PayrollPaymentsPanel from './payroll-payments-panel';\nimport PendingStaffAllocation").replace('<PendingStaffAllocation />','<PayrollPaymentsPanel /><PendingStaffAllocation />');
   }
   if(name==='salary-balance-enhancer.tsx')source=compactSalaryTable(source);
-  await writeFile(resolve(app,name),replaceProjectIncomeCard(professionalCopy(source)));
+  const prepared=replaceProjectIncomeCard(professionalCopy(source));
+  const register=prepared.replace("import {ProjectIncomeSummary} from './finance-history-report';","import {ProjectIncomeSummary} from './finance-history-report';\nimport UnifiedBank from './unified-bank';")
+   .replace('<ProjectIncomeSummary />','<><UnifiedBank /><h3>Rincian historis Bintaro •8440</h3><ProjectIncomeSummary /></>');
+  await writeFile(resolve(app,name),register);
  }
  const after=await fingerprint(root);
  if(JSON.stringify(before)!==JSON.stringify(after))throw Error('Presentation altered source data');
@@ -138,6 +141,7 @@ export async function applyFinancePresentation(root){
  const report=compileHistory(sources,closing);
  await writeFile(resolve(app,'finance-history.json'),JSON.stringify(report),{mode:0o600});
  await copyFile(new URL('./finance-history-policy.mjs',import.meta.url),resolve(app,'finance-history-policy.js'));
+ await copyFile(new URL('../finance-ui/unified-bank.tsx',import.meta.url),resolve(app,'unified-bank.tsx'));
  await copyFile(new URL('../finance-ui/history-report.tsx',import.meta.url),resolve(app,'finance-history-report.tsx'));
  await copyFile(new URL('../finance-ui/history-report.css',import.meta.url),resolve(app,'finance-history.css'));
  await mkdir(resolve(app,'reports'),{recursive:true});

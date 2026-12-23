@@ -1288,14 +1288,14 @@ export async function bookInputs(env,url){
   register.claims=(await env.DB.prepare("SELECT id,claim_number,allocation,amount,status,payment_reference,payment_date,payment_url FROM yg_expense_claims WHERE claim_number IS NOT NULL").all()).results;
   return {rows,entries,register,documents:bankDocumentIndex(rows,entries,url).byEntry,project:financeProject};
 }
-async function postedJournalSources(env) {
+export async function postedJournalSources(env) {
   const [{posted,postedCash,settlements},pjum,manual]=await Promise.all([
     bankSources(env),postedPjumEntries(env),readManualJournals(env)
   ]);
   return {posted,postedCash,settlements,pjum,manual,entries:[...posted,...postedCash,...settlements.flatMap(settlementLines),...pjum,...manual]};
 }
-export async function bankSummary(env,history){
-  const {entries}=await postedJournalSources(env);
+export async function bankSummary(env,history,snapshot){
+  const {entries}=snapshot??await postedJournalSources(env);
   const year=history.coverage.at(-1)?.year;
   if(!year)throw Error('Periode Mandiri belum tersedia.');
   const opening=await repaymentSetting(env,'journal_opening_active:'+year);

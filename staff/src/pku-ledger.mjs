@@ -17,7 +17,7 @@ export function appendRows(existing,incoming,today){
  for(const row of incoming){
   const ref=refKey(row.reference),old=seen.get(row.key);
   if(old){
-   if(ref!==refKey(old.reference)||old.description!==row.description)fail(409,'Data mutasi lama berbeda.');
+   if(['date','time','credit','debit','balance'].some(k=>old[k]!==row[k])||ref!==refKey(old.reference)||old.description!==row.description)fail(409,'Data mutasi lama berbeda.');
    continue;
   }
   if(row.date>today||row.date<'2026-12-22'||row.debit<0||row.credit<0||row.balance<0)fail(400,'Periksa tanggal dan nilai mutasi Pekanbaru.');
@@ -30,6 +30,7 @@ export function appendRows(existing,incoming,today){
  return rows;
 }
 export function proposal(row,{entries,bank,payments,projects}){
+ if(row.source||entries.some(e=>e.pkuKey===row.key))return null;
  const reference=refKey(row.reference),amount=cents(row.credit||row.debit),date=row.date;
  const basis={date,reference,amount,posted:true,pkuKey:row.key,project:'YG'};
  const donation=entries.filter(e=>e.businessAccount&&e.donationId&&e.date===date&&e.amount===amount&&row.credit&&refKey(e.reference)===reference);
@@ -70,4 +71,19 @@ export async function pkuEntries(env){
 }
 export function businessDelta(entries,key){
  return entries.filter(e=>e.posted&&e.pkuKey&&(!key||e.cashKey===key)).reduce((sum,e)=>sum+(e.debit===businessBank?e.amount:-e.amount),0);
+}
+
+export function manualPairs(row,ctx){
+ if(row.source||proposal(row,ctx)||refKey(row.reference).length<6)return [];
+ const {bank,entries,payments}=ctx;
+ if(bank.some(b=>b.date===row.date&&refKey(b.reference)===refKey(row.reference))||
+   payments.some(p=>p.ref==='PKU:'+refKey(row.reference))||
+   entries.some(e=>e.pkuKey===row.key||[e.reference,e.bankReference].some(x=>refKey(x)===refKey(row.reference))||
+    row.credit&&e.donationId&&e.businessAccount&&e.date===row.date&&e.amount===cents(row.credit)))return [];
+ return bank.flatMap(b=>{
+  const ref=refKey(b.reference);
+  if(b.date!==row.date||ref.length<6||b.project!=='YG'||b.debit!==cents(row.credit)||b.credit!==cents(row.debit))return [];
+  const p=proposal({...row,reference:ref},ctx);
+  return p?.internalTransfer?[{...p,reference:refKey(row.reference),manualPair:true,bankDescription:b.description}]:[];
+ });
 }

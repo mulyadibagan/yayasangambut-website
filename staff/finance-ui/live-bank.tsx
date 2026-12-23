@@ -1,4 +1,5 @@
 'use client';
+import UnifiedBank from './unified-bank';
 import {EntryGrid,MonthlySheet} from './finance-sheet';
 import {useEffect,useState} from 'react';
 const endpoint='/finance/bank/api';
@@ -65,6 +66,7 @@ export default function BankImport(){
  },[version]);
  const newRows=preview?.rows.filter(row=>row.status==='new')||[];
  async function submit(action:'preview'|'save'){
+  if(action==='save'&&!window.confirm('Simpan hanya mutasi Mandiri Bintaro •8440? Untuk Pekanbaru •9894 gunakan menu Impor Pekanbaru.'))return;
   setBusy(true);setMessage('');
   try{
    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,text,revision:preview?.revision,choices})});
@@ -82,10 +84,10 @@ export default function BankImport(){
  }
  return <main className="yg-history">
   <a className="history-back" href="/finance">← Ringkasan keuangan</a>
-  <h1>Lembar kas Mandiri</h1>
+  <h1>Lembar kas Mandiri</h1><UnifiedBank key={"register-"+version}/>
   <FinanceControl key={version}/>
   {closing?.canTransfer&&<><SpmManagement key={'spm-'+version}/><SpmSavingReassignment key={'spm-reassignment-'+version}/><ProjectTransfer key={version}/></>}
-  {closing&&<p>Saldo register <strong>{rupiah(balance??closing.bankClosing)}</strong></p>}
+  <h2 id="import-btr">Impor & lembar bulanan Bintaro •8440</h2>{closing&&<p>Saldo Bintaro <strong>{rupiah(balance??closing.bankClosing)}</strong></p>}
   <form onSubmit={event=>{event.preventDefault();void submit('preview');}}>
    <button type="button" disabled={busy} onClick={()=>{if((grid||text)&&!window.confirm('Ganti cara input dan kosongkan draf?'))return;setGrid(!grid);setPreview(null);setText('');setMessage('');}}>{grid?'Tempel mutasi sebagai teks':'Gunakan tabel'}</button>
    {grid?<EntryGrid key={version} disabled={busy} onChange={v=>{setText(v);setPreview(null);setMessage('');}}/>:<>
