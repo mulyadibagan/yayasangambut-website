@@ -36,6 +36,8 @@ export async function postBusiness(env,row,account,actor){
   q(`INSERT INTO finance_settings(setting_key,setting_value) SELECT ?,?
    WHERE EXISTS(SELECT 1 FROM yg_donations WHERE id=? AND version=? AND payload=?)
    AND EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)
+   AND COALESCE((SELECT setting_value FROM finance_settings WHERE setting_key='pku_statement_v1'),'')=?
+   AND NOT EXISTS(SELECT 1 FROM yg_close WHERE month=?)
    AND NOT EXISTS(SELECT 1 FROM finance_settings WHERE (setting_key GLOB 'journal_manual:*' OR setting_key GLOB 'journal_bank_posting:*')
     AND (json_extract(setting_value,'$.reference')=? OR json_extract(setting_value,'$.donationId')=?
      OR json_extract(setting_value,'$.businessAccount')<>?
