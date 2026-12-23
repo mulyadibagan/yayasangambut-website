@@ -22,12 +22,52 @@ export async function remind(db,row,at){
  SELECT ?,id,?,? FROM yg_advance_requests WHERE id=? AND status='pjum_submitted' AND version=? AND (?)=(${lastSubmit})
  ON CONFLICT(id) DO NOTHING`).bind('reminder24:'+row.submission,JSON.stringify(payload),at,row.id,row.version,row.submission).run();
 }
+// Reviewed attachment manifests bind the exact bytes and page sequence to one workflow.
+// Never treat arbitrary unused pages as supporting documents.
+const manifests=new Map([
+ ['b4397146-3c90-42a0-993e-289c778374a7',{
+  count:22,active:'9c857a384a6978038d337f87f7734257dcc31e4a33649a5213ae035dd3087dd3',
+  archive:'2535677ad1c21a1f60093915d5fa35eeb88cae06bf3f1721070c9766ba31e17c',
+  pages:30,role:'source_archive'}],
+ [savingGatheringAdvanceId,{
+  count:13,active:'d8fe3222597856308003ef2b1dfdd63e2e4c23b40fa33c58945838681a44c40f',
+  pages:20,role:'attachment_receipt_01'}]
+]);
+export async function mapSupportingPages(env,row,data){
+ const spec=manifests.get(row.id),items=data.report?.items,unused=data.checks?.unused;
+ if(!spec||!unused?.length||items?.length!==spec.count)return;
+ const active=items[0].file_id;
+ if(!active||items.some((it,i)=>it.file_id!==active||it.page!==i+1||Number(it.receipt_no)!==i+1))return;
+ const first=spec.archive?1:spec.count+1,source=unused[0].file_id;
+ if((source!==active)!==!!spec.archive||unused.length!==spec.pages-first+1||
+    unused.some((v,i)=>v.file_id!==source||v.page!==first+i))return;
+ const keys=await env.DB.prepare("SELECT id,storage_key FROM yg_advance_files WHERE request_id=? AND purpose='pjum' AND mime='application/pdf' AND id IN (?,?)").bind(row.id,active,source).all();
+ for(const f of new Set([active,source])){
+  const key=keys.results.find(v=>v.id===f)?.storage_key;
+  if(!key)return;
+  const obj=await env.MEDIA.get(key);
+  if(!obj)return;
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await obj.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');
+  if(digest!==(f===active?spec.active:spec.archive))return;
+ }
+ data.supportingPages={file:source,first,last:spec.pages,role:spec.role,active};
+}
+function mapped(data,p){
+ const m=data.supportingPages;
+ return (m&&p.file_id===m.file&&p.page>=m.first&&p.page<=m.last)||
+  data.ocr?.some(o=>o.file_id===p.file_id&&o.page===p.page&&o.result?.document_type==='spk');
+}
+async function deadlineDetail(env,row){
+ const data=await pjumDetail(env,row);
+ try{await mapSupportingPages(env,row,data);}catch{console.warn('PJUM attachment verification unavailable',row.id);}
+ return data;
+}
 export function evidenceReady(row,data){
  const {report,checks,drive,files}=data;
  // A review is bound to the exact receipt by receiptChecks. Keep original OCR for audit.
  if(!checks?.complete||checks.unresolved||checks.rows.length!==report.items.length)return false;
  const extra=checks.unused||[];
- if(extra.some(p=>!data.ocr?.some(o=>o.file_id===p.file_id&&o.page===p.page&&o.result?.document_type==='spk')))return false;
+ if(extra.some(p=>!mapped(data,p)))return false;
  let warnings=extra.length;
  for(const c of checks.rows){
   if(c.issues.length||c.result?.document_type==='spk')return false;
@@ -66,7 +106,7 @@ export function plan(row,data,all,history,input,asOf,blocked=()=>{}){
   const c=data.checks;
   if(!c?.complete||c.unresolved)return void blocked('Kuitansi belum lengkap atau belum dikonfirmasi');
   if(c.rows.some(x=>x.comparisons.some(v=>v.field==='amount'&&v.status==='Berbeda')))return void blocked('Nominal kuitansi berbeda dari laporan');
-  if(c.unused?.some(p=>!data.ocr?.some(o=>o.file_id===p.file_id&&o.page===p.page&&o.result?.document_type==='spk')))return void blocked('Ada halaman belum dipetakan sebagai kuitansi atau SPK');
+  if(c.unused?.some(p=>!mapped(data,p)))return void blocked('Ada halaman belum dipetakan sebagai kuitansi atau SPK');
   return void blocked('Periksa arsip Drive, Excel, total dan konfirmasi kuitansi');
  }
  if(row.status!=='pjum_submitted'||!row.payment_reference||row.settlement_reference||
@@ -109,7 +149,7 @@ export function plan(row,data,all,history,input,asOf,blocked=()=>{}){
   line={source:'JV-PJUM-'+reportId,kind:'pjum',requestId:id,project,date,advance:u.number,url:u.url,reports:approved.reports,
    stage:'Realisasi PJUM',amount:r.amount,debit:'5201 · Beban kegiatan program',credit:account};
  if(!line)return void blocked('Belum ada aturan jurnal untuk pasangan UM dan PJUM ini');
- return {line:{...line,relatedMovements:refs,reviewedRealization:true},reference:linked?.reference??refund?.reference??null};
+ return {line:{...line,relatedMovements:refs,reviewedRealization:true,...(data.supportingPages?{supportingPages:data.supportingPages}:{})},reference:linked?.reference??refund?.reference??null};
 }
 
 export async function commit(db,row,{line,reference},at,rev,links){
@@ -153,7 +193,7 @@ export async function runDeadlines(env,now,install,read){
  if(!batch.length)return;
  const eligible=[];
  for(const row of batch){
-  const data=await pjumDetail(env,row);
+  const data=await deadlineDetail(env,row);
   if(evidenceReady(row,data))eligible.push({row,data});
   else console.warn('PJUM 48h: evidence blocked',row.id,data.checks?.unresolved,data.checks?.unused?.length);
  }
@@ -186,7 +226,7 @@ export async function deadlineReview(env,waiting,input,closed,now=Date.now()){
    try{
     const row=await db.prepare("SELECT * FROM yg_advance_requests WHERE id=? AND status='pjum_submitted'").bind(w.id).first();
     if(!row){w.reason='Status berubah, muat ulang';continue;}
-    const data=await pjumDetail(env,row);
+    const data=await deadlineDetail(env,row);
     const decision=plan(row,data,all,history,input,today(),reason=>{w.reason=reason;});
     if(!decision)continue;
     const key='journal_pjum_posting:'+decision.line.requestId;
