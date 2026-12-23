@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import jpeg from 'jpeg-js';
 import {Buffer} from 'node:buffer';
 import {bankMailboxToken,driveAccess,google,validFolder} from './agenda-drive.mjs';
@@ -372,15 +373,56 @@ export async function inspectSources(env,t){
  }
  return {...result,gmail:gmailSearch(t),checked:Date.now()};
 }
-export async function scanEvidence(env,now=Date.now()){
+// One-time opt-in for the two previously previewed receipts. IDs only select
+// work; no amount, status or evidence is inferred from this list.
+const requested={
+ BTR:'3d992dc648ea06cc9edeaeb697ef6406120701df1f823af9c3acbfb33d22b405',
+ PKU:'5b5ac0ff136619048b9f7b03e82c5a8c8770866302e1b1783f759932715c3f9d'
+};
+export function reviewIdentity(t){
+ return createHash('sha256').update(JSON.stringify([t.account,t.account==='BTR'?t.id:t.reference,t.date,t.time,t.incoming,t.balance])).digest('hex');
+}
+const registers={BTR:'finance_bank_history_v1',PKU:'pku_statement_v1'};
+function registerTickets(account,data){
+ if(account==='PKU')return data.rows.map(r=>ticket(account,'PKU:'+r.key,r));
+ const year=data.coverage.at(-1).year,dates=new Map(data.rows.map(r=>[r.id.split(':').slice(0,2).join(':'),r.date]));
+ return data.closing.entries.map((r,i)=>{
+  const id=year+':'+(r.index??i);
+  return ticket(account,id,{...r,source:undefined,date:dates.get(id),time:r.date.match(/\d\d:\d\d:\d\d/)?.[0]||'00:00:00'});
+ });
+}
+export async function seedReviews(env,targets=requested){
+ const done=(await env.DB.prepare("SELECT json_extract(setting_value,'$.requestedReview') AS tag FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*'").all()).results;
+ for(const [account,tag] of Object.entries(targets)){
+  if(done.some(r=>r.tag===tag))continue;
+  const key=registers[account];
+  const row=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(key).first();
+  if(!row)continue;
+  const found=registerTickets(account,JSON.parse(row.setting_value)).filter(t=>t.incoming>0&&!t.outgoing&&reviewIdentity(t)===tag);
+  if(found.length!==1)continue;
+  const item={...found[0],requestedReview:tag};
+  await queueEvidence(env,[item],key,row.setting_value).run();
+  // An import can have queued the same transaction first. Preserve its review.
+  await env.DB.prepare("UPDATE finance_settings SET setting_value=json_set(setting_value,'$.requestedReview',?) WHERE setting_key=? AND json_extract(setting_value,'$.requestedReview') IS NULL AND EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)")
+   .bind(tag,prefix+account+':'+item.id,key,row.setting_value).run();
+ }
+}
+export async function scanEvidence(env,now=Date.now(),inspect=inspectSources){
+ await seedReviews(env).catch(()=>console.warn('Bank review backfill pending'));
  const jobs=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*' AND json_extract(setting_value,'$.next')<=? ORDER BY json_extract(setting_value,'$.next'),setting_key LIMIT 2").bind(now).all();
  for(const job of jobs.results){
   const t=JSON.parse(job.setting_value);
-  const result=await inspectSources(env,t);
+  const register=registers[t.account];
+  const row=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(register).first();
+  if(!row)continue;
+  const current=registerTickets(t.account,JSON.parse(row.setting_value)).find(r=>r.id===t.id);
   const attempt=t.attempt+1;
-  const next=now+(result.verified?7*86400000:Math.min(86400000,300000*2**Math.min(attempt,9)));
-  await env.DB.prepare('UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?')
-   .bind(JSON.stringify({...t,result,checked:now,next,attempt}),job.setting_key,job.setting_value).run();
+  const valid=current&&same(current,t)&&(!t.requestedReview||reviewIdentity(current)===t.requestedReview);
+  const result=valid?await inspect(env,current).catch(()=>({status:'Pemeriksaan tertunda',errors:['Sumber']})):{status:'Mutasi berubah · periksa ulang'};
+  const next=now+(result.verified||result.receiptMatch?7*86400000:Math.min(86400000,300000*2**Math.min(attempt,9)));
+  const saved={...t,...(valid?current:{}),result,checked:now,next,attempt};
+  await env.DB.prepare('UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=? AND EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)')
+   .bind(JSON.stringify(saved),job.setting_key,job.setting_value,register,row.setting_value).run();
  }
 }
 export async function attachReviews(env,report,owner){
@@ -389,7 +431,7 @@ export async function attachReviews(env,report,owner){
  for(const r of report.rows){
   const t=byId.get(r.account+':'+r.id);
   if(!t)continue;
-  if(!same(r,t)||t.result?.receiptMatch&&(r.source!==t.source||clean(r.description)!==clean(t.description))){r.review={status:'Mutasi berubah · periksa ulang'};continue}
+  if(!same(r,t)||t.result?.receiptMatch&&((r.source||'')!==(t.source||'')||clean(r.description)!==clean(t.description))){r.review={status:'Mutasi berubah · periksa ulang'};continue}
   const result=t.result||{status:'Menunggu pemeriksaan otomatis'};
   const ok=r.status==='Cocok dengan jurnal'&&report.checks[r.account]===0;
   r.review={status:(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
