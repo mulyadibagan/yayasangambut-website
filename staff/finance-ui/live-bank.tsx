@@ -66,6 +66,7 @@ export default function BankImport(){
  },[version]);
  const newRows=preview?.rows.filter(row=>row.status==='new')||[];
  async function submit(action:'preview'|'save'){
+  if(action==='save'&&!window.confirm('Simpan hanya mutasi Mandiri Bintaro •8440? Untuk Pekanbaru •9894 gunakan menu Impor Pekanbaru.'))return;
   setBusy(true);setMessage('');
   try{
    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,text,revision:preview?.revision,choices})});
