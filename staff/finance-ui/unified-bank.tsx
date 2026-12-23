@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
-type Review={gmail?:string,status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string,name?:string}[]};
+type Review={gmail?:string,status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string,name?:string,reading?:string}[]};
 function Evidence({item}:{item:Review|undefined}){
  if(!item)return null;
  return <details className="yg-proof" data-ok={!!item.confirmed}>
@@ -8,7 +8,7 @@ function Evidence({item}:{item:Review|undefined}){
   <small>{item.checked?new Date(item.checked).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB':'Antrean berjalan setiap 5 menit.'}</small>
   {!!item.errors?.length&&<p>Pencarian terbatas · {item.errors.join(', ')}</p>}
   {item.gmail&&<div><a href={item.gmail} target="_blank" rel="noopener noreferrer">Telusuri riwayat Gmail</a></div>}
-  {item.hits?.map((h,i)=><div key={h.url}><a href={h.url} target="_blank" rel="noopener noreferrer">{h.source} · {h.name||i+1}</a></div>)}
+  {item.hits?.map((h,i)=><div key={h.url}><a href={h.url} target="_blank" rel="noopener noreferrer">{h.source} · {h.name||i+1}</a>{h.reading&&<div>{h.reading}</div>}</div>)}
  </details>
 }
 function Inspect({id}:{id:string}){
@@ -85,7 +85,8 @@ export default function UnifiedBank(){
  {Object.entries({'':'Semua mutasi',new:'Pemeriksaan otomatis',pending:'Perlu dicek',done:'Bukti dan jurnal cocok'}).map(([key,label])=><button type="button" key={key} aria-pressed={proof===key} onClick={()=>setProof(key)}>{label}</button>)}
  <button type="button" onClick={()=>{setProof('');from('');to('');check('');pick('');type('');search('')}}>Atur ulang filter</button>
  </nav>
- <details><summary>Cara pemeriksaan bukti</summary><p>Mutasi baru dicari di email yang tersinkron dan folder Finance di Drive. Hanya baris rekening koran dengan rekening, tanggal, jam, debit, kredit dan saldo yang sesuai dapat cocok otomatis. PDF dan foto yang belum terbaca perlu diperiksa. Persetujuan dokumen tetap terpisah.</p></details>
+ {canInspect&&<details><summary>Gmail Direktur · akses baca</summary><p>Google akan meminta akses baca Gmail. Finance mencari lampiran dengan referensi mutasi dan membaca gambar bukti melalui Cloudflare AI. Pencarian tidak mengirim email atau membuat jurnal.</p><a href="https://staff.yayasangambut.org/bank-gmail-connect">Hubungkan Gmail untuk Cari Bukti</a></details>}
+ <details><summary>Cara pemeriksaan bukti</summary><p>Mutasi baru dicari di email yang tersinkron dan folder Finance di Drive. Struk masuk diperiksa berdasarkan penerima, empat digit terakhir rekening, nominal, tanggal, jam dan referensi. Selisih waktu atau beberapa kandidat perlu ditinjau. PDF dan foto yang belum terbaca perlu diperiksa. Persetujuan dokumen tetap terpisah.</p></details>
  <nav><label>Dari <input type="date" value={start} onChange={e=>from(e.target.value)}/></label><label>Sampai <input type="date" value={end} onChange={e=>to(e.target.value)}/></label>
  <input placeholder="Uraian, referensi, jurnal" value={query} onChange={e=>search(e.target.value)}/>
  <select aria-label="Proyek" value={project} onChange={e=>pick(e.target.value)}><option value="">Semua proyek</option>{Array.from(new Set(base.flatMap(r=>r.projects))).sort().map(p=><option key={p}>{p}</option>)}</select>
