@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {unifiedBank} from '../src/unified-bank.mjs';
+import {manualPairs} from '../src/pku-ledger.mjs';
+const date='2026-12-22',id='2026:0',reference='ABC123',b={id,date,project:'YG',reference,credit:0,debit:1000};
+const history={coverage:[{year:2026}],rows:[b],closing:{bankClosing:90,entries:[{date,reference,credit:0,debit:10,balance:90}]}};
+const journal={links:[[id,'Cocok dengan jurnal']],evidenceCounts:{[id]:1}};
+const r={key:'test',date,reference:'DEF456',credit:10,debit:0,balance:10};
+test('different references require separate confirmation and cannot reuse a posting',()=>{
+ const ctx={bank:[b],entries:[],payments:[]};
+ const [p]=manualPairs(r,ctx);
+ assert.equal(p.bankId,id);
+ assert.equal(p.reference,r.reference);
+ assert.equal(p.bankReference,reference);
+ assert.deepEqual(manualPairs(r,{...ctx,entries:[p]}),[]);
+ assert.deepEqual(manualPairs(r,{...ctx,bank:[b,b]}),[]);
+ assert.deepEqual(manualPairs({...r,date:'2026-12-23'},ctx),[]);
+ const row={...r,source:'JV'};
+ const entries=[{...p,source:'JV'}];
+ const {rows}=unifiedBank(history,[row],entries,journal);
+ assert.equal(rows[1].pair,id);
+ assert.equal(rows[0].pair,rows[1].id);
+ assert.equal(rows.reduce((s,x)=>s+x.incoming-x.outgoing,0),0);
+ assert.throws(()=>unifiedBank(history,[row,row],entries,journal));
+});
+test('one bank record for split allocations, unposted deposits require review',()=>{
+ const split={...history,rows:[{...b,id:id+':0',debit:300},{...b,id:id+':1',debit:700}]};
+ const {rows}=unifiedBank(split,[r],[],journal);
+ assert.equal(rows.length,2);
+ assert.equal(rows[0].outgoing,1000);
+ assert.equal(rows[0].allocations.length,2);
+ assert.equal(rows[1].status,'Periksa jurnal');
+});
