@@ -24,3 +24,11 @@ test('primary register advancing past receipt date preserves exactly one general
  assert.equal(result.bookBalance,10000100);assert.equal(result.generalSaving,10000100);assert.equal(result.salaryReserve,0);
  }
 });
+
+test('salary posting requires one unused matching PKU deposit',()=>{
+ const p={...payload,allocations:[{kind:'salary',staff:'example',amount:payload.amount}]};
+ const r={reference:p.reference,date:p.date,debit:0,credit:p.amount};
+ const run=rows=>businessDonation({id:'demo',payload:JSON.stringify(p)},account,{rows:[]},'director',rows);
+ assert.equal(run([r]).debit,businessBank);
+ for(const rows of [[],[r,r],[{...r,source:'posted'}],[{...r,credit:1}],[{...r,date:'2026-12-21'}],[{...r,reference:'0'}]])assert.throws(()=>run(rows));
+});
