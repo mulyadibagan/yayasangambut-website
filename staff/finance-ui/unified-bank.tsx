@@ -63,7 +63,11 @@ export default function UnifiedBank(){
  const external=period.filter(r=>!both||!r.pair);
  const inSum=total(external,r=>r.incoming),outSum=total(external,r=>r.outgoing);
  const other=(r:Row)=>r.pair?data.find(x=>x.id===r.pair):undefined;
- const match=(r:Row)=>[r.id,r.reference,r.description,r.source,...r.projects].join(' ').toLowerCase().includes(query.trim().toLowerCase());
+ const amountText=query.trim().replace(/^rp\s*/i,'');
+ const nominal=/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(amountText)
+  ?Math.round(Number(amountText.replace(/\./g,'').replace(',','.'))*100):NaN;
+ const match=(r:Row)=>[r.id,r.reference,r.description,r.source,...r.projects].join(' ').toLowerCase().includes(query.trim().toLowerCase())||
+  (nominal>0&&(r.incoming===nominal||r.outgoing===nominal));
  const scope=period.filter(r=>tab!=='TR'||r.pair);
  const queued=scope.filter(r=>r.review&&!r.review.checked).length;
  const checked=scope.filter(r=>r.review?.checked).length;
@@ -93,7 +97,7 @@ export default function UnifiedBank(){
  {canInspect&&<details><summary>Gmail Direktur · akses baca</summary><p>Google akan meminta akses baca Gmail. Finance mencari lampiran dengan referensi mutasi dan membaca gambar bukti melalui Cloudflare AI. Pencarian tidak mengirim email atau membuat jurnal.</p><a href="https://staff.yayasangambut.org/bank-gmail-connect">Hubungkan Gmail untuk Cari Bukti</a></details>}
  <details><summary>Cara pemeriksaan bukti</summary><p>Setiap mutasi baru dari kedua rekening masuk antrean otomatis. Hasil disimpan per mutasi. Cari bukti hanya menampilkan pratinjau. Struk masuk diperiksa berdasarkan penerima, empat digit terakhir rekening, nominal, tanggal, jam dan referensi. Toleransi waktu maksimal 120 detik pada tanggal yang sama jika identitas transaksi cocok. Kuitansi donasi diperiksa terhadap arsip resmi. PDF dan foto yang belum terbaca perlu diperiksa. Persetujuan dokumen tetap terpisah.</p></details>
  <nav><label>Dari <input type="date" value={start} onChange={e=>from(e.target.value)}/></label><label>Sampai <input type="date" value={end} onChange={e=>to(e.target.value)}/></label>
- <input placeholder="Uraian, referensi, jurnal" value={query} onChange={e=>search(e.target.value)}/>
+ <input type="search" aria-label="Cari mutasi" placeholder="Cari nominal, uraian, referensi atau jurnal" value={query} onChange={e=>search(e.target.value)}/>
  <select aria-label="Proyek" value={project} onChange={e=>pick(e.target.value)}><option value="">Semua proyek</option>{Array.from(new Set(base.flatMap(r=>r.projects))).sort().map(p=><option key={p}>{p}</option>)}</select>
  {tab!=='TR'&&<select aria-label="Arus" value={kind} onChange={e=>type(e.target.value)}><option value="">Semua arus</option><option value="in">Masuk</option><option value="out">Keluar</option></select>}
  <select aria-label="Jurnal" value={status} onChange={e=>check(e.target.value)}><option value="">Semua status</option><option value="ok">Cocok</option><option value="review">Periksa</option></select></nav>
@@ -105,10 +109,25 @@ export default function UnifiedBank(){
  <a href="/finance/bank#import-btr">Impor Bintaro</a><a href="/finance/journal/pekanbaru">Impor Pekanbaru & pasangkan transfer</a><a href="/finance/journal?view=buku-besar">Buku besar</a><a href="/finance/closing-2026#rincian-project">Kas proyek</a></nav>
  <p>{rows.length} transaksi · {rows.filter(r=>r.status!=='Cocok dengan jurnal').length} perlu diperiksa di jurnal</p>
  {!rows.length&&<p role="status">Tidak ada mutasi untuk pilihan ini.</p>}
- <article style={{overflow:'auto',maxHeight:520}}><table><thead><tr>{['Tanggal','Rekening','Uraian & alokasi','Masuk','Keluar','Saldo rekening','Jurnal & bukti'].map(x=><th key={x}>{x}</th>)}</tr></thead>
- <tbody>{rows.map(r=>{const peer=both?other(r):undefined;return <tr key={r.id}><td>{r.date}<br/>{r.time}</td><td>{names[r.account]}{peer&&' → '+names[peer.account]}<br/>{r.reference}{peer&&' / '+peer.reference}</td>
- <td>{r.pair?'Transfer internal · ':''}{r.description}<br/>{r.allocations?.map(([p,v])=>p+' '+money(v)).join(' · ')||r.projects.join(', ')}</td>
- <td>{peer?'Internal':r.incoming?money(r.incoming):'—'}</td><td>{r.outgoing?money(r.outgoing):'—'}</td><td><strong>{money(r.balance)}</strong>{peer&&<strong>{money(peer.balance)}</strong>}</td>
- <td>{r.review?.checked&&<small>Hasil otomatis tersimpan</small>}<Evidence item={r.review}/>{peer?.review&&<><small>Rekening penerima</small><Evidence item={peer.review}/></>}<a href={r.account==='BTR'?'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+r.id:'/finance/journal/pekanbaru#'+(r.source||'')}>{r.status}{r.evidence!=null?' · '+r.evidence+' bukti':''}</a>{r.source&&<div>{r.source}</div>}{peer&&<a href={peer.account==='PKU'?'/finance/journal/pekanbaru#'+peer.source:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+peer.id}>Sisi penerima</a>}{canInspect&&<Inspect id={r.id}/>}</td></tr>})}</tbody></table></article></>}
+ <style>{`
+.yg-mutations .bank-list td{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.yg-mutations .bank-list td strong{display:block}
+.yg-mutations .bank-list td[data-flow=in]{color:#086748;font-weight:700}
+.yg-mutations .bank-list td[data-flow=out]{color:#a23727;font-weight:700}
+.yg-mutations .bank-list tr:nth-child(even) td{background:#f5f8f7}
+@media(max-width:800px){
+.yg-mutations article.bank-list{max-height:none!important;overflow:visible!important}
+.yg-mutations .bank-list :is(table,tbody,tr){display:block;width:100%;min-width:0;box-sizing:border-box}
+.yg-mutations .bank-list thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+.yg-mutations .bank-list tr{border:1px solid #cbded7;border-radius:14px;overflow:hidden;margin:0 0 14px}
+.yg-mutations article.bank-list tr td:nth-child(n){display:block;position:static;min-width:0;width:auto;padding:9px 12px;text-align:left;white-space:normal}
+.yg-mutations .bank-list td:before{content:attr(data-label);display:block;font-size:11px;color:#456059;font-weight:600;margin-bottom:3px}
+.yg-mutations article.bank-list td[data-empty=true]:nth-child(n){display:none}
+}`}</style>
+ <article className="bank-list" style={{overflow:'auto',maxHeight:520}}><table><thead><tr>{['Tanggal','Rekening','Uraian & alokasi','Masuk','Keluar','Saldo rekening','Jurnal & bukti'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+ <tbody>{rows.map(r=>{const peer=both?other(r):undefined;return <tr key={r.id}><td data-label="Tanggal">{r.date}<br/>{r.time}</td><td data-label="Rekening dan referensi">{names[r.account]}{peer&&' → '+names[peer.account]}<br/>{r.reference}{peer&&' / '+peer.reference}</td>
+ <td data-label="Uraian dan alokasi">{r.pair?'Transfer internal · ':''}{r.description}<br/>{r.allocations?.map(([p,v])=>p+' '+money(v)).join(' · ')||r.projects.join(', ')}</td>
+ <td data-label="Masuk" data-empty={!peer&&!r.incoming} data-flow={r.incoming?"in":undefined}>{peer?'Internal':r.incoming?money(r.incoming):'—'}</td><td data-label="Keluar" data-empty={!r.outgoing} data-flow={r.outgoing&&!r.pair?"out":undefined}>{r.outgoing?money(r.outgoing):'—'}</td><td data-label="Saldo rekening"><strong>{money(r.balance)}</strong>{peer&&<strong>{money(peer.balance)}</strong>}</td>
+ <td data-label="Jurnal dan bukti">{r.review?.checked&&<small>Hasil otomatis tersimpan</small>}<Evidence item={r.review}/>{peer?.review&&<><small>Rekening penerima</small><Evidence item={peer.review}/></>}<a href={r.account==='BTR'?'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+r.id:'/finance/journal/pekanbaru#'+(r.source||'')}>{r.status}{r.evidence!=null?' · '+r.evidence+' bukti':''}</a>{r.source&&<div>{r.source}</div>}{peer&&<a href={peer.account==='PKU'?'/finance/journal/pekanbaru#'+peer.source:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+peer.id}>Sisi penerima</a>}{canInspect&&<Inspect id={r.id}/>}</td></tr>})}</tbody></table></article></>}
  </section>;
 }
