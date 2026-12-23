@@ -1,13 +1,14 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
-type Review={status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string}[]};
+type Review={gmail?:string,status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string,name?:string}[]};
 function Evidence({item}:{item:Review|undefined}){
  if(!item)return null;
  return <details className="yg-proof" data-ok={!!item.confirmed}>
   <summary>{item.status}</summary>
   <small>{item.checked?new Date(item.checked).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB':'Antrean berjalan setiap 5 menit.'}</small>
   {!!item.errors?.length&&<p>Pencarian terbatas · {item.errors.join(', ')}</p>}
-  {item.hits?.map((h,i)=><div key={h.url}><a href={h.url} target="_blank" rel="noopener noreferrer">{h.source} · {i+1}</a></div>)}
+  {item.gmail&&<div><a href={item.gmail} target="_blank" rel="noopener noreferrer">Telusuri riwayat Gmail</a></div>}
+  {item.hits?.map((h,i)=><div key={h.url}><a href={h.url} target="_blank" rel="noopener noreferrer">{h.source} · {h.name||i+1}</a></div>)}
  </details>
 }
 function Inspect({id}:{id:string}){
@@ -22,7 +23,7 @@ function Inspect({id}:{id:string}){
   finally{wait(false)}
  }
  return <div style={{marginTop:6}}><button type="button" disabled={busy} onClick={run}>{busy?'Mencari…':'Cari bukti'}</button>
- {result&&<div aria-live="polite"><small>Pratinjau email Finance dan Drive · tanpa menyimpan</small><Evidence item={result}/></div>}</div>
+ {result&&<div aria-live="polite"><small>Indeks email Finance, arsip dan subfolder Drive · tanpa menyimpan</small><Evidence item={result}/></div>}</div>
 }
 type Row={review?:Review,account:string,id:string,date:string,time:string,reference:string,description:string,incoming:number,outgoing:number,balance:number,projects:string[],allocations?:[string,number][],source?:string,pair?:string,status:string,evidence?:number};
 const names:Record<string,string>={ALL:'Semua Rekening',BTR:'Bintaro •8440',PKU:'Pekanbaru •9894',TR:'Transfer Internal'};
