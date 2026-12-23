@@ -739,7 +739,7 @@ $('#pair-form').onsubmit=e=>{e.preventDefault();run(async()=>{
  const {processPjumPair}=await import('/pjum-pair.js');
  const progress=s=>$('#pair-progress').textContent=s;$('#quick-pjum').setAttribute('aria-busy','true');$('#pjum-form').querySelectorAll('input,select,textarea').forEach(e=>e.disabled=true);$('#pair-form').querySelectorAll('input').forEach(e=>e.disabled=true);
  try{
-  current=await processPjumPair({excel,receipts,refund:$('#pair-refund').files[0],selected:current&&reportEditable()?current:pjumSelection,
+  current=await processPjumPair({classify:async(row,file,offset)=>(await request('/'+row.id+'/receipt_layout','POST',{version:row.version,file_id:file.id,offset})).kinds,excel,receipts,refund:$('#pair-refund').files[0],selected:current&&reportEditable()?current:pjumSelection,
    preview:async file=>{const r=await fetch(api+'/pjum_preview',{method:'POST',body:file}),p=await r.json();if(!r.ok)throw Error(p.error||'Excel belum dapat dibaca.');return p;},
    resolve:async um_number=>(current=await request('/pjum_resolve','POST',{um_number})),
    upload:async(row,file,purpose='pjum')=>{current=row;await sendFile(file,purpose);return current;},
