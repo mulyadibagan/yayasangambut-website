@@ -186,8 +186,12 @@ export async function directMail(env,t,connect=bankMailboxToken,request=fetch){
  const ref=markers(t).ref;
  if(!ref&&!t.clue)return {docs};
  const get=async path=>{
-  const res=await request('https://gmail.googleapis.com/gmail/v1/users/me/messages'+path,{headers:{Authorization:'Bearer '+access},redirect:'error'});
-  if(!res.ok)throw Error('Gmail');
+  const res=await request('https://gmail.googleapis.com/gmail/v1/users/me/messages'+path,{headers:{Authorization:'Bearer '+access},redirect:'manual'});
+  if(!res.ok){
+   const reason=await res.json().catch(()=>null);
+   const disabled=reason?.error?.details?.some(x=>x.reason==='SERVICE_DISABLED')||reason?.error?.errors?.some(x=>x.reason==='accessNotConfigured');
+   throw Error(disabled?'API Gmail belum aktif':'Gmail HTTP '+res.status);
+  }
   return res.json();
  };
  const query=decodeURIComponent(gmailSearch(t).split('#search/')[1]);
@@ -239,7 +243,7 @@ async function drive(env,t){
   if(native||(/^text\/(plain|csv|tab-separated-values)$/.test(f.mimeType)&&Number(f.size)<=1000000)){
    if(++reads>6){partial=true;continue}
    const path=native?'/export?mimeType='+(f.mimeType.endsWith('spreadsheet')?'text%2Ftab-separated-values':'text%2Fplain'):'?alt=media&supportsAllDrives=true';
-   const res=await fetch('https://www.googleapis.com/drive/v3/files/'+f.id+path,{headers:{Authorization:'Bearer '+access},redirect:'error'});
+   const res=await fetch('https://www.googleapis.com/drive/v3/files/'+f.id+path,{headers:{Authorization:'Bearer '+access},redirect:'manual'});
    if(!res.ok||Number(res.headers.get('content-length'))>1000000){partial=true;continue}
    body=await res.text();
    if(body.length>1000000){partial=true;continue}
@@ -250,7 +254,7 @@ async function drive(env,t){
   if(t.incoming&&imageType.test(f.mimeType)&&(f.linked||mentions(t,clean(f.name))||ref&&f.name.includes(ref))){
    if(++images>2||!Number(f.size)||Number(f.size)>maxBytes){partial=true}
    else try{
-    const res=await fetch('https://www.googleapis.com/drive/v3/files/'+f.id+'?alt=media&supportsAllDrives=true',{headers:{Authorization:'Bearer '+access},redirect:'error'});
+    const res=await fetch('https://www.googleapis.com/drive/v3/files/'+f.id+'?alt=media&supportsAllDrives=true',{headers:{Authorization:'Bearer '+access},redirect:'manual'});
     if(!res.ok||Number(res.headers.get('content-length'))>maxBytes)throw Error();
     reading=await readTransfer(env,t,f.mimeType,Buffer.from(await res.arrayBuffer()));
    }catch{partial=true}
@@ -262,7 +266,10 @@ async function drive(env,t){
 export async function inspectSources(env,t){
  const [mail,files,archive,direct]=await Promise.allSettled([mailbox(env,t),drive(env,t),archived(env,t),directMail(env,t)]);
  const errors=[];
- if(direct.status==='rejected'||direct.value.partial)errors.push('Gmail');
+ if(direct.status==='rejected'){
+  const message=direct.reason?.message;
+  errors.push(/^(?:API Gmail belum aktif|Gmail HTTP \d{3})$/.test(message)?message:'Gmail');
+ }else if(direct.value.partial)errors.push('Gmail · hasil terbatas');
  
  if(archive.status==='rejected')errors.push('Arsip');
  if(mail.status==='rejected'||mail.value.length>=201)errors.push('Email');
