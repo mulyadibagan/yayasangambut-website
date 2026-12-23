@@ -1,7 +1,7 @@
 import {fail,sha} from './core.mjs';
 import {financeProject} from './finance-integration.mjs';
 import {parseMandiriPaste,historyKey} from './finance-bank-import.mjs';
-import {proposal,statementKey,appendRows} from './pku-ledger.mjs';
+import {manualPairs,proposal,statementKey,appendRows} from './pku-ledger.mjs';
 import {bookInputs} from './finance-journal.mjs';
 import {today} from './payroll-data.mjs';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -33,7 +33,8 @@ export async function pkuPage(req,env,user,owner){
   project:financeProject(c.allocation.split('·')[0].trim()),url:'/finance/advances/claims/'+c.id+'#rincian',proof:c.payment_url});
  const buckets=new Map(main.closing.projects.map(p=>[financeProject(p.key),p.key]));buckets.set('YG','YG');
  const bank=main.rows.map(r=>({...r,project:financeProject(r.project)}));
- const plan=r=>proposal(r,{bank,entries,payments,projects:buckets});
+ const ctx={bank,entries,payments,projects:buckets};
+ const plan=r=>proposal(r,ctx);
  if(post&&!preview){
   let entry=null;
   if(action==='import'){
@@ -44,7 +45,10 @@ export async function pkuPage(req,env,user,owner){
    state.rows=rows;
   }else if(action==='post'){
    const r=rows.find(r=>r.key===form.get('key'));
-   const p=r&&!r.source&&plan(r);
+   const selected=form.get('pair');
+   const p=r&&!r.source&&(selected?manualPairs(r,ctx).find(x=>x.bankId===selected):plan(r));
+   if(p?.internalTransfer&&form.get('confirmed')!=='yes')fail(400,'Konfirmasi kedua sisi transfer.');
+   if(p&&await q('SELECT month FROM yg_close WHERE month=?',r.date.slice(0,7)).first())fail(409,'Periode sudah ditutup.');
    if(!p||form.get('digest')!==await sha(JSON.stringify(p)))fail(409,'Pasangan tidak sesuai atau sudah dibukukan.');
    if(p.claimId){
     const treatment=form.get('treatment');
@@ -76,15 +80,17 @@ export async function pkuPage(req,env,user,owner){
  const start='<form method="post">'+hidden('revision',revision);
  const list=await Promise.all(rows.map(async r=>{
   const p=!r.source&&plan(r);
+  const confirmPair=x=>'<label><input required type="checkbox" name="confirmed" value="yes"> Saya sudah memeriksa Bintaro '+esc(x.bankId)+' · '+esc(x.bankReference)+' · '+esc(x.bankDescription||'')+' dan Pekanbaru. Ini transfer internal.</label>';
+  const pairs=!p&&!r.source&&owner&&!preview?await Promise.all(manualPairs(r,ctx).map(async x=>start+hidden('key',r.key)+hidden('pair',x.bankId)+hidden('digest',await sha(JSON.stringify(x)))+confirmPair(x)+'<button name="action" value="post">'+esc(x.stage)+' · pasangkan dan bukukan</button></form>')):[];
   const label=r.source?esc(r.source):p?esc(p.stage+' · '+p.project+(p.advance?' · '+p.advance:'')):'Perlu verifikasi';
-  return '<tr id="'+esc(r.source)+'"><td>'+esc(r.postedAt)+'</td><td>'+esc(r.description)+'<br>'+esc(r.reference)+'</td><td>'+money(r.debit)+'</td><td>'+money(r.credit)+'</td><td>'+money(r.balance)+'</td><td>'+label+
-   (p&&owner&&!preview?start+hidden('key',r.key)+hidden('digest',await sha(JSON.stringify(p)))+(p.claimId?'<select name="treatment" required><option value="">Pilih akun debit KPB</option><option value="liability">Pelunasan utang penggantian biaya</option><option value="expense">Beban kegiatan program pertama kali</option></select>':'')+'<button name="action" value="post">'+(p.link?'Tautkan tanpa jurnal baru':'Bukukan satu jurnal')+'</button></form>':'')+'</td></tr>';
+  return '<tr id="'+esc(r.source)+'"><td>'+esc(r.postedAt)+'</td><td>'+esc(r.description)+'<br>'+esc(r.reference)+'</td><td>'+money(r.debit)+'</td><td>'+money(r.credit)+'</td><td>'+money(r.balance)+'</td><td>'+label+pairs.join('')+
+   (p&&owner&&!preview?start+hidden('key',r.key)+hidden('digest',await sha(JSON.stringify(p)))+(p.internalTransfer?confirmPair(p):'')+(p.claimId?'<select name="treatment" required><option value="">Pilih akun debit KPB</option><option value="liability">Pelunasan utang penggantian biaya</option><option value="expense">Beban kegiatan program pertama kali</option></select>':'')+'<button name="action" value="post">'+(p.link?'Tautkan tanpa jurnal baru':'Bukukan satu jurnal')+'</button></form>':'')+'</td></tr>';
  }));
  const book=entries.filter(e=>e.businessAccount||e.pkuKey).reduce((n,e)=>n+(e.debit.startsWith('1102.02 ')?e.amount:-e.amount),0)/100;
  return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mandiri Pekanbaru · YG Finance</title>
  <style>body{font:16px/1.5 system-ui;color:#143e37;margin:4%}textarea{width:98%}td,th{padding:10px;text-align:left;border-bottom:1px solid #ccc}button{background:#125644;color:white;padding:10px;border:0;border-radius:6px;margin:6px 0}a{color:#15614c}</style>
  <a href="/finance/journal?view=rekonsiliasi-bank">← Rekonsiliasi Mandiri</a> · <a href="/finance/journal?view=buku-besar">Buku besar</a>
- <h1>Mandiri Pekanbaru Nangka · 9894</h1>
+ <a href="/finance/bank">← Mutasi terpadu & lembar kas</a><h1>Mandiri Pekanbaru Nangka · 9894</h1>
  <p>1102.02 · Buku besar ${money(book)} · ${preview?'Pratinjau':'Register'} ${rows.length?money(rows.at(-1).balance):'belum tersedia'} · ${rows.filter(r=>!r.source).length} belum tertaut</p>
  <p>Tempel enam kolom Mandiri berurutan dari setoran awal atau lanjutkan saldo terakhir. Menyimpan mutasi belum membukukan jurnal. Untuk transfer internal, impor sisi Bintaro ke YG terlebih dahulu. Periksa kedua rekening dan referensi sebelum membukukan. Tidak ada pengiriman uang.</p>
  ${owner?(preview?start+hidden('account','9894')+hidden('digest',await sha(text))+'<textarea hidden name="statement">'+esc(text)+'</textarea><button name="action" value="import">Simpan '+(rows.length-state.rows.length)+' mutasi baru</button> <a href="'+path+'">Batal</a></form>':start+'<label>Empat angka terakhir rekening <input name="account" required maxlength="4" pattern="9894"></label><label>Mutasi Pekanbaru saja<textarea rows="5" required name="statement" placeholder="Tanggal dan jam | Uraian | Referensi | Debit | Kredit | Saldo"></textarea></label><button name="action" value="preview">Pratinjau</button></form>'):''}
