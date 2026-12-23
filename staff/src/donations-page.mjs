@@ -13,12 +13,12 @@ async function load(){const data=await api(base+'/api');const saved=data.rows.fi
  article.append(el('p','Mandiri Pekanbaru Nangka · 1102.02 · Dibukukan dari bukti transfer. Menunggu rekening koran.'));
  const ledger=el('a','Jurnal & buku besar');ledger.href='/finance/journal?proyek=YG';actions.append(ledger);
 }else actions.append(edit);
-if(data.director&&row.payload&&!p.bankId&&!p.businessAccount&&p.allocations.length===1&&p.allocations[0].kind==='general'){
+if(data.director&&row.payload&&!p.bankId&&!p.businessAccount&&p.allocations.length===1&&(p.allocations[0].kind==='general'||(p.allocations[0].kind==='salary'&&!p.allocations[0].cluster))){
  const post=el('button','Bukukan ke Tabungan Bisnis Pekanbaru Nangka');
  const box=el('details'),title=el('summary','Tabungan Bisnis Pekanbaru Nangka'),number=el('input');
  number.placeholder='Nomor rekening tujuan';number.inputMode='numeric';number.maxLength=13;
  number.setAttribute('aria-label','Nomor rekening tujuan Pekanbaru');
- box.append(title,el('p','Periksa bukti sebelum membukukan donasi tanpa pembatasan. Alokasi kas umum tetap satu kali.'),number,post);
+ box.append(title,el('p','Periksa bukti sebelum membukukan donasi tanpa pembatasan. Alokasi tetap satu kali. Untuk saving gaji, impor mutasi Pekanbaru dahulu dan tautkan jurnal setelah pembukuan.'),number,post);
  post.type='button';post.onclick=async()=>{
  const account=number.value.trim();
  post.disabled=true;
