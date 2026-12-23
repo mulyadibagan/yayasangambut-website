@@ -141,3 +141,21 @@ test('deadline diagnostics explain blocked rows without changing finance records
  data.postedRefund=null;
  assert.match(diagnose(),/Bukti pengembalian/);
 });
+
+test('unverified supporting pages cannot clear the 48h evidence gate',async()=>{
+ const {mapSupportingPages}=await import('../src/pjum-deadlines.mjs');
+ for(const gec of [false,true]){
+  const {row,data}=fixture(gec);
+  const n=gec?13:22;
+  data.report.items=Array.from({length:n},(_,i)=>({file_id:'pdf',receipt_no:String(i+1),page:i+1}));
+  data.checks.unused=Array.from({length:gec?7:30},(_,i)=>({file_id:gec?'pdf':'old',page:i+(gec?14:1)}));
+  let reads=0;
+  const env={DB:{prepare:()=>({bind:()=>({all:()=>({results:[{id:'pdf',storage_key:'k'}]})})})},
+   MEDIA:{get:()=>{reads++;return {arrayBuffer:()=>new Uint8Array([1,2,3]).buffer}}}};
+  await mapSupportingPages(env,row,data);
+  assert.equal(reads,1);assert.equal(data.supportingPages,undefined);
+  data.checks.unused.push({file_id:'pdf',page:31});
+  await mapSupportingPages(env,row,data);
+  assert.equal(reads,1);assert.equal(data.supportingPages,undefined);
+ }
+});
