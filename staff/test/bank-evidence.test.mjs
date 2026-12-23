@@ -268,3 +268,11 @@ test('statement time cannot overwrite an existing time or cross account boundari
  assert.equal(classifyArchive(item,{name:'Bukti.jpg',mimeType:'image/jpeg'}),'image');
  assert.equal(classifyArchive(item,{name:'Acc_Statement_2026.pdf'}),'statementCandidate');
 });
+
+test('Kelapa Pati cannot be used as an unrestricted ARC3 alias',()=>{
+ const item=ticket('BTR','2026:1',{...row,credit:125,description:'ARC3 · Donasi Anggota 04 KP1',reference:'99101'});
+ const proof={status:'Transfer Berhasil',recipient:'Yayasan Gambut',account:'0000000008440',date:item.date,time:item.time,rupiah:125,reference:'123456789012345',description:'Donasi Anggota 04 KP1'};
+ for(const bank of [item,{...item,id:'2026:0'},{...item,account:'PKU'}])
+  assert.doesNotMatch(checkTransfer(bank,proof),/^Isi struk cocok/);
+ assert.equal(classifyArchive(item,{name:'Receipt Mangrove Planting Kelapa Pati Termin 1_Comp.pdf'}),'unknown');
+});
