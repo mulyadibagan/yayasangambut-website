@@ -334,8 +334,8 @@ export function FinanceControl(){
  .yg-control .yc-grid input{width:100%;box-sizing:border-box;min-width:0}
  `}</style>
  {message&&<p role="status">{message}</p>}
- {report&&b?<><p>Per {b.cutoff} · {b.remaining} dari {b.count} mutasi perlu ditelusuri. {b.missingEvidence} di antaranya belum memiliki tautan bukti.</p>
- <div className="yc-grid"><div>Register Mandiri<strong>{sen(b.closing)}</strong></div><div>Buku Besar · 1102<strong>{sen(b.bookBalance)}</strong></div>
+ {report&&b?<><p>Mandiri Bintaro •8440 · Per {b.cutoff} · {b.remaining} dari {b.count} mutasi perlu ditelusuri. {b.missingEvidence} di antaranya belum memiliki tautan bukti.</p>
+ <div className="yc-grid"><div>Register Bintaro •8440<strong>{sen(b.closing)}</strong></div><div>Buku Besar · 1102<strong>{sen(b.bookBalance)}</strong></div>
  <div>Register dikurangi Buku Besar<strong className={b.difference===0?'':'yc-pending'}>{sen(b.difference)}</strong></div>
  <div>Selisih pembagian kas<strong>{Number.isFinite(report.allocationDifference)?rupiah(report.allocationDifference):'Periksa register'}</strong></div></div>
  <p>Selisih saldo awal {sen(b.openingDifference)} · Neto mutasi yang perlu ditelusuri {sen(b.openNet)}</p>
