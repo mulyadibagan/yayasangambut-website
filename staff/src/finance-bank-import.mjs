@@ -1,4 +1,4 @@
-import {queueEvidence,ticket,attachReviews} from './bank-evidence.mjs';
+import {queueEvidence,ticket,attachReviews,inspectSources,clue} from './bank-evidence.mjs';
 import {unifiedBank} from './unified-bank.mjs';
 import {matchPayments,combinedAllocation} from './advance-payment-match.mjs';
 import {activitySummary} from './project-activity.mjs';
@@ -245,7 +245,15 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    if(view==='unified'){
     const snapshot=await postedJournalSources(env);
     const report=unifiedBank(history,rows,snapshot.entries,await bankSummary(env,history,snapshot));
-    return response(await attachReviews(env,report,financeOwner(user)));
+    const inspect=new URL(req.url).searchParams.get('inspect');
+    if(inspect!==null){
+     if(!financeOwner(user))fail(403,'Hanya Direktur.');
+     const row=report.rows.find(r=>r.id===inspect);
+     if(!row)fail(404,'Mutasi tidak ditemukan.');
+     const result=await inspectSources(env,{...row,reference:String(row.reference||'').trim().toUpperCase(),clue:clue(row.description)});
+     return response({status:result.status,hits:result.hits,errors:result.errors,checked:result.checked});
+    }
+    return response({...await attachReviews(env,report,financeOwner(user)),canInspect:financeOwner(user)});
    }
    const last=rows.at(-1);
    const bintaro=closing.bankClosing,pekanbaru=last?.balance;

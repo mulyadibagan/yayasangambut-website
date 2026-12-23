@@ -39,3 +39,13 @@ test('queue is atomic, replay safe, isolated across banks and cannot change post
  assert.equal(db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='register'").get().setting_value,'current');
  db.close();
 });
+
+test('references in attachment names suggest candidates only and reject other receipt numbers',()=>{
+ const task=ticket('BTR','2026:2',{...row,reference:'-',description:'Donasi Anggota 122 SPMCLS'});
+ const mail={source:'Email',text:'Receipt Donasi Anggota 122 SPM CLS.jpg',url:'mail'};
+ assert.equal(decide(task,[mail]).hits.length,1);
+ assert.equal(decide(task,[mail]).verified,false);
+ assert.equal(decide(task,[{...mail,text:'Receipt Donasi Anggota 1220 SPM CLS.jpg'}]).hits.length,0);
+ const check=ticket('PKU','PKU:one',{...row,description:'CK 699039-UM GEC'});
+ assert.equal(decide(check,[{...mail,text:'Pencairan 00699039.pdf'}]).hits.length,1);
+});

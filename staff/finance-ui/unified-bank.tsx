@@ -10,6 +10,20 @@ function Evidence({item}:{item:Review|undefined}){
   {item.hits?.map((h,i)=><div key={h.url}><a href={h.url} target="_blank" rel="noopener noreferrer">{h.source} · {i+1}</a></div>)}
  </details>
 }
+function Inspect({id}:{id:string}){
+ const [result,set]=useState<Review|null>(null),[busy,wait]=useState(false);
+ async function run(){
+  wait(true);
+  try{
+   const r=await fetch('/finance/bank/api?view=unified&inspect='+encodeURIComponent(id),{cache:'no-store'});
+   if(!r.ok)throw Error();
+   set(await r.json());
+  }catch{set({status:'Pencarian gagal. Coba lagi.',checked:Date.now()})}
+  finally{wait(false)}
+ }
+ return <div style={{marginTop:6}}><button type="button" disabled={busy} onClick={run}>{busy?'Mencari…':'Cari bukti'}</button>
+ {result&&<div aria-live="polite"><small>Pratinjau email Finance dan Drive · tanpa menyimpan</small><Evidence item={result}/></div>}</div>
+}
 type Row={review?:Review,account:string,id:string,date:string,time:string,reference:string,description:string,incoming:number,outgoing:number,balance:number,projects:string[],allocations?:[string,number][],source?:string,pair?:string,status:string,evidence?:number};
 const names:Record<string,string>={ALL:'Semua Rekening',BTR:'Bintaro •8440',PKU:'Pekanbaru •9894',TR:'Transfer Internal'};
 const money=(n:number)=>'Rp '+(n/100).toLocaleString('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -17,6 +31,7 @@ const flow=(r:Row)=>r.incoming-r.outgoing;
 const total=(rows:Row[],fn:(r:Row)=>number)=>rows.reduce((n,r)=>n+fn(r),0);
 export default function UnifiedBank(){
  const anchor=useRef<HTMLDivElement>(null);
+ const [canInspect,allow]=useState(false);
  const [proof,setProof]=useState('');
  const [archive,skip]=useState(false);
  const [checks,audit]=useState<Record<string,number|null>>({});
@@ -31,7 +46,7 @@ export default function UnifiedBank(){
   fetch('/finance/bank/api?view=unified',{cache:'no-store',signal:controller.signal}).then(async r=>{
    if(!r.ok)throw Error();
    const d=await r.json();if(!Array.isArray(d.rows))throw Error();
-   audit(d.checks||{});set(d.rows);fail(false);
+   allow(d.canInspect===true);audit(d.checks||{});set(d.rows);fail(false);
   }).catch(()=>{if(!controller.signal.aborted)fail(true)});
   return ()=>{controller.abort();window.removeEventListener('focus',refresh)};
  },[version]);
@@ -87,6 +102,6 @@ export default function UnifiedBank(){
  <tbody>{rows.map(r=>{const peer=both?other(r):undefined;return <tr key={r.id}><td>{r.date}<br/>{r.time}</td><td>{names[r.account]}{peer&&' → '+names[peer.account]}<br/>{r.reference}{peer&&' / '+peer.reference}</td>
  <td>{r.pair?'Transfer internal · ':''}{r.description}<br/>{r.allocations?.map(([p,v])=>p+' '+money(v)).join(' · ')||r.projects.join(', ')}</td>
  <td>{peer?'Internal':r.incoming?money(r.incoming):'—'}</td><td>{r.outgoing?money(r.outgoing):'—'}</td><td><strong>{money(r.balance)}</strong>{peer&&<strong>{money(peer.balance)}</strong>}</td>
- <td><Evidence item={r.review}/>{peer?.review&&<><small>Rekening penerima</small><Evidence item={peer.review}/></>}<a href={r.account==='BTR'?'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+r.id:'/finance/journal/pekanbaru#'+(r.source||'')}>{r.status}{r.evidence!=null?' · '+r.evidence+' bukti':''}</a>{r.source&&<div>{r.source}</div>}{peer&&<a href={peer.account==='PKU'?'/finance/journal/pekanbaru#'+peer.source:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+peer.id}>Sisi penerima</a>}</td></tr>})}</tbody></table></article></>}
+ <td><Evidence item={r.review}/>{peer?.review&&<><small>Rekening penerima</small><Evidence item={peer.review}/></>}<a href={r.account==='BTR'?'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+r.id:'/finance/journal/pekanbaru#'+(r.source||'')}>{r.status}{r.evidence!=null?' · '+r.evidence+' bukti':''}</a>{r.source&&<div>{r.source}</div>}{peer&&<a href={peer.account==='PKU'?'/finance/journal/pekanbaru#'+peer.source:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+peer.id}>Sisi penerima</a>}{canInspect&&<Inspect id={r.id}/>}</td></tr>})}</tbody></table></article></>}
  </section>;
 }
