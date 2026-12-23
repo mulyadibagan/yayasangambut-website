@@ -684,18 +684,32 @@ function receiptTrial(box,row){
   layout.disabled=true;start.disabled=true;
   try{
    const {mapReceipts}=await import('/pjum-pair.js');
-   const kinds=[];
-   for(let offset=0;offset<proof.pages;offset+=3){
-    if(!panel.isConnected||current?.id!==row.id)return;
-    status.textContent='Menguji halaman '+(offset+1)+'–'+Math.min(offset+3,proof.pages)+' dari '+proof.pages;
-    const batch=await request('/'+row.id+'/receipt_layout','POST',{version:row.version,file_id:proof.id,offset,trial:true});
-    if(!Array.isArray(batch.kinds)||batch.kinds.length!==Math.min(3,proof.pages-offset))throw Error('Jumlah hasil tidak lengkap.');
-    kinds.push(...batch.kinds);
+   const kinds=new Array(proof.pages),begin=Date.now();
+   let cursor=0,done=0,firstError=null;
+   const active=()=>panel.isConnected&&current?.id===row.id;
+   async function inspectGroup(){
+    while(active()&&!firstError&&cursor<proof.pages){
+     const offset=cursor;
+     cursor+=3;
+     try{
+      const batch=await request('/'+row.id+'/receipt_layout','POST',{version:row.version,file_id:proof.id,offset,trial:true});
+      if(!Array.isArray(batch.kinds)||batch.kinds.length!==Math.min(3,proof.pages-offset))throw Error('Jumlah hasil tidak lengkap.');
+      batch.kinds.forEach((kind,i)=>{kinds[offset+i]=kind});
+      done+=batch.kinds.length;
+      status.textContent='Menguji halaman '+done+' dari '+proof.pages;
+     }catch(e){firstError??=e}
+    }
    }
+   status.textContent='Menguji halaman 0 dari '+proof.pages;
+   await Promise.all([inspectGroup(),inspectGroup(),inspectGroup()]);
+   if(!active())return;
+   if(firstError)throw firstError;
+   if(done!==proof.pages)throw Error('Jumlah hasil tidak lengkap.');
    const mapping=mapReceipts(kinds,items);
    const same=mapping&&items.every((item,i)=>item.page===mapping.pages[i]);
    const list=kind=>kinds.flatMap((v,i)=>v===kind?[i+1]:[]).join(', ')||'—';
    status.textContent=(same?'Pemetaan sesuai. ':'Pemetaan perlu ditinjau. ')+'Halaman kuitansi '+list('receipt')+'. Awal SPK '+list('spk')+'. Lanjutan '+list('continuation')+'. Belum dikenali '+list('unknown')+'.';
+   status.textContent+=' Waktu '+((Date.now()-begin)/1000).toFixed(1)+' detik.';
   }catch(e){status.textContent='Uji halaman terhenti. '+e.message;}
   finally{layout.disabled=false;start.disabled=false;}
  };

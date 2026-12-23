@@ -191,3 +191,29 @@ test('merchant and date parsing preserves explicit fields across vendor type lab
  assert.equal(parseReading({document_type:'Car_Rental',departure_date:'09/08/2026'}).date,'2026-08-09');
  assert.equal(parseReading({...lodging,date:'2026-08-01'}).date,null);
 });
+
+test('wide slip repeats detail panels without replacing the source or its margin',async()=>{
+ const {receiptViews}=await import('../src/pjum-evidence.mjs');
+ const {default:jpeg}=await import('jpeg-js');
+ const width=720,height=1050,data=new Uint8Array(width*height*4).fill(255);
+ for(let y=120;y<360;y+=11)for(let i=y;i<y+4;i++)data.fill(0,(i*width+20)*4,(i*width+700)*4);
+ const bytes=jpeg.encode({data,width,height},93).data,copy=Uint8Array.from(bytes);
+ const v=receiptViews({mime:'image/jpeg',bytes});
+ assert.equal(v.columns,true);assert.ok(jpeg.decode(v.focused.bytes).height>height);
+ assert.deepEqual(Uint8Array.from(bytes),copy);assert.ok(v.numberCrop.length);
+});
+test('parallel layout trial keeps page order and visits each offset once',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const js=await readFile(new URL('../public/advances.js',import.meta.url),'utf8');
+ const block=js.slice(js.indexOf('   const kinds=new Array(proof.pages)'),js.indexOf('   const mapping=mapReceipts(kinds,items)'));
+ const run=new Function('request','proof','panel','row','current','status','return (async()=>{'+block+'return kinds})()');
+ const offsets=[],row={id:'test',version:2};
+ const results=await run(async(path,method,b)=>{
+  assert.equal(b.trial,true);assert.equal(path,'/test/receipt_layout');
+  offsets.push(b.offset);
+  await new Promise(resolve=>setTimeout(resolve,b.offset===0?10:1));
+  return {kinds:Array.from({length:Math.min(3,32-b.offset)},(_,i)=>i+b.offset)};
+ },{pages:32,id:'pdf'},{isConnected:true},row,row,{});
+ assert.deepEqual(results,Array.from({length:32},(_,i)=>i));
+ assert.equal(offsets.length,11);assert.equal(new Set(offsets).size,11);
+});
