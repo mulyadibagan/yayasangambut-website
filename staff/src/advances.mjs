@@ -598,8 +598,8 @@ export async function advancesRoute(req,env,u,ctx){
   const elapsed=Date.now()-start;
   const checks=receiptChecks({...report,items:items.slice(offset,offset+3),receipt_reviews:[]},files,scans,row.paid_date);
   return json({elapsed,rows:checks.rows.map((r,i)=>({
-   index:offset+i+1,retried:!!r.result?.retried,error:!!r.result?.error,reason:scans[i].result.error||null,
-   fields:r.comparisons.map(c=>({label:c.label,status:c.status}))
+   index:offset+i+1,retried:!!r.result?.retried,retryReason:r.result?.retryReason,error:!!r.result?.error,reason:scans[i].result.error||null,
+   fields:r.comparisons.map(c=>({label:c.label,status:c.status,...(c.status==='Berbeda'?{actual:c.actual,expected:c.expected}:{})}))
   }))});
  }
  if(action==='receipt_review'&&req.method==='POST'){
