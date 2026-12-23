@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {liveDonationSalary} from '../scripts/finance-donation-salary.mjs';
+import {availableCash} from '../scripts/finance-available-cash.mjs';
+import {liveDonationSalary,withLiveProjects} from '../scripts/finance-donation-salary.mjs';
 import {liveSalaryRows,liveSalaryPosition} from '../finance-ui/donation-salary-data.js';
 import {transformSync} from 'esbuild';
 const fixture=`"use client";
@@ -30,4 +31,17 @@ test('applies the donation difference once and preserves historical rows and yea
  assert.equal(liveSalaryRows(result,report,2026).length,4);assert.equal(rows.length,2);assert.equal(liveSalaryRows(rows,report,2025),rows);
  assert.equal(liveSalaryPosition({},report,2026).ygAdvance,10.1065);
  assert.equal(liveSalaryRows(rows,{...report,issues:[{}]},2026),rows);
+});
+
+test('salary uses reconciled projects without deducting an already booked advance twice',()=>{
+ const report={sourceAsOf:'2026-12-21',bankBalance:10000000,generalSaving:5000000.19,salaryReserve:3000000,staff:[]};
+ const bank={...report,asOf:report.sourceAsOf,bankClosing:report.bankBalance,projects:[{balance:0,bookedAdvance:1196000}]};
+ const pos=liveSalaryPosition({},report,2026,bank);
+ assert.equal(availableCash(pos,pos.salaryProjects).generalAvailable,5000000.19);
+ assert.equal(availableCash(pos,[{balance:-1196000}]).generalAvailable,3804000.19);
+ assert.equal(liveSalaryPosition({},report,2026,{...bank,asOf:'2025-01-01'}).salaryProjects,undefined);
+ const example=fixture.replace('return {rows};','const linked=linkedSystemPosition();return {rows,a:availableCash({salaryReserve:0},reconciliation.projects).generalAvailable,b:availableCash({salaryReserve:0},reconciliation.projects).generalAvailable};');
+ const patched=withLiveProjects(liveDonationSalary(example));
+ assert.equal(patched.split('linked?.salaryProjects').length,3);
+ transformSync(patched,{loader:'tsx'});
 });

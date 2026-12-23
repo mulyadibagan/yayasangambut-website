@@ -52,5 +52,21 @@ export async function applyDonationSalary(root){
  await copyFile(new URL('../finance-ui/donation-salary-data.js',import.meta.url),resolve(root,'app/donation-salary-data.js'));
  const pending=resolve(root,'app/pending-staff-allocation.tsx');
  await writeFile(pending,livePendingStaffAllocation(await readFile(pending,'utf8')));
- const file=resolve(root,'app/salary-balance-enhancer.tsx');await writeFile(file,liveDonationSalary(await readFile(file,'utf8')));
+ const file=resolve(root,'app/salary-balance-enhancer.tsx');await writeFile(file,withLiveProjects(liveDonationSalary(await readFile(file,'utf8'))));
+}
+
+export function withLiveProjects(source){
+ if(source.includes('const salaryBankSnapshot='))return source;
+ const updates=[
+  ['import {liveSalaryRows', "import {useLiveBank as useSalaryBank} from './live-bank';\nimport {liveSalaryRows",1],
+  ['const [liveDonationReport,setLiveDonationReport]', 'const salaryBankSnapshot=useSalaryBank();\n  const [liveDonationReport,setLiveDonationReport]',1],
+  ['effectiveSalaryStaff, liveDonationReport]', 'effectiveSalaryStaff, liveDonationReport, salaryBankSnapshot]',1],
+  [',liveDonationReport,year)', ',liveDonationReport,year,salaryBankSnapshot)',1],
+  ['salaryReserve:0},reconciliation.projects).generalAvailable','salaryReserve:0},linked?.salaryProjects??reconciliation.projects).generalAvailable',2]
+ ];
+ for(const [from,to,count] of updates){
+  if(source.split(from).length!==count+1)throw Error('Salary project balance anchor changed: '+from);
+  source=source.replaceAll(from,to);
+ }
+ return source;
 }
