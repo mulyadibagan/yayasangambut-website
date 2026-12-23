@@ -43,3 +43,36 @@ table[data-salary-summary] :is(th,td):not(:first-child){text-align:right}
 .yg-project-advance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.yg-project-advance-grid article{padding:16px;background:#f5f8f6;border:1px solid #e4ebe6;border-radius:8px}.yg-project-advance-grid h3{font-size:14px;margin:0 0 12px}.yg-project-advance-grid dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}.yg-project-advance-grid dt{font-size:11px;color:#63766b}.yg-project-advance-grid dd{margin:2px 0;font-weight:600}
 @media(max-width:760px){.yg-project-advance-panel{margin:14px;padding:16px}.yg-project-advance-grid{grid-template-columns:1fr}}
 @media print{.yg-project-advance-panel{display:none}}
+
+@media screen {
+ .yg-finance-tools{font:500 14px/1.4 system-ui,sans-serif;gap:8px 20px;flex-wrap:wrap;padding:10px clamp(12px,2vw,32px);background:#103e36;color:#effaf5}
+ .yg-finance-tools>div{gap:4px;justify-content:flex-start;min-width:0}
+ .yg-finance-tools a{min-height:38px;box-sizing:border-box;padding:8px 10px;border-radius:9px}
+ .yg-finance-tools a:focus-visible,.yg-mutations :focus-visible{outline:3px solid #57bfa7;outline-offset:2px}
+ .yg-finance-tools a[href="/finance/"]{background:#e1f3ea;color:#103e36;font-weight:650}
+ .yg-finance-tools .yg-finance-portal{color:#c2dfd5}
+ .yg-mutations{font:14px/1.5 system-ui,sans-serif;max-width:100%;overflow-wrap:anywhere}
+ .yg-mutations nav button,.yg-mutations nav a,.yg-mutations nav input,.yg-mutations nav select{border-radius:9px;min-height:38px;box-sizing:border-box;padding:8px 11px;font:inherit;border:1px solid #cbded7;color:#174d43;background:white;cursor:pointer}
+ .yg-mutations nav a{text-decoration:none;background:#f2f8f5}
+ .yg-mutations nav button:hover,.yg-mutations nav a:hover{border-color:#247463}
+ .yg-mutations nav.yg-proof-actions button{font-size:13px}
+ .yg-mutations article table{border-collapse:separate;border-spacing:0;width:100%;min-width:880px;font-variant-numeric:tabular-nums}
+ .yg-mutations article th{position:sticky;top:0;background:#eaf3ef;color:#14493d;z-index:1}
+ .yg-mutations article td{vertical-align:top}
+ .yg-mutations article :is(td,th):is(:nth-child(4),:nth-child(5),:nth-child(6)){text-align:right;white-space:nowrap}
+ .yg-mutations article td:nth-child(3){min-width:180px}
+ .yg-mutations article td:last-child{min-width:165px}
+ .yg-mutations article tr:hover td{background:#f6faf8}
+ .yg-mutations .yg-proof{padding:6px 9px;border-radius:8px;background:#fff3d8;color:#71450d;margin:0 0 6px}
+ .yg-mutations .yg-proof[data-ok=true]{background:#e3f5ed;color:#145542}
+ .yg-mutations summary{cursor:pointer;font-weight:600}
+}
+@media screen and (max-width:760px){
+ .yg-finance-tools>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+ .yg-finance-tools a{font-size:13px;min-height:40px}
+ .yg-mutations nav>*{flex:1 1 135px}
+ .yg-mutations nav input,.yg-mutations nav select{width:100%;min-width:0}
+ .yg-mutations nav input[type=search],.yg-mutations nav input[placeholder]{flex-basis:100%}
+ .yg-mutations header div{min-width:min(100%,156px);box-sizing:border-box}
+ .yg-mutations article td:first-child{position:sticky;left:0;background:white;min-width:79px}
+}
