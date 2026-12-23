@@ -1,3 +1,4 @@
+import {verifiedFiles} from './bank-evidence.mjs';
 import {archiveView} from './finance-archive-gl.mjs';
 import {auditSheet,auditUrl} from './finance-pjum-review.mjs';
 import {attachEmailEvidence} from './um-email-evidence.mjs';
@@ -1026,7 +1027,7 @@ export function addMatchedDocuments(documents, matches, url){
   }
 }
 
-function bankReconciliation(history, opening, entries, projects, url, notes, summaryOnly=false, owner=false, issues=[]) {
+function bankReconciliation(history, opening, entries, projects, url, notes, summaryOnly=false, owner=false, issues=[], automatic=null) {
   const format = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', minimumFractionDigits: 2});
   const bankMoney = amount => format.format(amount / 100);
   const coverage = history?.coverage?.at(-1);
@@ -1087,6 +1088,12 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     const status = matched ? 'Cocok dengan jurnal'
       : row.dateIssue || !row.date || matches.length ? 'Perlu verifikasi' : 'Belum tertaut ke jurnal';
     if (matched) addMatchedDocuments(row.documents,matches,url);
+    const proof=matched&&automatic?.get(row.id);
+    if(proof){
+      const fileId=new URL(proof).searchParams.get('id');
+      if(!Array.from(row.documents.keys()).some(h=>h.includes('/d/'+fileId+'/')||URL.parse(h)?.searchParams.get('id')===fileId))
+        addBankDocument(row.documents,{url:proof,label:'Rekening koran · baris cocok otomatis'},url);
+    }
     if(matched&&notes?.get(row.id)){
       const sig=bankNoteSignature(row.allocations);
       for(const n of notes.get(row.id)){
@@ -1328,7 +1335,7 @@ export async function bankSummary(env,history,snapshot){
   if(!year)throw Error('Periode Mandiri belum tersedia.');
   const opening=await repaymentSetting(env,'journal_opening_active:'+year);
   return bankReconciliation(history,opening?JSON.parse(opening):null,
-    entries,[],new URL('https://finance.yayasangambut.org/finance/journal'),await readBankNotes(env).catch(()=>null),true);
+    entries,[],new URL('https://finance.yayasangambut.org/finance/journal'),await readBankNotes(env).catch(()=>null),true,false,[],await verifiedFiles(env,history).catch(()=>null));
 }
 // Derive the analytical posting from the original transfer only.
 export function arcCloseoutJournal(closing,existing=[]){
@@ -1404,7 +1411,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
     if(financeOwner(user)&&bankRaw&&bankNotes)applyDocumentDates(projects,JSON.parse(bankRaw).rows,bankNotes,dateWib.format(new Date()));
     return bankReconciliation(history, openingRaw ? JSON.parse(openingRaw) : null,
       postedEntries,
-      projects, url, bankNotes,false,financeOwner(user),allocationIssues);
+      projects, url, bankNotes,false,financeOwner(user),allocationIssues,bankNotes?await verifiedFiles(env,history).catch(()=>null):null);
   }
   const isLedger = view === 'buku-besar';
   const status = ['posted', 'draft', 'review', 'all'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'posted';
