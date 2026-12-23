@@ -73,10 +73,10 @@ export function replaceProjectIncomeCard(source){
  if(!matches.length)throw Error('Project income card layout requires review');
  if(matches.length!==1)throw Error('Project income card location is ambiguous');
  const [{start,end}]=matches;
- const updated=source.slice(0,start)+'<ProjectIncomeSummary />'+source.slice(end);
+ const updated=source.slice(0,start)+'<><UnifiedBank /><h3>Rincian historis Bintaro •8440</h3><ProjectIncomeSummary /></>'+source.slice(end);
  // Place the import after any leading Next.js directive.
  const directive=updated.match(/^(?:\s*['"]use (?:client|server)['"];?\s*)+/)?.[0]||'';
- return directive+"import {ProjectIncomeSummary} from './finance-history-report';\n"+updated.slice(directive.length);
+ return directive+"import UnifiedBank from './unified-bank';\nimport {ProjectIncomeSummary} from './finance-history-report';\n"+updated.slice(directive.length);
 }
 
 export async function applyFinancePresentation(root){
@@ -138,6 +138,7 @@ export async function applyFinancePresentation(root){
  const report=compileHistory(sources,closing);
  await writeFile(resolve(app,'finance-history.json'),JSON.stringify(report),{mode:0o600});
  await copyFile(new URL('./finance-history-policy.mjs',import.meta.url),resolve(app,'finance-history-policy.js'));
+ await copyFile(new URL('../finance-ui/unified-bank.tsx',import.meta.url),resolve(app,'unified-bank.tsx'));
  await copyFile(new URL('../finance-ui/history-report.tsx',import.meta.url),resolve(app,'finance-history-report.tsx'));
  await copyFile(new URL('../finance-ui/history-report.css',import.meta.url),resolve(app,'finance-history.css'));
  await mkdir(resolve(app,'reports'),{recursive:true});
