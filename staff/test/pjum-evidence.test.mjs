@@ -181,3 +181,13 @@ test('isolated narrow receipt gets its own OCR view while a full form stays orig
  assert.equal(full.focused,undefined);
  assert.ok(full.numberCrop.length);
 });
+test('merchant and date parsing preserves explicit fields across vendor type labels',async()=>{
+ const {parseReading,receiptPayee}=await import('../src/pjum-evidence.mjs');
+ const lodging={document_type:'Hotel Receipt',merchant_name:'Hotel Contoh',recipient:'Guest',checkout_date:'07/08/2026'};
+ assert.equal(receiptPayee(lodging),'Hotel Contoh');
+ assert.equal(parseReading(lodging).date,'2026-08-07');
+ assert.equal(receiptPayee({document_type:'receipt',merchant_name:'Usaha Contoh'}),'Usaha Contoh');
+ assert.equal(receiptPayee({...lodging,has_paid_to:'true'}),null);
+ assert.equal(parseReading({document_type:'Car_Rental',departure_date:'09/08/2026'}).date,'2026-08-09');
+ assert.equal(parseReading({...lodging,date:'2026-08-01'}).date,null);
+});
