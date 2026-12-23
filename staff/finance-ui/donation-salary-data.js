@@ -16,7 +16,10 @@ export function liveSalaryRows(rows,report,year,canonical=name=>name){
  }
  return out;
 }
-export function liveSalaryPosition(position,report,year){
+export function liveSalaryPosition(position,report,year,bank){
  if(!current(report,year))return position;
- return {...position,bank:report.bookBalance,generalSaving:report.generalSaving,salaryReserve:report.salaryReserve,ygAdvance:report.staff.reduce((n,s)=>n+Math.max(0,-s.position),0)};
+ // Use the same project balances as reconciliation. Booked advances are already in generalSaving.
+ const matched=bank&&bank.asOf===report.sourceAsOf&&bank.bankClosing===report.bankBalance&&
+  bank.salaryReserve===report.salaryReserve&&bank.generalSaving===report.generalSaving&&Array.isArray(bank.projects);
+ return {...position,...(matched?{salaryProjects:bank.projects}:{}),bank:report.bookBalance,generalSaving:report.generalSaving,salaryReserve:report.salaryReserve,ygAdvance:report.staff.reduce((n,s)=>n+Math.max(0,-s.position),0)};
 }
