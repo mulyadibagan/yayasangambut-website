@@ -127,3 +127,19 @@ test('first pass preserves original JPEG, reads labelled fields, and keeps confl
  assert.equal(parseReading({date_text:'Tanggal: 07 Desember 2026',date:'2026-12-08'}).date,null);
  assert.equal(parseReading({receipt_no:'No. 08',vendor_reference:'08'}).receipt_no,null);
 });
+
+test('merchant, named payee and stay dates are independent from customer and check-in',async()=>{
+ const {receiptPayee,parseReading}=await import('../src/pjum-evidence.mjs');
+ const lodging={document_type:'lodging',merchant_name:'Wisma Contoh',recipient:'Tamu',checkin_date:'02/04/2026',checkout_date:'Check-out: 05 / 04 / 2026'};
+ assert.equal(receiptPayee(lodging),'Wisma Contoh');
+ assert.equal(parseReading(lodging).date,'2026-04-05');
+ assert.equal(parseReading({...lodging,payment_date:'03 April 2026'}).date,'2026-04-03');
+ assert.equal(parseReading({...lodging,payment_date:'03 April 2026',date_text:'02 April 2026'}).date,null);
+ assert.equal(receiptPayee({document_type:'receipt',paid_to:'Nama Lengkap (Ketua Kelompok)',recipient:'Penandatangan'}),'Nama Lengkap');
+ assert.equal(parseReading({document_type:'rental',departure_date:'Tanggal Berangkat: 9 Des 2026'}).date,'2026-12-09');
+});
+test('body retry may not replace an archive number with a vendor serial',async()=>{
+ const env={AI:{run:async()=>({response:{receipt_no:'124',document_type:'rental',merchant_name:'Usaha',amount:350000,departure_date:'10/10/2026'}})}};
+ const r=await scanReceipt(env,new Uint8Array([255,216,255]),'image/jpeg',1,{error:'unreadable'},null,true);
+ assert.equal(r.receipt_no,null);assert.equal(r.recipient,'Usaha');assert.equal(r.date,'2026-10-10');
+});
