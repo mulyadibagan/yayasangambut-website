@@ -21,11 +21,22 @@ export async function validFolder(access,id,root){
  const f=await google(access,`/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=id,mimeType,parents,trashed,capabilities(canAddChildren)`);
  if(f.trashed||f.mimeType!==folderMime||!f.capabilities?.canAddChildren||(root&&!f.parents?.includes(root)))fail(409,'Folder arsip Drive telah dipindah, dihapus, atau tidak dapat ditulis. Hubungkan kembali.');return f;
 }
-export async function driveConnect(env,u){
+const gmailScope='https://www.googleapis.com/auth/gmail.readonly';
+export async function bankMailboxToken(env){
+ const row=await q(env,"SELECT u.id, json_extract(s.setting_value,'$.sealed') AS sealed FROM finance_settings s JOIN users u ON u.id=json_extract(s.setting_value,'$.owner') WHERE s.setting_key='bank_gmail_oauth_v1' AND u.disabled=0 AND u.role='admin' AND lower(u.email)=?",String(env.ADMIN_EMAIL||'').toLowerCase()).first();
+ if(!row)return null;
+ const refresh=await openToken(env,'bank-gmail:'+row.id,row.sealed);
+ const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,grant_type:'refresh_token',refresh_token:refresh})});
+ if(!res.ok)throw Error('gmail');
+ const value=await res.json();
+ if(!value.access_token)throw Error('gmail');
+ return value.access_token;
+}
+export async function driveConnect(env,u,mail=false){
  if(!taskDirector(u,env))fail(403,'Koneksi arsip Drive hanya dapat diatur Direktur.');rootId(env);
- const state=token(),nonce=token(),verifier=token();await q(env,'DELETE FROM agenda_drive_oauth_states WHERE expires<?',Date.now()).run();await q(env,'INSERT INTO agenda_drive_oauth_states VALUES(?,?,?,?,?)',await sha(state),u.id,nonce,verifier,Date.now()+600000).run();
+ const state=(mail?'bankmail-':'')+token(),nonce=token(),verifier=token();await q(env,'DELETE FROM agenda_drive_oauth_states WHERE expires<?',Date.now()).run();await q(env,'INSERT INTO agenda_drive_oauth_states VALUES(?,?,?,?,?)',await sha(state),u.id,nonce,verifier,Date.now()+600000).run();
  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))),challenge=btoa(String.fromCharCode(...hash)).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
- const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');url.search=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:env.APP_ORIGIN+'/auth/callback',response_type:'code',scope:'openid email '+driveScope,state,nonce,login_hint:u.email,hd:env.GOOGLE_WORKSPACE_DOMAIN,access_type:'offline',prompt:'consent',code_challenge:challenge,code_challenge_method:'S256'});
+ const url=new URL('https://accounts.google.com/o/oauth2/v2/auth');url.search=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:env.APP_ORIGIN+'/auth/callback',response_type:'code',scope:'openid email '+(mail?gmailScope:driveScope),state,nonce,login_hint:u.email,hd:env.GOOGLE_WORKSPACE_DOMAIN,access_type:'offline',prompt:'consent',code_challenge:challenge,code_challenge_method:'S256'});
  return Response.json({url:url.href},{headers:{'Set-Cookie':cookie(state,600),'Cache-Control':'no-store'}});
 }
 export async function driveCallback(req,env,url,u,verifyIdentity){
@@ -33,11 +44,18 @@ export async function driveCallback(req,env,url,u,verifyIdentity){
  const state=url.searchParams.get('state'),saved=(req.headers.get('cookie')||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('__Host-yg-drive='))?.slice('__Host-yg-drive='.length);
  if(!state||state!==saved)fail(403,'Permintaan koneksi Drive tidak cocok.');
  const row=await q(env,'DELETE FROM agenda_drive_oauth_states WHERE id=? AND user_id=? AND expires>? RETURNING *',await sha(state),u.id,Date.now()).first();if(!row)fail(403,'Permintaan koneksi Drive kedaluwarsa.');
- const redirect=code=>new Response(null,{status:302,headers:{Location:env.APP_ORIGIN+'/?view=agendas&drive='+code,'Set-Cookie':cookie('',0)}});
+ const mail=state.startsWith('bankmail-');
+ const redirect=code=>new Response(null,{status:302,headers:{Location:mail?'https://finance.yayasangambut.org/finance/bank?gmail='+code:env.APP_ORIGIN+'/?view=agendas&drive='+code,'Set-Cookie':cookie('',0)}});
  if(url.searchParams.has('error'))return redirect('cancelled');
  const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:env.APP_ORIGIN+'/auth/callback',grant_type:'authorization_code',code:url.searchParams.get('code')||'',code_verifier:row.verifier})});
  if(!response.ok)fail(401,'Google belum menerima koneksi Drive. Hubungkan kembali.');const t=await response.json(),claims=await verifyIdentity(t.id_token);
  if(claims.nonce!==row.nonce||claims.sub!==u.id||String(claims.email).toLowerCase()!==u.email.toLowerCase()||claims.email_verified!==true||claims.hd!==env.GOOGLE_WORKSPACE_DOMAIN)fail(403,'Pilih akun Direktur yang sama dengan akun staf Anda.');
+ if(mail){
+  if(!String(t.scope||'').split(' ').includes(gmailScope)||!t.refresh_token||u.email.toLowerCase()!==String(env.ADMIN_EMAIL||'').toLowerCase())return redirect('denied');
+  const sealed=await sealToken(env,'bank-gmail:'+u.id,t.refresh_token);
+  await q(env,"INSERT INTO finance_settings(setting_key,setting_value) VALUES('bank_gmail_oauth_v1',?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value",JSON.stringify({owner:u.id,sealed})).run();
+  return redirect('connected');
+ }
  if(!String(t.scope||'').split(' ').includes(driveScope))fail(403,'Izin Google Drive belum diberikan.');
  const root=rootId(env),old=await q(env,'SELECT * FROM agenda_drive_connection WHERE id=1').first();
  if(!t.refresh_token&&(!old||old.user_id!==u.id))fail(400,'Izin penyimpanan otomatis belum tersedia. Hubungkan kembali Google Drive.');
