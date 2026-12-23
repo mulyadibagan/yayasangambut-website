@@ -152,8 +152,25 @@ export function relevantFiles(t,files){
 
 const maxBytes=2500000;
 const imageType=/^image\/(?:jpeg|png|webp)$/i;
+// The bank register may repeat the same project as a label and a suffix.
+function sameMemberMemo(bank,memo){
+ const compact=x=>clean(x).replace(/[^A-Z0-9]/g,'');
+ const parts=clean(bank).split('·');
+ if(parts.length===1)return compact(bank)===compact(memo);
+ if(parts.length!==2)return false;
+ const project=compact(parts[0]),body=compact(parts[1]);
+ return project.length>=3&&/^[A-Z][A-Z0-9]+$/.test(project)&&
+  /^DONASI\s+ANGGOTA\s+\d+[A-Z]?\s+/.test(parts[1].trim())&&
+  compact(parts[1].trim().replace(/^DONASI\s+ANGGOTA\s+\d+[A-Z]?\s+/,''))===project&&
+  body===compact(memo);
+}
 export function checkTransfer(t,v){
  const ref=markers(t).ref;
+ if(v&&typeof v==='object'){
+  const rupiah=String(v.rupiah).replace(/^Rp\.?\s*/i,'');
+  v={...v,account:String(v.account).replace(/[\s-]/g,''),time:String(v.time).replace(/\s+WIB$/i,''),
+   rupiah:/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,00)?$/.test(rupiah)?Number(rupiah.replace(/,00$/,'').replace(/\./g,'')):v.rupiah};
+ }
  const description=clean(v.description);
  const validTime=/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
  if(!t.incoming||t.outgoing||clean(v.status).replace(/!$/,'')!=='TRANSFER BERHASIL'||clean(v.recipient)!=='YAYASAN GAMBUT'||
@@ -164,7 +181,8 @@ export function checkTransfer(t,v){
  if(ref&&ref!==v.reference)return 'Referensi berbeda';
  if(!ref&&!mentions(t,description))return 'Referensi perlu diperiksa';
  const gap=Math.abs(seconds(v.time)-seconds(t.time));
- if(gap<=120&&(ref||t.clue?.kind==='ANGGOTA'&&clean(v.description).replace(/[^A-Z0-9]/g,'')===clean(t.description).replace(/[^A-Z0-9]/g,'')))return 'Isi struk cocok'+(gap?' · selisih '+gap+' detik':'');
+ if(gap<=120&&(ref||t.clue?.kind==='ANGGOTA'&&sameMemberMemo(t.description,v.description)))return 'Isi struk cocok'+(gap?' · selisih '+gap+' detik':'');
+ if(gap<=120&&!ref)return 'Uraian atau kode proyek perlu diperiksa';
  if(v.time!==t.time)return 'Jam struk '+v.time+' berbeda dari mutasi '+t.time;
  return ref?'Isi struk cocok':'Uraian cocok · periksa referensi';
 }
@@ -184,9 +202,10 @@ function improve(bytes){
  }catch{return bytes}
 }
 export async function readTransfer(env,t,mime,bytes){
- const first=await attemptRead(env,t,mime,bytes,1800);
+ const enhance=mime==='image/jpeg'&&t.clue?.kind==='ANGGOTA';
+ const first=await attemptRead(env,t,mime,enhance?improve(bytes):bytes,1800);
  if(first!=='Struk belum terbaca')return first;
- const retry=await attemptRead(env,t,mime,mime==='image/jpeg'?improve(bytes):bytes,3200);
+ const retry=await attemptRead(env,t,mime,!enhance&&mime==='image/jpeg'?improve(bytes):bytes,3200);
  return retry==='Struk belum terbaca'?first:retry;
 }
 async function uniqueMember(env,t){
