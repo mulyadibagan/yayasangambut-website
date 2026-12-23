@@ -8,7 +8,7 @@ type Entry={reference?:string;index:number;date:string;description:string;debit:
 type StaffLine={id:string;name:string;wage:number;position:number;opening:number;allocation:number;paid:number;usage:number;due:number;thr:number;review:boolean;free:number;through:string|null;end?:string};
 type StaffPlan={month:string;rows:StaffLine[];obligation:number;reserve:number;free:number};
 type Audit={gap:number|null;book:number|null;count:number;remaining:number;transfers:{from:string;value:number}[];problems:string[]};
-type Snapshot={evidenceCounts?:Record<string,number>|null;pekanbaruPending?:number;combinedBank?:number;pekanbaruDate?:string;pekanbaruCount?:number;extraSaving?:{date:string;description:string;source:string;amount:number}[];audit?:Audit|null;payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number;bookedAdvance?:number}[]};
+type Snapshot={reviewIndex?:Record<string,string>|null;evidenceCounts?:Record<string,number>|null;pekanbaruPending?:number;combinedBank?:number;pekanbaruDate?:string;pekanbaruCount?:number;extraSaving?:{date:string;description:string;source:string;amount:number}[];audit?:Audit|null;payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number;bookedAdvance?:number}[]};
 export const SavingContext=createContext<Snapshot|null>(null);
 export function useSavingSnapshot(){
  return useRegisterFeed<Snapshot|null>('/finance/bank/api?view=saving-detail',null,true);
@@ -84,28 +84,33 @@ export function LiveStaffSaving(){
 export function RegisterEvidence(){
  const data=useContext(SavingContext);
  const [query,setQuery]=useState('');
+ const [filter,choose]=useState('');
  const journal='/finance/journal?view=rekonsiliasi-bank&mutasi=semua';
  if(!data?.evidenceCounts)return <p><a href={journal}>Periksa bukti di register jurnal</a> · Jumlah tautan belum tersedia.</p>;
  const counts=data.evidenceCounts;
  const rows=data.entries.map(e=>{
   const id=data.asOf.slice(0,4)+':'+e.index;
-  return {...e,id,count:counts[id]};
+  return {...e,id,count:counts[id],review:data.reviewIndex?.[id]||'Status tidak tersedia'};
  });
  const missing=rows.filter(e=>e.count===0);
  const known=rows.filter(e=>e.count>0);
  const hasMatch=(s:string)=>s.toLowerCase().includes(query.trim().toLowerCase());
- const results=rows.filter(e=>hasMatch([e.id,e.date,e.description,e.reference,e.debit,e.credit].join(' '))).reverse();
+ const flagged=rows.filter(e=>e.review==='Tinjau catatan'||e.review==='Versi lama');
+ const results=rows.filter(e=>(!filter||filter===e.review)&&hasMatch([e.id,e.date,e.description,e.reference,e.debit,e.credit].join(' '))).reverse();
  return <section aria-label="Bukti mutasi kedua rekening" style={{padding:'12px 0',overflowWrap:'anywhere'}}>
  <strong>Bukti dan jurnal per rekening</strong>
  <p>Bintaro · {known.length} dari {rows.length} mutasi memiliki tautan. {missing.length>0&&<a href={journal+'&bukti=belum'}>{missing.length} belum tertaut.</a>} {rows.length-known.length-missing.length>0&&'Sebagian ID belum dapat dicocokkan.'}</p>
  <p><a href="/finance/journal/pekanbaru">Pekanbaru · {data.pekanbaruCount??0} mutasi</a> · {data.pekanbaruPending??0} belum tertaut ke jurnal.</p>
- <p>Jumlah tautan tidak menentukan kelengkapan isi bukti. Periksa juga catatan pemeriksaan pada setiap mutasi.</p>
+ <p>{data.audit&&data.audit.gap===0&&!data.audit.problems.length&&data.audit.remaining===0&&data.audit.count===known.length+(data.pekanbaruCount||0)&&known.length===rows.length&&data.pekanbaruCount&&data.pekanbaruPending===0?'Rekonsiliasi bank cocok · '+data.audit.count+' mutasi':'Periksa cakupan rekonsiliasi'} · Catatan dan tautan tidak membuktikan persetujuan isi dokumen.</p>
+ {data.reviewIndex?<><p>Bintaro · {rows.filter(e=>e.review==='Ada catatan').length} dengan catatan lain · {rows.filter(e=>e.review==='Tanpa catatan').length} tanpa catatan · {flagged.length} ditandai untuk ditinjau dari teks atau versi catatan.</p>
+ {flagged.map(e=><p key={e.id}><a href={journal+'&catatan='+encodeURIComponent(e.id)+'#mutasi-'+e.id}>{e.review} · {e.id} · {e.description} · {money(e.credit||e.debit)}</a></p>)}</>:<p>Catatan pemeriksaan belum tersedia.</p>}
  <details><summary>Cari bukti Bintaro dan catatan jurnal</summary>
  <label>Tanggal, uraian, nominal atau nomor cek <input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+ <label>Catatan Bintaro <select value={filter} onChange={e=>choose(e.target.value)}><option value="">Semua</option>{Array.from(new Set(rows.map(e=>e.review))).map(s=><option key={s}>{s}</option>)}</select></label>
  <p>{results.length} mutasi</p>
  {results.map(e=><div key={e.id} style={{padding:'10px 0',borderBottom:'1px solid #cadbd6'}}>
  <a href={journal+'&catatan='+encodeURIComponent(e.id)+'#mutasi-'+e.id}>{e.id} · {e.date} · {e.description}</a>
- <div>{e.credit?'Masuk':'Keluar'} {money(e.credit||e.debit)} · {e.count==null?'Periksa ID':e.count+' tautan'} · Buka bukti dan catatan</div>
+ <div>{e.credit?'Masuk':'Keluar'} {money(e.credit||e.debit)} · {e.count==null?'Periksa ID':e.count+' tautan'} · {e.review} · Buka bukti dan catatan</div>
  </div>)}</details></section>;
 }
 

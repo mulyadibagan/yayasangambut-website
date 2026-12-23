@@ -413,6 +413,23 @@ const bankNotePrefix = 'journal_bank_note:';
 const bankNoteFilters = ['sampai', 'mutasi', 'cari', 'bulan', 'bukti'];
 
 
+export async function bankReviewIndex(env,history){
+ const notes=await readBankNotes(env),groups=new Map();
+ for(const row of history.rows){
+  const id=bankIdentity(row.id);
+  if(!id||!id.startsWith(history.coverage.at(-1).year+':'))continue;
+  if(!groups.has(id))groups.set(id,[]);
+  groups.get(id).push(row);
+ }
+ return Object.fromEntries(Array.from(groups,([id,rows])=>{
+  const signature=bankNoteSignature(rows);
+  const records=notes.get(id)||[];
+  const current=records.filter(n=>n.signature===signature).sort((a,b)=>b.at.localeCompare(a.at));
+  if(!current.length)return [id,records.length?'Versi lama':'Tanpa catatan'];
+  const open=/belum (?:dapat diperiksa|lengkap|ditemukan|tersedia|cocok|diterima)|perlu konfirmasi/i.test(current[0].text);
+  return [id,open?'Tinjau catatan':'Ada catatan'];
+ }));
+}
 async function readBankNotes(env) {
   const {results} = await env.DB.prepare(
     "SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' ORDER BY setting_key"
@@ -1070,6 +1087,17 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     const status = matched ? 'Cocok dengan jurnal'
       : row.dateIssue || !row.date || matches.length ? 'Perlu verifikasi' : 'Belum tertaut ke jurnal';
     if (matched) addMatchedDocuments(row.documents,matches,url);
+    if(matched&&notes?.get(row.id)){
+      const sig=bankNoteSignature(row.allocations);
+      for(const n of notes.get(row.id)){
+        if(n.signature!==sig||!n.at||!/^Pembaruan verifikasi .*Salinan final .*telah diperiksa\./i.test(n.text)||!financeOwner({role:'admin',email:n.by}))continue;
+        for(const [,file] of String(n.text).matchAll(/https:\/\/drive\.google\.com\/file\/d\/([\w-]{20,100})\/view(?=$|[\s?#])/g)){
+          const path='/file/d/'+file+'/view';
+          if([...row.documents.keys()].some(h=>URL.parse(h)?.pathname===path))continue;
+          addBankDocument(row.documents,{url:'https://drive.google.com'+path,label:'Dokumen catatan pemeriksaan · '+n.at.slice(0,10)},url);
+        }
+      }
+    }
     return {...row, matched, status, matches};
   });
   const remaining = rows.filter(row => !row.matched);
@@ -1300,7 +1328,7 @@ export async function bankSummary(env,history,snapshot){
   if(!year)throw Error('Periode Mandiri belum tersedia.');
   const opening=await repaymentSetting(env,'journal_opening_active:'+year);
   return bankReconciliation(history,opening?JSON.parse(opening):null,
-    entries,[],new URL('https://finance.yayasangambut.org/finance/journal'),null,true);
+    entries,[],new URL('https://finance.yayasangambut.org/finance/journal'),await readBankNotes(env).catch(()=>null),true);
 }
 // Derive the analytical posting from the original transfer only.
 export function arcCloseoutJournal(closing,existing=[]){
