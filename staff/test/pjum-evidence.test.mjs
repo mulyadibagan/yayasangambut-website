@@ -160,3 +160,11 @@ test('parallel margin read never substitutes a serial or writes a report',async(
   assert.equal(result.vendor_reference,'1234');assert.equal(result.date,'2026-12-25');
  }
 });
+
+test('explicit beneficiary outranks institutional header and blank labelled names remain unresolved',async()=>{
+ const {receiptPayee}=await import('../src/pjum-evidence.mjs');
+ const header={document_type:'lodging',merchant_name:'Organisation',recipient:'Organisation',has_paid_to:true};
+ assert.equal(receiptPayee({...header,paid_to:'Nama Penerima (Bendahara Unit)'}),'Nama Penerima');
+ assert.equal(receiptPayee({...header,paid_to:'  '}),null);
+ assert.equal(receiptPayee({...header,has_paid_to:false}),'Organisation');
+});
