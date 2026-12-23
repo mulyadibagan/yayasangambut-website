@@ -23,7 +23,7 @@ import {sendPayrollNotifications} from './payroll-notifications.mjs';
 import {signatureRoute} from './document-signature.mjs';
 import {invoiceRoute} from './invoices.mjs';
 import {calendarApi,calendarCallback,syncCalendars} from './google-calendar.mjs';
-import {driveCallback} from './agenda-drive.mjs';
+import {driveCallback,driveConnect} from './agenda-drive.mjs';
 import {assetApi} from './assets.mjs';
 import {financeOwner,financeDashboardAccess,aprilCashAccess} from './finance-access.mjs';
 import {aprilProjectCashRoute} from './april-project-cash.mjs';
@@ -256,6 +256,13 @@ async function api(req,env,url,u){
 async function route(req,env,ctx){
   const url=new URL(req.url);
   if(url.origin!==env.APP_ORIGIN)fail(403,'Alamat dashboard tidak sesuai konfigurasi.');
+  if(url.pathname==='/bank-gmail-connect'&&req.method==='GET'&&url.origin==='https://staff.yayasangambut.org'){
+    const director=await session(req,env);
+    if(!financeOwner(director)||!taskDirector(director,env))fail(403,'Hanya Direktur.');
+    const start=await driveConnect(env,director,true);
+    const {url:location}=await start.json();
+    return new Response(null,{status:302,headers:{Location:location,'Set-Cookie':start.headers.get('Set-Cookie'),'Cache-Control':'no-store'}});
+  }
   // Browser favicon requests must resolve to an image, including before login.
   if(['/favicon.ico','/favicon.png','/apple-touch-icon.png','/finance/favicon.svg','/finance/logo-yayasan-gambut.png','/finance/og.png','/finance/favicon.ico','/finance/favicon.png','/finance/apple-touch-icon.png'].includes(url.pathname)){
     const icon=await env.ASSETS.fetch(new Request(env.APP_ORIGIN+'/brand/yayasan-gambut-logo.png', {method:req.method==='HEAD'?'HEAD':'GET'}));
