@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useMemo,useState,type FormEvent} from 'react';
+import {useEffect,useMemo,useState,useRef,type FormEvent} from 'react';
 import baselineHistory from './finance-history.json';
 import {useLiveBankHistory} from './live-bank';
 import {projectReceiptDonor,summarize,summarizeProjectReceipts} from './finance-history-policy.js';
@@ -39,6 +39,19 @@ type ReceiptRow={year:string;project:string;credit:number;rawDate:string;referen
 export function ProjectIncomeSummary({full=false}:{full?:boolean}){
  const source=useLiveBankHistory(baselineHistory);
  const [year,setYear]=useState(full?'':source.coverage.at(-1)?.year||'');
+ const panel=useRef<HTMLElement>(null);
+ useEffect(()=>{
+  const heading=panel.current?.closest('.multi-year')?.querySelector('.section-intro p');
+  if(!heading||full)return;
+  const sync=()=>{
+   const selected=heading.textContent?.match(/\b20\d{2}\b/)?.[0];
+   if(selected){setYear(selected);setProject('');}
+  };
+  sync();
+  const watch=new MutationObserver(sync);
+  watch.observe(heading,{characterData:true,childList:true,subtree:true});
+  return ()=>watch.disconnect();
+ },[full]);
  const [project,setProject]=useState('');
  const [archive,setArchive]=useState<ReceiptRow[]>([]);
  const [canEdit,setCanEdit]=useState(false);
@@ -96,7 +109,7 @@ export function ProjectIncomeSummary({full=false}:{full?:boolean}){
   }catch(error){setMessage(error instanceof Error?error.message:'Histori gagal disimpan.');}
   finally{setSaving(false);}
  }
- return <section className="history-panel project-receipts" id="penerimaan-proyek" aria-labelledby="project-income-title">
+ return <section ref={panel} className="history-panel project-receipts" id="penerimaan-proyek" aria-labelledby="project-income-title">
   <div className="history-section-title project-receipts-header">
    <div><h2 id="project-income-title">Penerimaan proyek</h2>
     <strong className="project-receipts-total">{money(report.incoming)}</strong>
