@@ -173,3 +173,12 @@ test('retry unreadable transfer once and preserve conflicting references',async(
  assert.equal(await readTransfer(env,task,'image/webp',Buffer.from('abc')),'Referensi berbeda');
  assert.equal(calls,2);
 });
+
+test('bank project label must agree with the full member receipt and cannot relax amount or time',()=>{
+ const bank=ticket('BTR','2026:1',{...row,credit:125000,description:'SPM-CLS · Donasi Anggota 122 SPMCLS',reference:'MCLS',time:'14:10:02'});
+ const proof={status:'Transfer Berhasil!',recipient:'YAYASAN GAMBUT',account:'0000000008440',date:row.date,time:'14:08:19 WIB',rupiah:'Rp 125.000',reference:'1234567890123456789',description:'Donasi Anggota 122 SPM CLS'};
+ assert.match(checkTransfer(bank,proof),/^Isi struk cocok · selisih 103 detik$/);
+ for(const patch of [{description:'Donasi Anggota 122 RESTO'},{description:'Donasi Anggota 123 SPMCLS'},{time:'14:08:01'},{rupiah:125001},{account:'0000000009894'}])
+  assert.doesNotMatch(checkTransfer(bank,{...proof,...patch}),/^Isi struk cocok/);
+ assert.doesNotMatch(checkTransfer({...bank,description:'RESTO · Donasi Anggota 122 SPMCLS'},proof),/^Isi struk cocok/);
+});
