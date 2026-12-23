@@ -182,3 +182,35 @@ test('bank project label must agree with the full member receipt and cannot rela
   assert.doesNotMatch(checkTransfer(bank,{...proof,...patch}),/^Isi struk cocok/);
  assert.doesNotMatch(checkTransfer({...bank,description:'RESTO · Donasi Anggota 122 SPMCLS'},proof),/^Isi struk cocok/);
 });
+
+import {reviewIdentity,seedReviews,scanEvidence} from '../src/bank-evidence.mjs';
+test('two requested checks persist once across scheduled retries without posting to either register',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT)");
+ const env={DB:{prepare(sql){const stmt=db.prepare(sql);return {all:()=>({results:stmt.all()}),bind(...args){return {first:()=>stmt.get(...args),run:()=>stmt.run(...args),all:()=>({results:stmt.all(...args)})}}}}}};
+ const entries=Array.from({length:160},(_,i)=>({...row,source:undefined,date:row.date+' '+row.time,index:i,credit:100+i,balance:1000+i}));
+ const bank=JSON.stringify({closing:{entries},coverage:[{year:2026}],rows:entries.map((_,i)=>({id:'2026:'+i,date:row.date}))});
+ const local=JSON.stringify({rows:[row]});
+ const put=db.prepare('INSERT INTO finance_settings VALUES(?,?)');
+ put.run('finance_bank_history_v1',bank);put.run('pku_statement_v1',local);put.run('journal_bank_posting:existing','untouched');
+ const main=ticket('BTR','2026:111',{...entries[111],date:row.date,source:undefined});
+ const targets={BTR:reviewIdentity(main),PKU:reviewIdentity(p)};
+ await seedReviews(env,targets);await seedReviews(env,targets);
+ let calls=0;
+ const inspect=async(e,current)=>{calls++;return {receiptMatch:true,status:'Cocok',hits:[{url:'archived'}]}};
+ await scanEvidence(env,1000,inspect);await seedReviews(env,targets);await scanEvidence(env,2000,inspect);
+ assert.equal(calls,2);
+ const report={rows:[main,p].map(x=>({...x,status:'Cocok dengan jurnal'})),checks:{BTR:0,PKU:0}};
+ await attachReviews(env,report,true);
+ assert.ok(report.rows.every(r=>r.review.confirmed&&r.review.checked===1000));
+ assert.equal(db.prepare("SELECT count(*) n FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*'").get().n,2);
+ assert.deepEqual(db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key NOT GLOB 'bank_verify_v1:*' ORDER BY setting_key").all().map(r=>r.setting_value),[bank,'untouched',local]);
+ const next={...row,key:'new',credit:200,source:'JV-NEXT'};
+ const revised=JSON.stringify({rows:[row,next]});
+ db.prepare("UPDATE finance_settings SET setting_value=? WHERE setting_key='pku_statement_v1'").run(revised);
+ const job=ticket('PKU','PKU:new',{...next,source:null});
+ for(const n of [1,0])assert.equal(queueEvidence(env,[job],'pku_statement_v1',revised).run().changes,n);
+ await scanEvidence(env,3000,async(e,current)=>{assert.equal(current.source,'JV-NEXT');return inspect(e,current)});
+ assert.equal(calls,3);
+ db.close();
+});
