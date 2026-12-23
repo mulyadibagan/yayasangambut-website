@@ -1,3 +1,4 @@
+import {restoreTime,statementTime,originalRole} from './statement-clock.mjs';
 import {createHash} from 'node:crypto';
 import jpeg from 'jpeg-js';
 import {Buffer} from 'node:buffer';
@@ -91,6 +92,18 @@ async function mailbox(env,t){
  }));
 }
 // Only follow links already stored for this bank row. Never promote them to statement matches.
+export function classifyArchive(t,meta){
+ if(meta.trashed)return 'unavailable';
+ const role=originalRole(t,meta.sha256Checksum);
+ if(role)return role;
+ const name=clean(meta.name).replace(/[_-]+/g,' ');
+ if(/\b(DRAFT|DRAF|BATAL|VOID)\b/.test(name))return 'unavailable';
+ if(/\b(PJUM[A-Z0-9]*|SPK|PKS|AUDITED FINANCIAL STATEMENTS|LAPORAN|KONTRAK)\b/.test(name))return 'support';
+ if(/\b(ACC STATEMENT|REKENING KORAN)\b/.test(name))return 'statementCandidate';
+ if(/\b(RECEIPT|BUKTI|STRUK|TRANSFER)\b/.test(name)&&imageType.test(meta.mimeType))return 'image';
+ return 'unknown';
+}
+const archiveLabels={receipt:'Struk asli cocok dengan rekening koran',statement:'Rekening koran asli cocok',support:'Dokumen pendamping',statementCandidate:'Rekening koran · periksa',image:'Bukti transfer · periksa',unavailable:'Arsip tidak aktif · periksa',unknown:'Arsip mutasi · periksa'};
 async function archived(env,t){
  if(t.account!=='BTR'||!/^\d{4}:\d+$/.test(t.id))return [];
  const notes=await env.DB.prepare("SELECT json_extract(setting_value,'$.text') AS txt FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' AND json_extract(setting_value,'$.bankId')=? ORDER BY setting_key DESC LIMIT 20").bind(t.id).all();
@@ -101,7 +114,22 @@ async function archived(env,t){
    docs.push({source:m[1]?'Email':'Drive',name:'Arsip mutasi · periksa',linked:true,text:'',url:m[1]?'https://mail.google.com/mail/u/0/#all/'+m[1]:'https://drive.google.com/open?id='+m[2]});
   }
  }
- return docs;
+ const unique=[...new Map(docs.map(x=>[x.url,x])).values()];
+ if(t.historical||statementTime(t)){
+  const links=unique.filter(d=>d.source==='Drive');
+  if(links.length){
+   const {access}=await driveAccess(env);
+   for(const d of links.slice(0,8)){
+    const id=new URL(d.url).searchParams.get('id');
+    try{
+     const meta=await google(access,'/drive/v3/files/'+id+'?supportsAllDrives=true&fields=trashed,name,mimeType,sha256Checksum');
+     d.role=classifyArchive(t,meta);
+     d.name=archiveLabels[d.role];
+    }catch{d.role='unavailable';d.name=archiveLabels.unavailable}
+   }
+  }
+ }
+ return unique;
 }
 export function gmailSearch(t){
  const {ref,amounts}=markers(t);
@@ -216,7 +244,7 @@ async function uniqueMember(env,t){
  const year=history.coverage.at(-1).year;
  const matches=history.closing.entries.map((r,i)=>({r,id:year+':'+(r.index??i)}))
   .filter(({r})=>sen(r.credit)===t.incoming&&mentions(t,clean(r.description)));
- return matches.length===1&&matches[0].id===t.id&&matches[0].r.date.includes(t.time)&&
+ return matches.length===1&&matches[0].id===t.id&&(matches[0].r.date.includes(t.time)||statementTime(t)===t.time)&&
   history.rows.some(r=>(r.id===t.id||r.id.startsWith(t.id+':'))&&r.date===t.date);
 }
 // Validate both exact Drive objects against the private originals for this posted donation.
@@ -299,8 +327,10 @@ export async function directMail(env,t,connect=bankMailboxToken,request=fetch){
    }
    if(mentions(t,clean(p.filename))||ref&&p.filename.includes(ref)||/bukti|receipt|transfer|livin|mutasi|rekening koran|kuitansi|kwitansi|pencairan/i.test(p.filename))matches.push(p);
   }
-  if(matches.length>1)partial=true;
-  const p=matches.find(x=>mentions(t,clean(x.filename))||ref&&x.filename.includes(ref))||matches[0];
+  const specific=matches.filter(x=>mentions(t,clean(x.filename))||ref&&token(clean(x.filename),ref));
+  const selected=specific.length?specific:matches;
+  if(selected.length>1)partial=true;
+  const p=selected[0];
   if(!p)continue;
   const doc={source:'Email',text:p.filename,name:p.filename.slice(0,110),linked:true,url:'https://mail.google.com/mail/u/0/#all/'+id};
   docs.push(doc);
@@ -369,15 +399,32 @@ export async function inspectSources(env,t){
  if(archive.status==='rejected')errors.push('Arsip');
  if(mail.status==='rejected'||mail.value.length>=201)errors.push('Email');
  if(files.status==='rejected'||files.value.partial)errors.push('Drive');
- const result=decide(t,[...(direct.value?.docs||[]),...(files.value?.docs||[]),...(mail.value||[]),...(archive.value||[])],errors);
+ const archivedDocs=archive.value||[];
+ const all=[...(direct.value?.docs||[]),...(files.value?.docs||[]),...(mail.value||[]),...archivedDocs];
+ const result=decide(t,all,errors);
+ const roles=new Map(archivedDocs.filter(d=>d.role).map(d=>[d.url,d.role]));
+ for(const hit of result.hits){
+  const role=roles.get(hit.url);
+  if(role)hit.name=archiveLabels[role];
+ }
  if(direct.value?.missing)result.errors=[...errors,'Gmail belum terhubung'];
  const readings=result.hits.filter(x=>x.reading);
  if(readings.length){
   const paired=files.value?.paired&&result.hits.length===2;
-  const member=result.hits.length<=2&&!markers(t).ref&&readings[0].source==='Email'&&result.hits.every(x=>x===readings[0]||x.name==='Arsip mutasi · periksa')&&await uniqueMember(env,t).catch(()=>false);
+  const member=(t.historical||result.hits.length<=2)&&!markers(t).ref&&readings[0].source==='Email'&&result.hits.every(x=>x===readings[0]||['support','receipt','statement'].includes(roles.get(x.url))||(!t.historical&&x.name==='Arsip mutasi · periksa'))&&await uniqueMember(env,t).catch(()=>false);
   const matched=readings.length===1&&matchedText(readings[0].reading)&&!result.errors.length&&(paired||member||markers(t).ref&&result.hits.length===1&&!t.source?.startsWith('JV-DON-'));
   result.status=matched?(paired?'Struk dan kuitansi cocok':readings[0].reading):readings.length===1&&!matchedText(readings[0].reading)?readings[0].reading:'Periksa dokumen pendamping';
   result.receiptMatch=!!matched;
+ }
+ const independent=archivedDocs.filter(d=>d.role==='receipt');
+ if(independent.length===1&&statementTime(t)===t.time&&!result.errors.length&&
+    all.every(d=>['receipt','support','statement'].includes(roles.get(d.url))||matchedText(d.reading))&&
+    readings.every(d=>matchedText(d.reading))){
+  result.status='Struk asli dan rekening koran cocok';
+  result.receiptMatch=true;
+ }
+ if(new Set(all.map(d=>d.url)).size>5&&result.hits.length===5){
+  result.receiptMatch=false;result.status='Periksa bukti tambahan';
  }
  return {...result,gmail:gmailSearch(t),checked:Date.now()};
 }
@@ -396,7 +443,7 @@ function registerTickets(account,data){
  const year=data.coverage.at(-1).year,dates=new Map(data.rows.map(r=>[r.id.split(':').slice(0,2).join(':'),r.date]));
  return data.closing.entries.map((r,i)=>{
   const id=year+':'+(r.index??i);
-  return ticket(account,id,{...r,source:undefined,date:dates.get(id),time:r.date.match(/\d\d:\d\d:\d\d/)?.[0]||'00:00:00'});
+  return restoreTime(ticket(account,id,{...r,source:undefined,date:dates.get(id),time:r.date.match(/\d\d:\d\d:\d\d/)?.[0]||'00:00:00'}));
  });
 }
 export async function seedReviews(env,targets=requested){
@@ -432,10 +479,24 @@ export async function seedBintaro(env,anchor=requested.BTR){
  const result=await queueEvidence(env,items,register,row.setting_value).run();
  return result.meta?.changes??result.changes;
 }
+// Rewrite only queued evidence snapshots, never a bank, journal or project row.
+export async function refreshClocks(env){
+ const rows=(await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:BTR:2026:*' AND json_extract(setting_value,'$.time')='00:00:00'").all()).results;
+ const changes=[];
+ for(const row of rows){
+  const old=JSON.parse(row.setting_value),current=restoreTime(old);
+  if(current===old||!old.historical||row.setting_key!==prefix+'BTR:'+old.id)continue;
+  const next={...current,next:0,attempt:0,previousCheck:old.checked};
+  delete next.checked;delete next.result;
+  changes.push(env.DB.prepare('UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?').bind(JSON.stringify(next),row.setting_key,row.setting_value));
+ }
+ if(changes.length)await env.DB.batch(changes);
+}
 export async function scanEvidence(env,now=Date.now(),inspect=inspectSources){
  await seedReviews(env).catch(()=>console.warn('Bank review backfill pending'));
  await seedBintaro(env).catch(()=>console.warn('Bintaro history scan pending'));
- const jobs=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*' AND json_extract(setting_value,'$.next')<=? ORDER BY CASE WHEN json_extract(setting_value,'$.next')=0 AND json_extract(setting_value,'$.historical') IS NULL THEN 0 ELSE 1 END,json_extract(setting_value,'$.next'),setting_key LIMIT 2").bind(now).all();
+ await refreshClocks(env);
+ const jobs=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*' AND json_extract(setting_value,'$.next')<=? ORDER BY CASE WHEN json_extract(setting_value,'$.next')=0 AND json_extract(setting_value,'$.historical') IS NULL THEN 0 ELSE 1 END,json_extract(setting_value,'$.next'),CASE WHEN json_extract(setting_value,'$.previousCheck') IS NOT NULL THEN 0 ELSE 1 END,setting_key LIMIT 2").bind(now).all();
  for(const job of jobs.results){
   const t=JSON.parse(job.setting_value);
   const register=registers[t.account];
@@ -444,7 +505,7 @@ export async function scanEvidence(env,now=Date.now(),inspect=inspectSources){
   const current=registerTickets(t.account,JSON.parse(row.setting_value)).find(r=>r.id===t.id);
   const attempt=t.attempt+1;
   const valid=current&&same(current,t)&&(!t.historical||clean(current.description)===clean(t.description))&&(!t.requestedReview||reviewIdentity(current)===t.requestedReview);
-  const result=valid?await inspect(env,current).catch(()=>({status:'Pemeriksaan tertunda',errors:['Sumber']})):{status:'Mutasi berubah · periksa ulang'};
+  const result=valid?await inspect(env,{...current,historical:t.historical}).catch(()=>({status:'Pemeriksaan tertunda',errors:['Sumber']})):{status:'Mutasi berubah · periksa ulang'};
   const next=t.historical&&!result.errors?.length?Number.MAX_SAFE_INTEGER:now+(result.verified||result.receiptMatch?7*86400000:Math.min(86400000,300000*2**Math.min(attempt,9)));
   const saved={...t,...(valid?current:{}),result,checked:now,next,attempt};
   await env.DB.prepare('UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=? AND EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)')
@@ -457,6 +518,7 @@ export async function attachReviews(env,report,owner){
  for(const r of report.rows){
   const t=byId.get(r.account+':'+r.id);
   if(!t)continue;
+  if(t.historical&&t.time==='00:00:00'&&restoreTime(t).time===r.time&&r.time!==t.time&&same(restoreTime(t),r)){r.review={status:'Jam bank dipulihkan · menunggu verifikasi ulang'};continue}
   if(!same(r,t)||(t.historical||t.result?.receiptMatch)&&((r.source||'')!==(t.source||'')||clean(r.description)!==clean(t.description))){r.review={status:'Mutasi berubah · periksa ulang'};continue}
   const result=t.result||{status:'Menunggu pemeriksaan otomatis'};
   const ok=r.status==='Cocok dengan jurnal'&&report.checks[r.account]===0;
@@ -482,7 +544,7 @@ export async function verifiedFiles(env,history,local=[]){
   }else if(t.account==='PKU'){
    r=local.find(v=>'PKU:'+v.key===t.id&&v.source);
   }
-  if(r&&same(ticket(t.account,t.id,r),t))out.set(t.id,file);
+  if(r&&same(restoreTime(ticket(t.account,t.id,r)),t))out.set(t.id,file);
  }
  return out;
 }

@@ -1,3 +1,4 @@
+import {restoreTime} from './statement-clock.mjs';
 const cents=x=>Math.round(Number(x)*100);
 const base=id=>id?.split(':').slice(0,2).join(':');
 export function unifiedBank(history,statement,entries,journal){
@@ -11,10 +12,10 @@ export function unifiedBank(history,statement,entries,journal){
  const main=history.closing.entries.map((r,i)=>{
   const id=year+':'+(r.index??i),parts=groups.get(id);
   if(!parts?.length)throw Error('Alokasi tidak ditemukan '+id);
-  return {account:'BTR',id,date:parts[0].date,time:r.date.match(/\d\d:\d\d:\d\d/)?.[0]||'00:00:00',
+  return restoreTime({account:'BTR',id,date:parts[0].date,time:r.date.match(/\d\d:\d\d:\d\d/)?.[0]||'00:00:00',
    description:r.description,reference:r.reference,incoming:cents(r.credit),outgoing:cents(r.debit),balance:cents(r.balance),
    projects:parts.map(p=>p.project),allocations:parts.map(p=>[p.project,p.credit-p.debit]),
-   status:links.get(id)||'Periksa jurnal',evidence:journal.evidenceCounts[id]};
+   status:links.get(id)||'Periksa jurnal',evidence:journal.evidenceCounts[id]});
  });
  const byId=new Map(main.map(r=>[r.id,r])),seen=new Set(),sources=new Set();
  const local=statement.map(r=>{
