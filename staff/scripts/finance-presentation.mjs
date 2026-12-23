@@ -95,7 +95,7 @@ export async function applyFinancePresentation(root){
   if(name==='salary-balance-enhancer.tsx')source=compactSalaryTable(source);
   const prepared=replaceProjectIncomeCard(professionalCopy(source));
   const register=prepared.replace("import {ProjectIncomeSummary} from './finance-history-report';","import {ProjectIncomeSummary} from './finance-history-report';\nimport UnifiedBank from './unified-bank';")
-   .replace('<ProjectIncomeSummary />','<><UnifiedBank /><h3>Rincian historis Bintaro •8440</h3><ProjectIncomeSummary /></>');
+   .replace('<ProjectIncomeSummary />','<><UnifiedBank /><h3>Arsip penerimaan dan rincian historis</h3><ProjectIncomeSummary /></>');
   await writeFile(resolve(app,name),register);
  }
  const after=await fingerprint(root);

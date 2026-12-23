@@ -1,15 +1,18 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 type Row={account:string,id:string,date:string,time:string,reference:string,description:string,incoming:number,outgoing:number,balance:number,projects:string[],allocations?:[string,number][],source?:string,pair?:string,status:string,evidence?:number};
 const names:Record<string,string>={ALL:'Semua Rekening',BTR:'Bintaro •8440',PKU:'Pekanbaru •9894',TR:'Transfer Internal'};
 const money=(n:number)=>'Rp '+(n/100).toLocaleString('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
 const flow=(r:Row)=>r.incoming-r.outgoing;
 const total=(rows:Row[],fn:(r:Row)=>number)=>rows.reduce((n,r)=>n+fn(r),0);
 export default function UnifiedBank(){
+ const anchor=useRef<HTMLDivElement>(null);
+ const [archive,skip]=useState(false);
  const [checks,audit]=useState<Record<string,number|null>>({});
  const [data,set]=useState<Row[]|null>(null),[error,fail]=useState(false),[version,reload]=useState(0);
  const [tab,choose]=useState('ALL'),[start,from]=useState(''),[end,to]=useState(''),[query,search]=useState(''),[project,pick]=useState(''),[kind,type]=useState(''),[status,check]=useState('');
  useEffect(()=>{
+  if(anchor.current?.closest('.multi-year')){skip(true);return}
   const controller=new AbortController();
   const refresh=()=>reload(v=>v+1);
   window.addEventListener('focus',refresh);
@@ -20,8 +23,9 @@ export default function UnifiedBank(){
   }).catch(()=>{if(!controller.signal.aborted)fail(true)});
   return ()=>{controller.abort();window.removeEventListener('focus',refresh)};
  },[version]);
+ if(archive)return null;
  if(error)return <p role="alert">Register belum dapat diverifikasi. <button type="button" onClick={()=>{fail(false);set(null);reload(v=>v+1)}}>Coba lagi</button></p>;
- if(!data)return <p>Memeriksa kedua rekening…</p>;
+ if(!data)return <div ref={anchor}>Memeriksa kedua rekening…</div>;
  const both=tab==='ALL'||tab==='TR';
  const accounts=both?['BTR','PKU']:[tab];
  const base=data.filter(r=>accounts.includes(r.account));
@@ -43,7 +47,7 @@ export default function UnifiedBank(){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.map(l=>l.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='Mandiri-'+tab+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
  }
  return <section className="yg-mutations">
- <style>{'.yg-mutations{background:white;color:#153f39;padding:16px;border:1px solid #cdded8;border-radius:14px;min-width:0;max-width:100%;box-sizing:border-box}.yg-mutations nav,.yg-mutations header{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.yg-mutations button[aria-pressed=true]{background:#11574c;color:white}.yg-mutations header div{flex:1;padding:12px;background:#eef6f3;border-radius:8px}.yg-mutations strong{display:block;white-space:nowrap}.yg-mutations td,.yg-mutations th{padding:9px;text-align:left;border-bottom:1px solid #dbe7e4;font-size:13px}.yg-mutations a{text-decoration:underline}.yg-mutations input,.yg-mutations select{max-width:100%;padding:6px}@media print{.yg-mutations nav{display:none}.yg-mutations article{overflow:visible!important;max-height:none!important}}'}</style>
+ <style>{'.archive-section:not(.multi-year):has(> .yg-mutations) > .section-intro h2::before{content:"Bintaro •8440 · "} .archive-section:not(.multi-year):has(> .yg-mutations) > .section-intro h2{font-size:1rem}.yg-mutations{background:white;color:#153f39;padding:16px;border:1px solid #cdded8;border-radius:14px;min-width:0;max-width:100%;box-sizing:border-box}.yg-mutations nav,.yg-mutations header{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.yg-mutations button[aria-pressed=true]{background:#11574c;color:white}.yg-mutations header div{flex:1;padding:12px;background:#eef6f3;border-radius:8px}.yg-mutations strong{display:block;white-space:nowrap}.yg-mutations td,.yg-mutations th{padding:9px;text-align:left;border-bottom:1px solid #dbe7e4;font-size:13px}.yg-mutations a{text-decoration:underline}.yg-mutations input,.yg-mutations select{max-width:100%;padding:6px}@media print{.yg-mutations nav{display:none}.yg-mutations article{overflow:visible!important;max-height:none!important}}'}</style>
  <h2>Mutasi rekening · {names[tab]}</h2>
  <nav>{Object.entries(names).map(([k,v])=><button type="button" key={k} aria-pressed={tab===k} onClick={()=>{choose(k);pick('');type('');check('');search('')}}>{v}</button>)}</nav>
  <p>Selisih saldo terakhir terhadap buku besar · {accounts.map(a=>names[a]+' '+(checks[a]==null?'belum terverifikasi':money(checks[a] as number))).join(' · ')}</p>
