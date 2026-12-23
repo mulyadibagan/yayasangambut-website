@@ -49,3 +49,44 @@ test('references in attachment names suggest candidates only and reject other re
  const check=ticket('PKU','PKU:one',{...row,description:'CK 699039-UM GEC'});
  assert.equal(decide(check,[{...mail,text:'Pencairan 00699039.pdf'}]).hits.length,1);
 });
+
+import {descendants,relevantFiles,gmailSearch} from '../src/bank-evidence.mjs';
+test('nested folders, pagination, cycles and shortcuts stay inside archive',async()=>{
+ const root='root123456789',child='child123456789',folder='application/vnd.google-apps.folder';
+ const pages=[{files:[{id:child,name:'folder',mimeType:folder}],nextPageToken:'next'},{files:[{id:'shortcut123456',mimeType:'application/vnd.google-apps.shortcut'}]},{files:[{id:root,mimeType:folder},{id:'file123456789',name:'receipt'}]}];
+ const result=await descendants(root,'false',async(q,page)=>{
+  if(pages.length===2)assert.equal(page,'next');
+  if(pages.length===1)assert.ok(q.includes(child));
+  return pages.shift();
+ });
+ assert.deepEqual(result.files.map(x=>x.id),['file123456789']);
+ assert.equal(result.partial,false);
+ assert.equal((await descendants(root,'false',async()=>({nextPageToken:'more'}))).partial,true);
+});
+test('indexed unrelated image is rejected, latest donation version is review only',()=>{
+ const task={...p,source:'JV-DON-abcd1234-1234'};
+ const files=['proof-abcd1234-photo.webp','receipt-public-v2-abcd1234-doc_v1.pdf','receipt-public-v2-abcd1234-doc_v2.pdf','settlement-other.jpg'].map((name,i)=>({id:String(i),name}));
+ const hits=decide(task,relevantFiles(task,files).map(f=>({...f,source:'Drive',text:f.name,url:f.id,indexed:true})));
+ assert.deepEqual(hits.hits.map(h=>h.url),['0','2']);
+ assert.equal(hits.verified,false);
+ assert.ok(decodeURIComponent(gmailSearch(ticket('BTR','2026:1',{...row,description:'Donasi Anggota 122'}))).includes('Donasi ANGGOTA 122'));
+});
+
+import {inspectSources} from '../src/bank-evidence.mjs';
+test('historical email and bank archive resolve to one hit, no writes or confirmation on missing Drive',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT); CREATE TABLE finance_email_candidates(message_id,subject,title,notes,attachments_json); INSERT INTO finance_settings VALUES('other','not json')");
+ const url='https://mail.google.com/mail/u/0/#all/abcdef1234567890';
+ const put=db.prepare('INSERT INTO finance_settings VALUES(?,?)');
+ put.run('journal_bank_note:a',JSON.stringify({bankId:b.id,text:url}));
+ put.run('finance_bank_history_v1',JSON.stringify({rows:[{id:b.id+':1',evidence:[{url}]}]}));
+ db.prepare('INSERT INTO finance_email_candidates VALUES(?,?,?,?,?)').run('abcdef1234567890','Re: Laporan',null,null,'Receipt Donasi Anggota 122 SPM CLS.jpg');
+ const env={DB:{prepare(sql){assert.match(sql,/^SELECT /);return {bind(...args){return {all:()=>({results:db.prepare(sql).all(...args)})}}}}}};
+ for(let i=0;i<2;i++){
+  const result=await inspectSources(env,ticket('BTR',b.id,{...row,description:'Donasi Anggota 122'}));
+  assert.deepEqual(result.errors,['Drive']);
+  assert.deepEqual(result.hits.map(x=>x.url),[url]);
+  assert.equal(result.verified,false);
+ }
+ db.close();
+});

@@ -22,7 +22,7 @@ function mentions(t,s){
  return words.some((w,i)=>w==='DONASI'&&words[i+1]===key.kind&&words[i+2]===key.number);
 }
 export function ticket(account,id,r){
- return {account,id,clue:clue(r.description),date:r.date,time:r.time,reference:clean(r.reference),incoming:sen(r.credit),outgoing:sen(r.debit),balance:sen(r.balance),next:0,attempt:0};
+ return {account,id,source:r.source,clue:clue(r.description),date:r.date,time:r.time,reference:clean(r.reference),incoming:sen(r.credit),outgoing:sen(r.debit),balance:sen(r.balance),next:0,attempt:0};
 }
 // The caller appends this operation to the import transaction. No journal writes.
 export function queueEvidence(env,items,register,snapshot){
@@ -72,8 +72,8 @@ export function decide(t,docs,errors=[]){
  for(const doc of docs){
   const s=clean(doc.text);
   const exact=doc.source==='Drive'&&statementMatch(t,doc.text);
-  if(!exact&&!doc.indexed&&!mentions(t,s)&&!(ref&&token(s,ref))&&!(dates.some(d=>s.includes(clean(d)))&&amounts.some(a=>token(s,a))))continue;
-  if(!found.has(doc.url)||exact)found.set(doc.url,{url:doc.url,exact,source:doc.source});
+  if(!exact&&!doc.linked&&!mentions(t,s)&&!(ref&&token(s,ref))&&!(dates.some(d=>s.includes(clean(d)))&&amounts.some(a=>token(s,a))))continue;
+  if(!found.has(doc.url)||exact)found.set(doc.url,{url:doc.url,exact,source:doc.source,name:doc.name});
  }
  const hits=[...found.values()],verified=hits.length===1&&hits[0].exact&&!errors.length;
  return {verified,status:verified?'Baris rekening koran cocok':hits.length>1?'Beberapa bukti · periksa':hits.length?'Periksa dokumen':errors.length?'Pencarian belum lengkap':'Bukti belum ditemukan',hits:hits.slice(0,5),errors};
@@ -81,11 +81,71 @@ export function decide(t,docs,errors=[]){
 async function mailbox(env,t){
  const {ref,amounts,dates}=markers(t);
  const terms=[ref,t.clue?.number,...amounts,...dates].filter(Boolean);
- const cols="upper(coalesce(title,'')||' '||coalesce(notes,'')||' '||coalesce(attachments_json,''))";
- const rows=await env.DB.prepare('SELECT message_id,title,notes,attachments_json FROM finance_email_candidates WHERE '+terms.map(()=>`instr(${cols},?)>0`).join(' OR ')+' ORDER BY message_id DESC LIMIT 41').bind(...terms.map(clean)).all();
+ const cols="upper(coalesce(subject,'')||' '||coalesce(title,'')||' '||coalesce(notes,'')||' '||coalesce(attachments_json,''))";
+ const rows=await env.DB.prepare('SELECT message_id,subject,title,notes,attachments_json FROM finance_email_candidates WHERE '+terms.map(()=>`instr(${cols},?)>0`).join(' OR ')+' ORDER BY message_id DESC LIMIT 201').bind(...terms.map(clean)).all();
  return rows.results.filter(r=>/^[0-9a-f]{12,32}$/i.test(r.message_id)).map(r=>({
-  source:'Email',url:'https://mail.google.com/mail/u/0/#all/'+r.message_id,text:[r.title,r.notes,r.attachments_json].join('\n')
+  source:'Email',url:'https://mail.google.com/mail/u/0/#all/'+r.message_id,text:[r.subject,r.title,r.notes,r.attachments_json].join('\n')
  }));
+}
+// Only follow links already stored for this bank row. Never promote them to statement matches.
+async function archived(env,t){
+ if(t.account!=='BTR'||!/^\d{4}:\d+$/.test(t.id))return [];
+ const notes=await env.DB.prepare("SELECT json_extract(setting_value,'$.text') AS txt FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' AND json_extract(setting_value,'$.bankId')=? ORDER BY setting_key DESC LIMIT 20").bind(t.id).all();
+ const history=await env.DB.prepare("SELECT json_extract(value,'$.evidence') AS txt FROM finance_settings,json_each(CASE WHEN setting_key='finance_bank_history_v1' THEN setting_value ELSE '{}' END,'$.rows') WHERE setting_key='finance_bank_history_v1' AND (json_extract(value,'$.id')=? OR json_extract(value,'$.id') LIKE ? )").bind(t.id,t.id+':%').all();
+ const docs=[];
+ for(const {txt} of [...notes.results,...history.results]){
+  for(const m of String(txt).matchAll(/https:\/\/(?:mail\.google\.com\/mail\/(?:u\/\d+\/)?#(?:all|inbox|sent)\/([a-f0-9]{12,32})|(?:drive|docs)\.google\.com\/(?:open\?id=|(?:file|document|spreadsheets)\/d\/)([\w-]{12,150}))/gi)){
+   docs.push({source:m[1]?'Email':'Drive',name:'Arsip mutasi · periksa',linked:true,text:'',url:m[1]?'https://mail.google.com/mail/u/0/#all/'+m[1]:'https://drive.google.com/open?id='+m[2]});
+  }
+ }
+ return docs;
+}
+export function gmailSearch(t){
+ const {ref,amounts}=markers(t);
+ const key=t.clue;
+ const term=key?(key.kind==='cek'?key.number:'"Donasi '+key.kind+' '+key.number+'"'):ref||'"'+amounts[1].replace(/,00$/,'')+'"';
+ return 'https://mail.google.com/mail/u/0/#search/'+encodeURIComponent('has:attachment '+term);
+}
+const folderType='application/vnd.google-apps.folder';
+export async function descendants(folder,criteria,listPage){
+ const pending=[folder],seen=new Set(pending),files=new Map();
+ let pages=0,partial=false;
+ while(pending.length&&pages<10){
+  const parents=pending.splice(0,20).map(id=>"'"+id+"' in parents").join(' or ');
+  const q="trashed=false and ("+parents+") and (mimeType='"+folderType+"' or "+criteria+")";
+  let pageToken='';
+  do{
+   const page=await listPage(q,pageToken);
+   pages++;
+   if(page.incompleteSearch)partial=true;
+   for(const f of page.files||[]){
+    if(!safeId.test(f.id)||seen.has(f.id)||f.trashed||f.mimeType==='application/vnd.google-apps.shortcut')continue;
+    seen.add(f.id);
+    if(f.mimeType===folderType){
+     if(!/\b(arsip lama|versi lama|obsolete|draft|draf)\b/i.test(f.name.replace(/_/g,' ')))pending.push(f.id);
+    }else files.set(f.id,f);
+   }
+   pageToken=page.nextPageToken;
+  }while(pageToken&&pages<10);
+  if(pageToken)partial=true;
+ }
+ return {files:[...files.values()],partial:partial||pending.length>0};
+}
+export function relevantFiles(t,files){
+ const donation=t.source?.match(/^JV-DON-([a-f0-9]{8})-/i)?.[1]?.toLowerCase();
+ const selected=new Map();
+ for(const f of files){
+  const name=f.name.toLowerCase();
+  if(/\b(draft|draf|obsolete|batal|void|versi lama|salinan|copy)\b/.test(name.replace(/_/g,' ')))continue;
+  const key=name.match(/^(?:proof|receipt-public-v\d+)-([a-f0-9]{8})-/)?.[1];
+  if(key&&donation&&key!==donation)continue;
+  const linked=!!(key&&key===donation&&t.incoming>0);
+  const version=name.match(/_v(\d+)\.pdf$/);
+  const group=version&&linked?name.replace(/_v\d+\.pdf$/,''):f.id;
+  const rank=Number(version?.[1]||0);
+  if(!selected.has(group)||rank>selected.get(group).rank)selected.set(group,{...f,linked,rank});
+ }
+ return [...selected.values()];
 }
 async function drive(env,t){
  const folder=env.FINANCE_DRIVE_FOLDER_ID;
@@ -95,11 +155,12 @@ async function drive(env,t){
  const {dates,ref,amounts,mon,y}=markers(t);
  const term=s=>"fullText contains '"+s+"'";
  const evidence=[ref&&term(ref),t.clue&&term(t.clue.number),'(('+dates.map(term).join(' or ')+') and ('+amounts.map(term).join(' or ')+'))'].filter(Boolean);
- const q="trashed=false and '"+folder+"' in parents and ("+evidence.join(' or ')+" or name contains '"+t.date.slice(0,7)+"' or name contains '"+mon+' '+y+"' or name contains 'Acc_Statement' or name contains 'Rekening Koran')";
- const list=await google(access,'/drive/v3/files?'+new URLSearchParams({q,fields:'nextPageToken,incompleteSearch,files(id,name,mimeType,size)',orderBy:'modifiedTime desc',supportsAllDrives:'true',includeItemsFromAllDrives:'true',pageSize:'30'}));
- const docs=[];let reads=0,partial=!!(list.nextPageToken||list.incompleteSearch);
- for(const f of list.files||[]){
-  if(!safeId.test(f.id)||f.mimeType==='application/vnd.google-apps.folder'||f.mimeType==='application/vnd.google-apps.shortcut')continue;
+ const donor=t.source?.match(/^JV-DON-([a-f0-9]{8})-/i)?.[1];
+ if(donor)evidence.push(term(donor));
+ const criteria=evidence.join(' or ')+" or name contains '"+t.date.slice(0,7)+"' or name contains '"+mon+' '+y+"' or name contains 'Acc_Statement' or name contains 'Rekening Koran'";
+ const list=await descendants(folder,criteria,(q,pageToken)=>google(access,'/drive/v3/files?'+new URLSearchParams({q,...(pageToken?{pageToken}:{}),fields:'nextPageToken,incompleteSearch,files(id,name,mimeType,size)',orderBy:'modifiedTime desc',supportsAllDrives:'true',includeItemsFromAllDrives:'true',pageSize:'100'})));
+ const docs=[];let reads=0,partial=list.partial;
+ for(const f of relevantFiles(t,list.files)){
   const statement=/Acc_Statement|Rekening Koran/i.test(f.name);
   const month=f.name.match(/20\d\d-\d\d-01/);
   if(statement&&month&&month[0].slice(0,7)>t.date.slice(0,7))continue;
@@ -115,17 +176,17 @@ async function drive(env,t){
   }
   const period=f.name.match(/(20\d\d-\d\d-\d\d)_(20\d\d-\d\d-\d\d)/);
   if(period&&(t.date<period[1]||t.date>period[2]))continue;
-  const indexed=!body&&(!statement||!!period||f.name.includes(t.date.slice(0,7)));
-  docs.push({source:'Drive',url:'https://drive.google.com/open?id='+f.id,text:f.name+'\n'+body,indexed});
+  docs.push({source:'Drive',url:'https://drive.google.com/open?id='+f.id,text:f.name+'\n'+body,linked:f.linked,name:f.name.slice(0,120)});
  }
  return {docs,partial};
 }
 export async function inspectSources(env,t){
- const [mail,files]=await Promise.allSettled([mailbox(env,t),drive(env,t)]);
+ const [mail,files,archive]=await Promise.allSettled([mailbox(env,t),drive(env,t),archived(env,t)]);
  const errors=[];
- if(mail.status==='rejected'||mail.value.length>=41)errors.push('Email');
+ if(archive.status==='rejected')errors.push('Arsip');
+ if(mail.status==='rejected'||mail.value.length>=201)errors.push('Email');
  if(files.status==='rejected'||files.value.partial)errors.push('Drive');
- return {...decide(t,[...(mail.value||[]),...(files.value?.docs||[])],errors),checked:Date.now()};
+ return {...decide(t,[...(mail.value||[]),...(files.value?.docs||[]),...(archive.value||[])],errors),gmail:gmailSearch(t),checked:Date.now()};
 }
 export async function scanEvidence(env,now=Date.now()){
  const jobs=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*' AND json_extract(setting_value,'$.next')<=? ORDER BY json_extract(setting_value,'$.next'),setting_key LIMIT 2").bind(now).all();
