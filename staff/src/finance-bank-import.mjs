@@ -1,8 +1,9 @@
+import {unifiedBank} from './unified-bank.mjs';
 import {matchPayments,combinedAllocation} from './advance-payment-match.mjs';
 import {activitySummary} from './project-activity.mjs';
 import {projectSource} from './advance-projects.mjs';
 import {savingAudit} from './saving-audit.mjs';
-import {bankSummary,projectEvidenceIndex} from './finance-journal.mjs';
+import {postedJournalSources,bankSummary,projectEvidenceIndex} from './finance-journal.mjs';
 import {sheetReport} from './finance-sheet.mjs';
 import {disbursement,reconcileSplit} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
@@ -236,10 +237,14 @@ export async function bankImportRoute(req,env,user,payload,ctx){
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
    return response({...summary,asOf:closing.asOf});
   }
-  if(view==='bank-balances'){
+  if(view==='bank-balances'||view==='unified'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    const record=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',statementKey).first();
    const rows=record?JSON.parse(record.setting_value).rows:[];
+   if(view==='unified'){
+    const snapshot=await postedJournalSources(env);
+    return response(unifiedBank(history,rows,snapshot.entries,await bankSummary(env,history,snapshot)));
+   }
    const last=rows.at(-1);
    const bintaro=closing.bankClosing,pekanbaru=last?.balance;
    if(!Number.isFinite(bintaro)||!Number.isFinite(pekanbaru)||!last?.date)fail(409,'Register kedua rekening belum lengkap.');
