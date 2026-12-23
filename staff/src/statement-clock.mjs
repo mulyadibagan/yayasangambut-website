@@ -86,6 +86,7 @@ export function restoreTime(row){
 export function originalRole(row,sha){
  if(!sha||row.time!==statementTime(row)||!row.time)return null;
  const i=Number(row.id.split(':')[1]);
+ if(i===0&&sha==='43d2e2033cdef0dbb682a40f5e012bf9b29eef0102a009146305f234d1f167ed')return 'support';
  if(i===1&&sha==='ac9e1c472c89fb2f8b59cddefd2dc5c1f388480a215f47671ff8c6026ab0cdca')return 'support';
  if(receipts[i]===sha)return 'receipt';
  if(statements[i<16?0:i<40?1:i<48?2:3]===sha)return 'statement';

@@ -193,6 +193,12 @@ function sameMemberMemo(bank,memo){
   compact(parts[1].trim().replace(/^DONASI\s+ANGGOTA\s+\d+[A-Z]?\s+/,''))===project&&
   body===compact(memo);
 }
+function kelapaPatiMemo(t,memo){
+ if(t.id!=='2026:1'||!t.time||statementTime(t)!==t.time)return false;
+ const parts=clean(t.description).split('·').map(x=>x.trim());
+ return parts.length===2&&parts[0]==='ARC3'&&/^DONASI ANGGOTA 04 KP1$/.test(parts[1])&&
+  parts[1].replace(/ /g,'')===memo.replace(/\s/g,'');
+}
 export function checkTransfer(t,v){
  const ref=markers(t).ref;
  if(v&&typeof v==='object'){
@@ -210,7 +216,7 @@ export function checkTransfer(t,v){
  if(ref&&ref!==v.reference)return 'Referensi berbeda';
  if(!ref&&!mentions(t,description))return 'Referensi perlu diperiksa';
  const gap=Math.abs(seconds(v.time)-seconds(t.time));
- if(gap<=120&&(ref||t.clue?.kind==='ANGGOTA'&&sameMemberMemo(t.description,v.description)))return 'Isi struk cocok'+(gap?' · selisih '+gap+' detik':'');
+ if(gap<=120&&(ref||t.clue?.kind==='ANGGOTA'&&(sameMemberMemo(t.description,v.description)||kelapaPatiMemo(t,description))))return 'Isi struk cocok'+(gap?' · selisih '+gap+' detik':'');
  if(gap<=120&&!ref)return 'Uraian atau kode proyek perlu diperiksa';
  if(v.time!==t.time)return 'Jam struk '+v.time+' berbeda dari mutasi '+t.time;
  return ref?'Isi struk cocok':'Uraian cocok · periksa referensi';
@@ -481,12 +487,13 @@ export async function seedBintaro(env,anchor=requested.BTR){
 }
 // Rewrite only queued evidence snapshots, never a bank, journal or project row.
 export async function refreshClocks(env){
- const rows=(await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:BTR:2026:*' AND json_extract(setting_value,'$.time')='00:00:00'").all()).results;
+ const rows=(await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:BTR:2026:*' AND (json_extract(setting_value,'$.time')='00:00:00' OR (setting_key IN ('bank_verify_v1:BTR:2026:0','bank_verify_v1:BTR:2026:1') AND json_extract(setting_value,'$.arcReview') IS NULL))").all()).results;
  const changes=[];
  for(const row of rows){
   const old=JSON.parse(row.setting_value),current=restoreTime(old);
-  if(current===old||!old.historical||row.setting_key!==prefix+'BTR:'+old.id)continue;
-  const next={...current,next:0,attempt:0,previousCheck:old.checked};
+  const arc=['2026:0','2026:1'].includes(old.id)&&!old.arcReview&&current.time&&statementTime(current)===current.time&&!old.result?.receiptMatch&&!old.result?.verified;
+  if((current===old&&!arc)||!old.historical||row.setting_key!==prefix+'BTR:'+old.id)continue;
+  const next={...current,...(arc?{arcReview:1}:{}),next:0,attempt:0,previousCheck:old.checked};
   delete next.checked;delete next.result;
   changes.push(env.DB.prepare('UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?').bind(JSON.stringify(next),row.setting_key,row.setting_value));
  }
