@@ -413,6 +413,23 @@ const bankNotePrefix = 'journal_bank_note:';
 const bankNoteFilters = ['sampai', 'mutasi', 'cari', 'bulan', 'bukti'];
 
 
+export async function bankReviewIndex(env,history){
+ const notes=await readBankNotes(env),groups=new Map();
+ for(const row of history.rows){
+  const id=bankIdentity(row.id);
+  if(!id||!id.startsWith(history.coverage.at(-1).year+':'))continue;
+  if(!groups.has(id))groups.set(id,[]);
+  groups.get(id).push(row);
+ }
+ return Object.fromEntries(Array.from(groups,([id,rows])=>{
+  const signature=bankNoteSignature(rows);
+  const records=notes.get(id)||[];
+  const current=records.filter(n=>n.signature===signature).sort((a,b)=>b.at.localeCompare(a.at));
+  if(!current.length)return [id,records.length?'Versi lama':'Tanpa catatan'];
+  const open=/belum (?:dapat diperiksa|lengkap|ditemukan|tersedia|cocok|diterima)|perlu konfirmasi/i.test(current[0].text);
+  return [id,open?'Tinjau catatan':'Ada catatan'];
+ }));
+}
 async function readBankNotes(env) {
   const {results} = await env.DB.prepare(
     "SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' ORDER BY setting_key"
