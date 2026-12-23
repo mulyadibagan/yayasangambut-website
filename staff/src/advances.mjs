@@ -570,7 +570,10 @@ export async function advancesRoute(req,env,u,ctx){
  if(action==='receipt_job'&&req.method==='POST')return json(await receiptJob(env,row,u,await input(req),ctx));
  const body=await input(req);if(body.version!==row.version)fail(409,'Pengajuan berubah. Muat ulang.');
  if(action==='receipt_layout'&&req.method==='POST'){
-  if(!own(u,row)||!['disbursed','pjum_draft','pjum_returned'].includes(row.status))fail(403,'Pemetaan hanya untuk PJUM sendiri yang masih dapat diedit.');
+  const editable=['disbursed','pjum_draft','pjum_returned'].includes(row.status);
+  const trial=director(u)&&['pjum_submitted','pjum_checked','settlement','closed'].includes(row.status)&&body.trial===true;
+  if(!own(u,row)||(!editable&&!trial))fail(403,'Pemetaan tidak tersedia untuk laporan ini.');
+  if(trial&&!JSON.parse(row.report||'{}').items?.some(item=>item.file_id===body.file_id))fail(400,'PDF tidak digunakan oleh laporan ini.');
   const file=await q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND id=? AND purpose='pjum' AND mime='application/pdf'",id,body.file_id).first();
   const offset=body.offset;
   if(!file||!file.pages||file.pages>100||!Number.isInteger(offset)||offset<0||offset>=file.pages||offset%3)fail(400,'Periksa berkas dan halaman PDF.');

@@ -41,3 +41,14 @@ test('contract never supplies a payment, even with a nominal and date',async()=>
  const [scan]=await scanBatch(env,[{file_id:'p',file:{mime:'image/png'},page:1}]);
  assert.match(scan.result.error,/SPK/);assert.equal(scan.result.amount,undefined);
 });
+test('short OCR output, no truncated answer accepted as a match',async()=>{
+ const inputs=[];
+ const env={MEDIA:{get:async()=>({arrayBuffer:()=>new ArrayBuffer(1)})},AI:{run:async(_,input)=>{
+  inputs.push(input);
+  return {choices:[{finish_reason:inputs.length===1?'length':'stop',message:{content:JSON.stringify({date:'2025-01-01',amount:inputs.length===1?1:2000,recipient:'Warung',receipt_no:'5'})}}]};
+ }}};
+ const [row]=await scanBatch(env,[{file_id:'f',file:{mime:'image/png'},page:1}]);
+ assert.equal(inputs.length,2);
+ assert.ok(inputs.every(i=>i.chat_template_kwargs.enable_thinking===false));
+ assert.equal(row.result.amount,2000);
+});

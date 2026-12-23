@@ -653,6 +653,33 @@ function receiptTrial(box,row){
   finally{running=false;stop.hidden=true;start.disabled=false}
  };
  panel.append(summary,out,start,stop,notes);box.append(panel);
+ // Inspect only the PDF already referenced by the submitted report. Never invoke the upload path.
+ const items=row.report.items;
+ const proof=row.files?.find(f=>f.purpose==='pjum'&&f.mime==='application/pdf'&&f.pages>items.length&&f.pages<=100&&items.every(item=>item.file_id===f.id));
+ if(!proof)return;
+ const layout=el('button','Uji halaman kuitansi dan SPK',{type:'button',className:'secondary'});
+ const status=el('p','Bandingkan jenis halaman dengan pemetaan tersimpan tanpa mengubah laporan.',{role:'status'});
+ layout.onclick=async()=>{
+  if(running||layout.disabled)return;
+  layout.disabled=true;start.disabled=true;
+  try{
+   const {mapReceipts}=await import('/pjum-pair.js');
+   const kinds=[];
+   for(let offset=0;offset<proof.pages;offset+=3){
+    if(!panel.isConnected||current?.id!==row.id)return;
+    status.textContent='Menguji halaman '+(offset+1)+'–'+Math.min(offset+3,proof.pages)+' dari '+proof.pages;
+    const batch=await request('/'+row.id+'/receipt_layout','POST',{version:row.version,file_id:proof.id,offset,trial:true});
+    if(!Array.isArray(batch.kinds)||batch.kinds.length!==Math.min(3,proof.pages-offset))throw Error('Jumlah hasil tidak lengkap.');
+    kinds.push(...batch.kinds);
+   }
+   const mapping=mapReceipts(kinds,items);
+   const same=mapping&&items.every((item,i)=>item.page===mapping.pages[i]);
+   const list=kind=>kinds.flatMap((v,i)=>v===kind?[i+1]:[]).join(', ')||'—';
+   status.textContent=(same?'Pemetaan sesuai. ':'Pemetaan perlu ditinjau. ')+'Halaman kuitansi '+list('receipt')+'. Awal SPK '+list('spk')+'. Lanjutan '+list('continuation')+'. Belum dikenali '+list('unknown')+'.';
+  }catch(e){status.textContent='Uji halaman terhenti. '+e.message;}
+  finally{layout.disabled=false;start.disabled=false;}
+ };
+ panel.append(layout,status);
 }
 function renderPairSummary(){
  const box=$('#pair-result');box.replaceChildren();if(!current?.report){$('#quick-pjum').classList.remove('pjum-viewing');$('#pjum-section-title').textContent='1. Pilih UM yang dilaporkan';$('#pair-uploads').open=true;return;}
