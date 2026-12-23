@@ -23,7 +23,7 @@ function Inspect({id}:{id:string}){
   finally{wait(false)}
  }
  return <div style={{marginTop:6}}><button type="button" disabled={busy} onClick={run}>{busy?'Mencari…':'Cari bukti'}</button>
- {result&&<div aria-live="polite"><small>Indeks email Finance, arsip dan subfolder Drive · tanpa menyimpan</small><Evidence item={result}/></div>}</div>
+ {result&&<div aria-live="polite"><small>Pratinjau Gmail dan Drive · tanpa menyimpan</small><Evidence item={result}/></div>}</div>
 }
 type Row={review?:Review,account:string,id:string,date:string,time:string,reference:string,description:string,incoming:number,outgoing:number,balance:number,projects:string[],allocations?:[string,number][],source?:string,pair?:string,status:string,evidence?:number};
 const names:Record<string,string>={ALL:'Semua Rekening',BTR:'Bintaro •8440',PKU:'Pekanbaru •9894',TR:'Transfer Internal'};
@@ -86,7 +86,7 @@ export default function UnifiedBank(){
  <button type="button" onClick={()=>{setProof('');from('');to('');check('');pick('');type('');search('')}}>Atur ulang filter</button>
  </nav>
  {canInspect&&<details><summary>Gmail Direktur · akses baca</summary><p>Google akan meminta akses baca Gmail. Finance mencari lampiran dengan referensi mutasi dan membaca gambar bukti melalui Cloudflare AI. Pencarian tidak mengirim email atau membuat jurnal.</p><a href="https://staff.yayasangambut.org/bank-gmail-connect">Hubungkan Gmail untuk Cari Bukti</a></details>}
- <details><summary>Cara pemeriksaan bukti</summary><p>Mutasi baru dicari di email yang tersinkron dan folder Finance di Drive. Struk masuk diperiksa berdasarkan penerima, empat digit terakhir rekening, nominal, tanggal, jam dan referensi. Selisih waktu atau beberapa kandidat perlu ditinjau. PDF dan foto yang belum terbaca perlu diperiksa. Persetujuan dokumen tetap terpisah.</p></details>
+ <details><summary>Cara pemeriksaan bukti</summary><p>Setiap mutasi baru dari kedua rekening masuk antrean otomatis. Hasil disimpan per mutasi. Cari bukti hanya menampilkan pratinjau. Struk masuk diperiksa berdasarkan penerima, empat digit terakhir rekening, nominal, tanggal, jam dan referensi. Toleransi waktu maksimal 120 detik pada tanggal yang sama jika identitas transaksi cocok. Kuitansi donasi diperiksa terhadap arsip resmi. PDF dan foto yang belum terbaca perlu diperiksa. Persetujuan dokumen tetap terpisah.</p></details>
  <nav><label>Dari <input type="date" value={start} onChange={e=>from(e.target.value)}/></label><label>Sampai <input type="date" value={end} onChange={e=>to(e.target.value)}/></label>
  <input placeholder="Uraian, referensi, jurnal" value={query} onChange={e=>search(e.target.value)}/>
  <select aria-label="Proyek" value={project} onChange={e=>pick(e.target.value)}><option value="">Semua proyek</option>{Array.from(new Set(base.flatMap(r=>r.projects))).sort().map(p=><option key={p}>{p}</option>)}</select>
@@ -104,6 +104,6 @@ export default function UnifiedBank(){
  <tbody>{rows.map(r=>{const peer=both?other(r):undefined;return <tr key={r.id}><td>{r.date}<br/>{r.time}</td><td>{names[r.account]}{peer&&' → '+names[peer.account]}<br/>{r.reference}{peer&&' / '+peer.reference}</td>
  <td>{r.pair?'Transfer internal · ':''}{r.description}<br/>{r.allocations?.map(([p,v])=>p+' '+money(v)).join(' · ')||r.projects.join(', ')}</td>
  <td>{peer?'Internal':r.incoming?money(r.incoming):'—'}</td><td>{r.outgoing?money(r.outgoing):'—'}</td><td><strong>{money(r.balance)}</strong>{peer&&<strong>{money(peer.balance)}</strong>}</td>
- <td><Evidence item={r.review}/>{peer?.review&&<><small>Rekening penerima</small><Evidence item={peer.review}/></>}<a href={r.account==='BTR'?'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+r.id:'/finance/journal/pekanbaru#'+(r.source||'')}>{r.status}{r.evidence!=null?' · '+r.evidence+' bukti':''}</a>{r.source&&<div>{r.source}</div>}{peer&&<a href={peer.account==='PKU'?'/finance/journal/pekanbaru#'+peer.source:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+peer.id}>Sisi penerima</a>}{canInspect&&<Inspect id={r.id}/>}</td></tr>})}</tbody></table></article></>}
+ <td>{r.review?.checked&&<small>Hasil otomatis tersimpan</small>}<Evidence item={r.review}/>{peer?.review&&<><small>Rekening penerima</small><Evidence item={peer.review}/></>}<a href={r.account==='BTR'?'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+r.id:'/finance/journal/pekanbaru#'+(r.source||'')}>{r.status}{r.evidence!=null?' · '+r.evidence+' bukti':''}</a>{r.source&&<div>{r.source}</div>}{peer&&<a href={peer.account==='PKU'?'/finance/journal/pekanbaru#'+peer.source:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+peer.id}>Sisi penerima</a>}{canInspect&&<Inspect id={r.id}/>}</td></tr>})}</tbody></table></article></>}
  </section>;
 }
