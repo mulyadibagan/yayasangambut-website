@@ -123,3 +123,21 @@ for(const gec of [false,true])test((gec?'GEC':'APRIL')+' archived refund with st
  data.postedRefund.journalId='wrong';assert.equal(run(),undefined);data.postedRefund.journalId='JV2';
  delete data.postedRefund.posting;assert.equal(run(),undefined);
 });
+
+test('deadline diagnostics explain blocked rows without changing finance records',()=>{
+ const {row,data,rows,input}=fixture();
+ const diagnose=()=>{
+  let reason;
+  const before=JSON.stringify([row,data,rows,input]);
+  assert.equal(plan(row,data,[row],{rows},input,'2026-12-23',s=>reason=s),undefined);
+  assert.equal(JSON.stringify([row,data,rows,input]),before);
+  return reason;
+ };
+ data.checks.unresolved=1;
+ assert.match(diagnose(),/Kuitansi/);
+ data.checks.unresolved=0;
+ input.entries.pop();
+ assert.match(diagnose(),/Jurnal pengembalian/);
+ data.postedRefund=null;
+ assert.match(diagnose(),/Bukti pengembalian/);
+});

@@ -61,28 +61,35 @@ function journalCredit(row,data,history,all,asOf,u,r,project){
    [ref(reference),ref(b.reference),ref(proof.journalId)].includes(ref(x.settlement_reference))))return;
  return {credit:b,reference};
 }
-export function plan(row,data,all,history,input,asOf){
- if(!evidenceReady(row,data)||row.status!=='pjum_submitted'||!row.payment_reference||row.settlement_reference||
-    row.actual>row.total||all.some(x=>x.id!==row.id&&ref(x.payment_reference)===ref(row.payment_reference)))return;
+export function plan(row,data,all,history,input,asOf,blocked=()=>{}){
+ if(!evidenceReady(row,data)){
+  const c=data.checks;
+  if(!c?.complete||c.unresolved)return void blocked('Kuitansi belum lengkap atau belum dikonfirmasi');
+  if(c.rows.some(x=>x.comparisons.some(v=>v.field==='amount'&&v.status==='Berbeda')))return void blocked('Nominal kuitansi berbeda dari laporan');
+  if(c.unused?.some(p=>!data.ocr?.some(o=>o.file_id===p.file_id&&o.page===p.page&&o.result?.document_type==='spk')))return void blocked('Ada halaman belum dipetakan sebagai kuitansi atau SPK');
+  return void blocked('Periksa arsip Drive, Excel, total dan konfirmasi kuitansi');
+ }
+ if(row.status!=='pjum_submitted'||!row.payment_reference||row.settlement_reference||
+    row.actual>row.total||all.some(x=>x.id!==row.id&&ref(x.payment_reference)===ref(row.payment_reference)))return void blocked('Status, referensi pencairan atau bukti belum memenuhi syarat');
  const id=row.legacy_id||'UM-WORKFLOW-'+row.id,reportId='PJUM-WORKFLOW-'+row.id;
  const project=financeProject(data.payload.project_id),date=data.report.report_date;
  const {register,entries,documents}=input;
- if(!project||!date||!row.paid_date||!data.report.report_number||!data.report.items.length)return;
+ if(!project||!date||!row.paid_date||!data.report.report_number||!data.report.items.length)return void blocked('Proyek, tanggal atau nomor PJUM belum lengkap');
  const requests=register.projects.filter(p=>p.id===project).flatMap(p=>p.requests).filter(u=>u.id===id);
  const u=requests[0],r=u?.reports[0];
  if(requests.length!==1||!u.paid||u.reports.length!==1||r.id!==reportId||!r.submitted||r.approved||r.date!==date||
     u.amount!==row.total*100||r.amount!==row.actual*100||u.underReview!==r.amount||u.draft||u.approved||
-    u.refund!==u.amount-r.amount||u.reimbursement||register.warnings?.some(x=>[id,reportId].includes(x.id)))return;
+    u.refund!==u.amount-r.amount||u.reimbursement||register.warnings?.some(x=>[id,reportId].includes(x.id)))return void blocked('Register UM, realisasi atau saldo pengembalian belum konsisten');
  const linked=u.refund?journalCredit(row,data,history,all,asOf,u,r,project):null;
  const refund=linked?.credit||(u.refund?verifiedRefundCredit(row,data,history,all,asOf):null);
- if(u.refund&&!refund)return;
+ if(u.refund&&!refund)return void blocked('Bukti pengembalian belum cocok dengan satu kredit bank');
  const proof={id:reportId,parentUmId:id,project,actualAmount:row.actual,advanceAmount:row.total,submittedAt:date,
   ...(refund?{bankStatus:'Cocok',bankAmount:u.refund/100,bankDate:refund.date,bankReference:refund.reference}:{})};
  const match=matchPjum({id,project,paymentDate:row.paid_date,paymentReference:row.payment_reference,advanceAmount:row.total},proof,history,financeProject,asOf,linked?.credit);
- if(!match||match.refund!==(refund?.id??null))return;
+ if(!match||match.refund!==(refund?.id??null))return void blocked('Referensi pencairan atau pengembalian belum cocok dengan mutasi');
  const refs=[match.payment,match.refund].filter(Boolean).map(bankIdentity);
- if(refs.some(x=>!x)||new Set(refs).size!==refs.length)return;
- if(register.allocationIssues?.some(x=>refs.includes(x.bank)))return;
+ if(refs.some(x=>!x)||new Set(refs).size!==refs.length)return void blocked('ID mutasi tidak valid atau dipakai dua kali');
+ if(register.allocationIssues?.some(x=>refs.includes(x.bank)))return void blocked('Alokasi mutasi bermasalah');
  const checked=(bank,amount,dr,cr,date)=>{
   const list=entries.filter(e=>bankIdentity(e.bankId)===bank),e=list[0];
   return list.length===1&&e.posted&&e.date===date&&e.amount===amount&&financeProject(e.project)===project&&
@@ -90,16 +97,18 @@ export function plan(row,data,all,history,input,asOf){
  };
  const account='117 · Uang muka kegiatan',bank='1102 · Bank';
  const paid=checked(refs[0],u.amount,account,bank,row.paid_date);
- if(!paid||!paid.source||refund&&checked(refs[1],u.refund,bank,account,refund.date)?.source!==data.postedRefund.journalId)return;
+ if(!paid?.source)return void blocked('Jurnal pencairan belum cocok dengan bukti, akun atau UM');
+ if(refund&&checked(refs[1],u.refund,bank,account,refund.date)?.source!==data.postedRefund.journalId)
+  return void blocked('Jurnal pengembalian belum cocok dengan bukti, akun atau UM');
  if(entries.some(e=>e.source==='JV-PJUM-'+reportId||e.reports?.some(x=>x.id===reportId||x.url&&x.url===r.url)||
   e.relatedMovements?.some(v=>refs.includes(bankIdentity(v)))||!e.bankId&&(e.requestId===id||
-   financeProject(e.project)===project&&e.amount===r.amount&&(e.credit===account||e.debit==='5201 · Beban kegiatan program'))))return;
+   financeProject(e.project)===project&&e.amount===r.amount&&(e.credit===account||e.debit==='5201 · Beban kegiatan program'))))return void blocked('Kemungkinan jurnal realisasi atau mutasi ganda');
  const approved={...u,approved:r.amount,reports:[{...r,approved:true,status:'Disetujui',workflowStatus:'closed'}]};
  let [line]=pjumRecognition({id:project},approved,date,paid);
  if(project==='YG'&&row.id===savingGatheringAdvanceId&&r.amount===2922041300&&refs[0]==='2026:144'&&refs[1]==='2026:158')
   line={source:'JV-PJUM-'+reportId,kind:'pjum',requestId:id,project,date,advance:u.number,url:u.url,reports:approved.reports,
    stage:'Realisasi PJUM',amount:r.amount,debit:'5201 · Beban kegiatan program',credit:account};
- if(!line)return;
+ if(!line)return void blocked('Belum ada aturan jurnal untuk pasangan UM dan PJUM ini');
  return {line:{...line,relatedMovements:refs,reviewedRealization:true},reference:linked?.reference??refund?.reference??null};
 }
 
@@ -161,4 +170,30 @@ export async function runDeadlines(env,now,install,read){
   if(!decision){console.warn("PJUM 48h: register or journal mismatch",row.id);continue;}
   if(await commit(db,row,decision,at,rev,links))break; // refresh register after any write
  }
+}
+
+// Read only. Use the same gates as the scheduled task and never call commit or remind.
+export async function deadlineReview(env,waiting,input,closed,now=Date.now()){
+ const due=waiting.filter(w=>phase(w.submitted,now)===48).slice(0,5);
+ if(!due.length)return;
+ const db=env.DB;
+ try{
+  const all=(await db.prepare('SELECT id,payment_reference,settlement_reference FROM yg_advance_requests').all()).results;
+  const links=await db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first();
+  const config=JSON.parse(links?.setting_value||'{}');
+  const history={rows:input.rows,verifiedReturns:[...(config.umReturns||[]),...(config.reportedUmReturns||[])]};
+  for(const w of due){
+   try{
+    const row=await db.prepare("SELECT * FROM yg_advance_requests WHERE id=? AND status='pjum_submitted'").bind(w.id).first();
+    if(!row){w.reason='Status berubah, muat ulang';continue;}
+    const data=await pjumDetail(env,row);
+    const decision=plan(row,data,all,history,input,today(),reason=>{w.reason=reason;});
+    if(!decision)continue;
+    const key='journal_pjum_posting:'+decision.line.requestId;
+    const prior=await db.prepare('SELECT 1 AS present FROM finance_settings WHERE setting_key=?').bind(key).first();
+    w.reason=prior?'Jurnal PJUM sudah ada, periksa status':
+     closed.some(c=>c.month===decision.line.date.slice(0,7))?'Periode sudah ditutup':'Lolos pemeriksaan awal, menunggu proses otomatis';
+   }catch{w.reason='Pemeriksaan data PJUM gagal';}
+  }
+ }catch{for(const w of due)w.reason='Register tidak tersedia untuk pemeriksaan';}
 }
