@@ -64,7 +64,11 @@ export default function UnifiedBank(){
  const inSum=total(external,r=>r.incoming),outSum=total(external,r=>r.outgoing);
  const other=(r:Row)=>r.pair?data.find(x=>x.id===r.pair):undefined;
  const match=(r:Row)=>[r.id,r.reference,r.description,r.source,...r.projects].join(' ').toLowerCase().includes(query.trim().toLowerCase());
- const fits=(r:Row)=>!!r.review&&(proof==='new'||(proof==='done')===!!r.review.confirmed);
+ const scope=period.filter(r=>tab!=='TR'||r.pair);
+ const queued=scope.filter(r=>r.review&&!r.review.checked).length;
+ const checked=scope.filter(r=>r.review?.checked).length;
+ const passed=scope.filter(r=>r.review?.confirmed).length;
+ const fits=(r:Row)=>!!r.review&&(proof==='new'||(proof==='queue'?!r.review.checked:!!r.review.checked&&(proof==='done')===!!r.review.confirmed));
  const rows=period.filter(r=>(tab!=='TR'||r.pair)&&!(both&&r.pair&&r.incoming)&&
   (!proof||fits(r)||!!(both&&other(r)&&fits(other(r)!)))&&
   (!project||r.projects.includes(project))&&(!status||(status==='ok')===(r.status==='Cocok dengan jurnal'))&&
@@ -81,8 +85,9 @@ export default function UnifiedBank(){
  <h2>Mutasi rekening · {names[tab]}</h2>
  <nav>{Object.entries(names).map(([k,v])=><button type="button" key={k} aria-pressed={tab===k} onClick={()=>{choose(k);pick('');type('');check('');search('')}}>{v}</button>)}</nav>
  <p>Selisih saldo terakhir terhadap buku besar · {accounts.map(a=>names[a]+' '+(checks[a]==null?'belum terverifikasi':money(checks[a] as number))).join(' · ')}</p>
+ <p aria-live="polite">Bukti per mutasi dalam periode · {checked} dari {scope.length} diperiksa · {passed} cocok · {checked-passed} perlu dicek · {queued} mengantre</p>
  <nav className="yg-proof-actions" aria-label="Bukti mutasi">
- {Object.entries({'':'Semua mutasi',new:'Pemeriksaan otomatis',pending:'Perlu dicek',done:'Bukti dan jurnal cocok'}).map(([key,label])=><button type="button" key={key} aria-pressed={proof===key} onClick={()=>setProof(key)}>{label}</button>)}
+ {Object.entries({'':'Semua mutasi',new:'Pemeriksaan otomatis',queue:'Mengantre',pending:'Perlu dicek',done:'Bukti dan jurnal cocok'}).map(([key,label])=><button type="button" key={key} aria-pressed={proof===key} onClick={()=>setProof(key)}>{label}</button>)}
  <button type="button" onClick={()=>{setProof('');from('');to('');check('');pick('');type('');search('')}}>Atur ulang filter</button>
  </nav>
  {canInspect&&<details><summary>Gmail Direktur · akses baca</summary><p>Google akan meminta akses baca Gmail. Finance mencari lampiran dengan referensi mutasi dan membaca gambar bukti melalui Cloudflare AI. Pencarian tidak mengirim email atau membuat jurnal.</p><a href="https://staff.yayasangambut.org/bank-gmail-connect">Hubungkan Gmail untuk Cari Bukti</a></details>}

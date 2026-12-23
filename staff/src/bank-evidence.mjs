@@ -268,7 +268,9 @@ export async function directMail(env,t,connect=bankMailboxToken,request=fetch){
  const access=await connect(env);
  if(!access)return {docs,missing:true};
  const ref=markers(t).ref;
- if(!ref&&!t.clue)return {docs};
+ const byAmount=!ref&&!t.clue;
+ const day=Date.parse(t.date+'T00:00:00+07:00')/1000;
+ const amounts=[...new Set(markers(t).amounts.map(x=>x.replace(/[.,]00$/,'')))];
  const get=async path=>{
   const res=await request('https://gmail.googleapis.com/gmail/v1/users/me/messages'+path,{headers:{Authorization:'Bearer '+access},redirect:'manual'});
   if(!res.ok){
@@ -278,26 +280,32 @@ export async function directMail(env,t,connect=bankMailboxToken,request=fetch){
   }
   return res.json();
  };
- const query=decodeURIComponent(gmailSearch(t).split('#search/')[1]);
+ const query=byAmount?'has:attachment after:'+(day-7*86400)+' before:'+(day+8*86400)+' {'+amounts.map(x=>'"'+x+'"').join(' ')+'}':decodeURIComponent(gmailSearch(t).split('#search/')[1]);
  const list=await get('?'+new URLSearchParams({q:query,maxResults:'5'}));
  let partial=!!list.nextPageToken,reads=0;
  for(const {id} of list.messages||[]){
   if(!/^[a-f0-9]{12,32}$/i.test(id))continue;
-  const message=await get('/'+id+'?format=full&fields=payload(parts,filename,mimeType,body)');
+  const message=await get('/'+id+'?format=full&fields=snippet,internalDate,payload(parts,filename,mimeType,body)');
   const pending=[message.payload],matches=[];
   while(pending.length){
    const p=pending.pop();
    if(!p)continue;
    pending.push(...(p.parts||[]));
-   if(!p.filename||/draft|draf|batal|void/i.test(p.filename)||!p.body||!imageType.test(p.mimeType))continue;
-   if(mentions(t,clean(p.filename))||ref&&p.filename.includes(ref)||/bukti|receipt|transfer|livin/i.test(p.filename))matches.push(p);
+   if(!p.filename||/draft|draf|batal|void/i.test(p.filename)||!p.body||!(imageType.test(p.mimeType)||/^(application\/pdf|application\/vnd\..*spreadsheetml\.sheet)$/i.test(p.mimeType)))continue;
+   if(byAmount){
+    const info=clean(p.filename+' '+(message.snippet||''));
+    const at=Number(message.internalDate)/1000;
+    if(!amounts.some(a=>token(info,a))||!((at>=day&&at<day+86400)||markers(t).dates.some(d=>info.includes(clean(d)))))continue;
+   }
+   if(mentions(t,clean(p.filename))||ref&&p.filename.includes(ref)||/bukti|receipt|transfer|livin|mutasi|rekening koran|kuitansi|kwitansi|pencairan/i.test(p.filename))matches.push(p);
   }
   if(matches.length>1)partial=true;
   const p=matches.find(x=>mentions(t,clean(x.filename))||ref&&x.filename.includes(ref))||matches[0];
   if(!p)continue;
   const doc={source:'Email',text:p.filename,name:p.filename.slice(0,110),linked:true,url:'https://mail.google.com/mail/u/0/#all/'+id};
   docs.push(doc);
-  if(!t.incoming||++reads>2||!p.body.size||p.body.size>maxBytes){partial=true;continue}
+  if(!t.incoming||byAmount||!imageType.test(p.mimeType))continue;
+  if(++reads>2||!p.body.size||p.body.size>maxBytes){partial=true;continue}
   const data=p.body.data||(p.body.attachmentId&&(await get('/'+id+'/attachments/'+encodeURIComponent(p.body.attachmentId))).data);
   if(!data||typeof data!=='string'||data.length>maxBytes*1.4){partial=true;continue}
   doc.reading=await readTransfer(env,t,p.mimeType,Buffer.from(data,'base64url'));
@@ -407,9 +415,27 @@ export async function seedReviews(env,targets=requested){
    .bind(tag,prefix+account+':'+item.id,key,row.setting_value).run();
  }
 }
+// Only the original 2026 Bintaro window. New imports have their own atomic queue.
+export async function seedBintaro(env,anchor=requested.BTR){
+ const register=registers.BTR;
+ const current=await env.DB.prepare("SELECT setting_key FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:BTR:2026:*'").all();
+ const existing=new Set(current.results.map(r=>r.setting_key));
+ const ids=Array.from({length:160},(_,i)=>'2026:'+i);
+ if(ids.every(id=>existing.has(prefix+'BTR:'+id)))return 0;
+ const row=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(register).first();
+ if(!row)return 0;
+ const tickets=registerTickets('BTR',JSON.parse(row.setting_value));
+ const map=new Map(tickets.map(t=>[t.id,t]));
+ if(map.size!==tickets.length||ids.some(id=>!map.has(id))||reviewIdentity(map.get('2026:111'))!==anchor)return 0;
+ const items=ids.filter(id=>id!=='2026:111'&&!existing.has(prefix+'BTR:'+id)).map(id=>({...map.get(id),historical:true}));
+ if(!items.length)return 0;
+ const result=await queueEvidence(env,items,register,row.setting_value).run();
+ return result.meta?.changes??result.changes;
+}
 export async function scanEvidence(env,now=Date.now(),inspect=inspectSources){
  await seedReviews(env).catch(()=>console.warn('Bank review backfill pending'));
- const jobs=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*' AND json_extract(setting_value,'$.next')<=? ORDER BY json_extract(setting_value,'$.next'),setting_key LIMIT 2").bind(now).all();
+ await seedBintaro(env).catch(()=>console.warn('Bintaro history scan pending'));
+ const jobs=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*' AND json_extract(setting_value,'$.next')<=? ORDER BY CASE WHEN json_extract(setting_value,'$.next')=0 AND json_extract(setting_value,'$.historical') IS NULL THEN 0 ELSE 1 END,json_extract(setting_value,'$.next'),setting_key LIMIT 2").bind(now).all();
  for(const job of jobs.results){
   const t=JSON.parse(job.setting_value);
   const register=registers[t.account];
@@ -417,9 +443,9 @@ export async function scanEvidence(env,now=Date.now(),inspect=inspectSources){
   if(!row)continue;
   const current=registerTickets(t.account,JSON.parse(row.setting_value)).find(r=>r.id===t.id);
   const attempt=t.attempt+1;
-  const valid=current&&same(current,t)&&(!t.requestedReview||reviewIdentity(current)===t.requestedReview);
+  const valid=current&&same(current,t)&&(!t.historical||clean(current.description)===clean(t.description))&&(!t.requestedReview||reviewIdentity(current)===t.requestedReview);
   const result=valid?await inspect(env,current).catch(()=>({status:'Pemeriksaan tertunda',errors:['Sumber']})):{status:'Mutasi berubah · periksa ulang'};
-  const next=now+(result.verified||result.receiptMatch?7*86400000:Math.min(86400000,300000*2**Math.min(attempt,9)));
+  const next=t.historical&&!result.errors?.length?Number.MAX_SAFE_INTEGER:now+(result.verified||result.receiptMatch?7*86400000:Math.min(86400000,300000*2**Math.min(attempt,9)));
   const saved={...t,...(valid?current:{}),result,checked:now,next,attempt};
   await env.DB.prepare('UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=? AND EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)')
    .bind(JSON.stringify(saved),job.setting_key,job.setting_value,register,row.setting_value).run();
@@ -431,7 +457,7 @@ export async function attachReviews(env,report,owner){
  for(const r of report.rows){
   const t=byId.get(r.account+':'+r.id);
   if(!t)continue;
-  if(!same(r,t)||t.result?.receiptMatch&&((r.source||'')!==(t.source||'')||clean(r.description)!==clean(t.description))){r.review={status:'Mutasi berubah · periksa ulang'};continue}
+  if(!same(r,t)||(t.historical||t.result?.receiptMatch)&&((r.source||'')!==(t.source||'')||clean(r.description)!==clean(t.description))){r.review={status:'Mutasi berubah · periksa ulang'};continue}
   const result=t.result||{status:'Menunggu pemeriksaan otomatis'};
   const ok=r.status==='Cocok dengan jurnal'&&report.checks[r.account]===0;
   r.review={status:(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
