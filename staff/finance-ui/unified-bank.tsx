@@ -6,6 +6,7 @@ const money=(n:number)=>'Rp '+(n/100).toLocaleString('id-ID',{minimumFractionDig
 const flow=(r:Row)=>r.incoming-r.outgoing;
 const total=(rows:Row[],fn:(r:Row)=>number)=>rows.reduce((n,r)=>n+fn(r),0);
 export default function UnifiedBank(){
+ const [checks,audit]=useState<Record<string,number|null>>({});
  const [data,set]=useState<Row[]|null>(null),[error,fail]=useState(false),[version,reload]=useState(0);
  const [tab,choose]=useState('ALL'),[start,from]=useState(''),[end,to]=useState(''),[query,search]=useState(''),[project,pick]=useState(''),[kind,type]=useState(''),[status,check]=useState('');
  useEffect(()=>{
@@ -15,7 +16,7 @@ export default function UnifiedBank(){
   fetch('/finance/bank/api?view=unified',{cache:'no-store',signal:controller.signal}).then(async r=>{
    if(!r.ok)throw Error();
    const d=await r.json();if(!Array.isArray(d.rows))throw Error();
-   set(d.rows);fail(false);
+   audit(d.checks||{});set(d.rows);fail(false);
   }).catch(()=>{if(!controller.signal.aborted)fail(true)});
   return ()=>{controller.abort();window.removeEventListener('focus',refresh)};
  },[version]);
@@ -45,6 +46,7 @@ export default function UnifiedBank(){
  <style>{'.yg-mutations{background:white;color:#153f39;padding:16px;border:1px solid #cdded8;border-radius:14px;min-width:0;max-width:100%;box-sizing:border-box}.yg-mutations nav,.yg-mutations header{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.yg-mutations button[aria-pressed=true]{background:#11574c;color:white}.yg-mutations header div{flex:1;padding:12px;background:#eef6f3;border-radius:8px}.yg-mutations strong{display:block;white-space:nowrap}.yg-mutations td,.yg-mutations th{padding:9px;text-align:left;border-bottom:1px solid #dbe7e4;font-size:13px}.yg-mutations a{text-decoration:underline}.yg-mutations input,.yg-mutations select{max-width:100%;padding:6px}@media print{.yg-mutations nav{display:none}.yg-mutations article{overflow:visible!important;max-height:none!important}}'}</style>
  <h2>Mutasi rekening · {names[tab]}</h2>
  <nav>{Object.entries(names).map(([k,v])=><button type="button" key={k} aria-pressed={tab===k} onClick={()=>{choose(k);pick('');type('');check('');search('')}}>{v}</button>)}</nav>
+ <p>Selisih saldo terakhir terhadap buku besar · {accounts.map(a=>names[a]+' '+(checks[a]==null?'belum terverifikasi':money(checks[a] as number))).join(' · ')}</p>
  <nav><label>Dari <input type="date" value={start} onChange={e=>from(e.target.value)}/></label><label>Sampai <input type="date" value={end} onChange={e=>to(e.target.value)}/></label>
  <input placeholder="Uraian, referensi, jurnal" value={query} onChange={e=>search(e.target.value)}/>
  <select aria-label="Proyek" value={project} onChange={e=>pick(e.target.value)}><option value="">Semua proyek</option>{Array.from(new Set(base.flatMap(r=>r.projects))).sort().map(p=><option key={p}>{p}</option>)}</select>
@@ -54,7 +56,7 @@ export default function UnifiedBank(){
  {tab==='TR'?<p>{rows.length} transfer terpasang · {money(total(rows,r=>r.outgoing))} · Dampak bersih Rp0</p>:<>
  <header>{['Saldo awal','Masuk','Keluar','Saldo akhir'].map((label,i)=><div key={label}>{label}<strong>{money([opening,inSum,outSum,opening+inSum-outSum][i])}</strong></div>)}</header>
  <p>Saldo mengikuti periode. Filter lainnya menyaring rincian saja. {both?'Transfer berpasangan dikeluarkan dari arus gabungan.':''}</p></>}
- <nav><button type="button" onClick={()=>reload(v=>v+1)}>Perbarui</button><button type="button" onClick={csv}>CSV Excel · kedua sisi sesuai tampilan rekening</button>
+ <nav><button type="button" onClick={()=>reload(v=>v+1)}>Perbarui</button><button type="button" onClick={csv}>CSV Excel · satu baris per mutasi bank</button>
  <a href="/finance/bank#import-btr">Impor Bintaro</a><a href="/finance/journal/pekanbaru">Impor Pekanbaru & pasangkan transfer</a><a href="/finance/journal?view=buku-besar">Buku besar</a><a href="/finance/closing-2026#rincian-project">Kas proyek</a></nav>
  <p>{rows.length} transaksi · {rows.filter(r=>r.status!=='Cocok dengan jurnal').length} perlu diperiksa</p>
  <article style={{overflow:'auto',maxHeight:520}}><table><thead><tr>{['Tanggal','Rekening','Uraian & alokasi','Masuk','Keluar','Saldo rekening','Jurnal & bukti'].map(x=><th key={x}>{x}</th>)}</tr></thead>
