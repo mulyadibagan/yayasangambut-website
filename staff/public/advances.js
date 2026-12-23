@@ -625,6 +625,7 @@ function receiptTrial(box,row){
   if(running)return;
   running=true;cancel=false;stop.hidden=false;stop.disabled=false;start.disabled=true;notes.replaceChildren();
   const total=row.report.items.length,begin=Date.now();
+  const retries={nomor:0,kolom:0,respons:0};
   let done=0,matched=0,unread=0,different=0,available=0,retried=0,server=0,failed=0,exact=0;
   function progress(label){
    out.textContent=label+' · '+done+'/'+total+' kuitansi · '+exact+' cocok penuh · '+matched+'/'+available+' kolom cocok, '+different+' berbeda, '+unread+' belum terbaca · '+failed+' halaman gagal · '+retried+' dicoba ulang · '+(server/1000).toFixed(1)+' detik kumulatif server, '+((Date.now()-begin)/1000).toFixed(1)+' detik total. Kolom kosong di Excel dikecualikan.';
@@ -643,14 +644,14 @@ function receiptTrial(box,row){
          batch.rows.some((r,i)=>r.index!==offset+i+1))throw Error('Urutan hasil uji tidak sesuai.');
       server+=batch.elapsed;
       for(const r of batch.rows){
-       done++;if(r.retried)retried++;if(r.error)failed++;
+       done++;if(r.retried){retried++;if(Object.hasOwn(retries,r.retryReason))retries[r.retryReason]++;}if(r.error)failed++;
        const issues=r.reason?[r.reason]:[];
        for(const f of r.fields){
         if(f.status==='Tidak tercantum di Excel'){issues.push(f.label+' kosong di Excel');continue;}
         available++;
         if(f.status==='Cocok'){matched++;continue}
         if(f.status==='Berbeda')different++;else unread++;
-        issues.push(f.label+' '+f.status.toLowerCase());
+        issues.push(f.label+' '+f.status.toLowerCase()+(f.actual!=null?' (OCR '+String(f.actual).slice(0,100)+' / Excel '+String(f.expected).slice(0,100)+')':''));
        }
        if(!r.error&&!issues.length&&r.fields.length===4)exact++;
        if(issues.length)notes.append(el('li','Kuitansi '+r.index+' · '+issues.join(', ')));
@@ -661,6 +662,7 @@ function receiptTrial(box,row){
    await Promise.all([consume(),consume(),consume()]);
    if(firstError)throw firstError;
    progress(done===total?'Uji selesai':'Uji dihentikan');
+   if(retried)out.textContent+=' Ulang nomor '+retries.nomor+', kolom lain '+retries.kolom+', respons gagal '+retries.respons+'.';
    if(done===total){
     const ms=Date.now()-begin,required=Math.ceil(total*4*0.95);
     const passed=available===total*4&&matched>=required&&ms<60000&&!failed;
