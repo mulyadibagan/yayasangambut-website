@@ -276,3 +276,12 @@ test('Kelapa Pati cannot be used as an unrestricted ARC3 alias',()=>{
   assert.doesNotMatch(checkTransfer(bank,proof),/^Isi struk cocok/);
  assert.equal(classifyArchive(item,{name:'Receipt Mangrove Planting Kelapa Pati Termin 1_Comp.pdf'}),'unknown');
 });
+
+import {evidenceCandidates} from '../src/bank-evidence.mjs';
+test('incidental date hits do not compete with linked evidence; preserve every conflict',()=>{
+ const other={source:'Email',text:b.date,url:'other'};
+ const kept=[{...other,linked:true},{...other,reading:'Referensi berbeda'},
+  {...other,role:'unknown'},...Array.from({length:6},(_,i)=>({...other,url:String(i),linked:true})),
+  {...other,text:b.date+' 123,50',url:'possible'}];
+ assert.deepEqual(evidenceCandidates(b,[other,...kept]),kept);
+});

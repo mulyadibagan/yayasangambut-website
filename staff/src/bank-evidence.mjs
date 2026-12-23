@@ -394,6 +394,10 @@ async function drive(env,t){
  for(const doc of docs)delete doc.bytes;
  return {docs,partial,paired};
 }
+// Preserve links, readings and relevant candidates beyond the visible hit limit.
+export function evidenceCandidates(t,docs){
+ return docs.filter(d=>d.linked||d.reading!=null||d.role||decide(t,[d]).hits.length>0);
+}
 export async function inspectSources(env,t){
  const [mail,files,archive,direct]=await Promise.allSettled([mailbox(env,t),drive(env,t),archived(env,t),directMail(env,t)]);
  const errors=[];
@@ -423,13 +427,15 @@ export async function inspectSources(env,t){
   result.receiptMatch=!!matched;
  }
  const independent=archivedDocs.filter(d=>d.role==='receipt');
+ const candidates=t.id==='2026:0'&&t.historical&&t.time&&statementTime(t)===t.time
+  ?evidenceCandidates(t,all):all;
  if(independent.length===1&&statementTime(t)===t.time&&!result.errors.length&&
-    all.every(d=>['receipt','support','statement'].includes(roles.get(d.url))||matchedText(d.reading))&&
+    candidates.every(d=>['receipt','support','statement'].includes(roles.get(d.url))||matchedText(d.reading))&&
     readings.every(d=>matchedText(d.reading))){
   result.status='Struk asli dan rekening koran cocok';
   result.receiptMatch=true;
  }
- if(new Set(all.map(d=>d.url)).size>5&&result.hits.length===5){
+ if(new Set(candidates.map(d=>d.url)).size>5&&result.hits.length===5){
   result.receiptMatch=false;result.status='Periksa bukti tambahan';
  }
  return {...result,gmail:gmailSearch(t),checked:Date.now()};
@@ -487,13 +493,14 @@ export async function seedBintaro(env,anchor=requested.BTR){
 }
 // Rewrite only queued evidence snapshots, never a bank, journal or project row.
 export async function refreshClocks(env){
- const rows=(await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:BTR:2026:*' AND (json_extract(setting_value,'$.time')='00:00:00' OR (setting_key IN ('bank_verify_v1:BTR:2026:0','bank_verify_v1:BTR:2026:1') AND json_extract(setting_value,'$.arcReview') IS NULL))").all()).results;
+ const rows=(await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:BTR:2026:*' AND (json_extract(setting_value,'$.time')='00:00:00' OR (setting_key IN ('bank_verify_v1:BTR:2026:0','bank_verify_v1:BTR:2026:1') AND coalesce(json_extract(setting_value,'$.arcReview'),0)<CASE WHEN setting_key='bank_verify_v1:BTR:2026:0' THEN 2 ELSE 1 END))").all()).results;
  const changes=[];
  for(const row of rows){
   const old=JSON.parse(row.setting_value),current=restoreTime(old);
-  const arc=['2026:0','2026:1'].includes(old.id)&&!old.arcReview&&current.time&&statementTime(current)===current.time&&!old.result?.receiptMatch&&!old.result?.verified;
+  const revision=old.id==='2026:0'?2:1;
+  const arc=['2026:0','2026:1'].includes(old.id)&&(old.arcReview??0)<revision&&current.time&&statementTime(current)===current.time&&!old.result?.receiptMatch&&!old.result?.verified;
   if((current===old&&!arc)||!old.historical||row.setting_key!==prefix+'BTR:'+old.id)continue;
-  const next={...current,...(arc?{arcReview:1}:{}),next:0,attempt:0,previousCheck:old.checked};
+  const next={...current,...(arc?{arcReview:revision}:{}),next:0,attempt:0,previousCheck:old.checked};
   delete next.checked;delete next.result;
   changes.push(env.DB.prepare('UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?').bind(JSON.stringify(next),row.setting_key,row.setting_value));
  }
