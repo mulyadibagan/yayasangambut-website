@@ -73,10 +73,10 @@ export function replaceProjectIncomeCard(source){
  if(!matches.length)throw Error('Project income card layout requires review');
  if(matches.length!==1)throw Error('Project income card location is ambiguous');
  const [{start,end}]=matches;
- const updated=source.slice(0,start)+'<><UnifiedBank /><h3>Rincian historis Bintaro •8440</h3><ProjectIncomeSummary /></>'+source.slice(end);
+ const updated=source.slice(0,start)+'<UnifiedBank /><h3>Rincian historis Bintaro •8440</h3><ProjectIncomeSummary />'+source.slice(end);
  // Place the import after any leading Next.js directive.
  const directive=updated.match(/^(?:\s*['"]use (?:client|server)['"];?\s*)+/)?.[0]||'';
- return directive+"import UnifiedBank from './unified-bank';\nimport {ProjectIncomeSummary} from './finance-history-report';\n"+updated.slice(directive.length);
+ return directive+"import {ProjectIncomeSummary} from './finance-history-report';\nimport UnifiedBank from './unified-bank';\n"+updated.slice(directive.length);
 }
 
 export async function applyFinancePresentation(root){
