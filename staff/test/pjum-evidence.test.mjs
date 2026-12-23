@@ -217,3 +217,17 @@ test('parallel layout trial keeps page order and visits each offset once',async(
  assert.deepEqual(results,Array.from({length:32},(_,i)=>i));
  assert.equal(offsets.length,11);assert.equal(new Set(offsets).size,11);
 });
+
+test('number crop ignores detached scanner dust but keeps substantial lower ink',async()=>{
+ const width=800,height=1600,data=new Uint8Array(width*height*4).fill(255);
+ function ink(x,y,w,h){
+  for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)data.fill(0,(j*width+i)*4,(j*width+i)*4+3);
+ }
+ const crop=()=>receiptNumberCrop(null,{width,height,data});
+ ink(710,8,6,22);ink(732,8,5,22);
+ const clean=crop();
+ ink(758,58,2,3);
+ assert.deepEqual(crop(),clean);
+ ink(737,54,8,8);
+ assert.notDeepEqual(crop(),clean);
+});
