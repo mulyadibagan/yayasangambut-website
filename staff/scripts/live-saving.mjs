@@ -27,8 +27,8 @@ export async function installLiveSaving(root){
    '{bankSnapshot?.pekanbaruDate && <small>Bintaro {bankSnapshot.asOf} · Pekanbaru {bankSnapshot.pekanbaruDate}</small>}');
  w=w.replace(/(>\s*MANDIRI · )/i,'>Mandiri Bintaro · ');
  // Historical document labels cannot certify the present journal or original receipts.
- w=w.replaceAll('Belum final · ada bukti dan alokasi terbuka','Verifikasi isi bukti belum final')
-    .replaceAll('Verifikasi belum menyeluruh','Cek dokumen sumber per mutasi')
+ w=w.replaceAll('Belum final · ada bukti dan alokasi terbuka','Status bukti per mutasi di Hasil pemeriksaan')
+    .replaceAll('Verifikasi belum menyeluruh','Lihat status dan catatan per mutasi')
     .replaceAll('Catatan pemeriksaan lengkap','Catatan historis · status saat pencatatan')
     .replaceAll('Dokumen belum tertaut','Arsip awal · lihat bukti jurnal')
     .replace(/(<h2[^>]*>Transaksi (?:&amp;|&) bukti<\/h2>)/i,'$1<RegisterEvidence />')
