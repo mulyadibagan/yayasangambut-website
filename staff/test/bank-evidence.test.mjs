@@ -252,3 +252,19 @@ test('Gmail fallback uses date and amount, outgoing PDF stays a candidate only',
  assert.equal(result.docs.length,1);
  assert.equal(decide(task,result.docs).verified,false);
 });
+
+import {refreshClocks,classifyArchive} from '../src/bank-evidence.mjs';
+import {restoreTime,statementTime} from '../src/statement-clock.mjs';
+test('statement time cannot overwrite an existing time or cross account boundaries',()=>{
+ const item={...b,time:'00:00:00'};
+ assert.equal(statementTime(item),null);
+ assert.equal(restoreTime(item),item);
+ assert.equal(restoreTime({...item,account:'PKU'}).time,'00:00:00');
+ assert.equal(restoreTime({...item,time:'12:12:12'}).time,'12:12:12');
+ assert.equal(classifyArchive(item,{name:'2026_PJUMARC3_Report.pdf'}),'support');
+ assert.equal(classifyArchive(item,{name:'SPK_2026.pdf'}),'support');
+ assert.equal(classifyArchive(item,{name:'SPK_DRAFT.pdf'}),'unavailable');
+ assert.equal(classifyArchive(item,{name:'Receipt.pdf'}),'unknown');
+ assert.equal(classifyArchive(item,{name:'Bukti.jpg',mimeType:'image/jpeg'}),'image');
+ assert.equal(classifyArchive(item,{name:'Acc_Statement_2026.pdf'}),'statementCandidate');
+});
