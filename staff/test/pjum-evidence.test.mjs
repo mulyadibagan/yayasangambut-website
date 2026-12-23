@@ -110,3 +110,20 @@ test('archive zoom retains original pixels in the source and skips blank margins
  assert.equal(output.width,width);assert.ok(output.height<height&&output.height>415);
  assert.deepEqual(scan.bytes,copy);
 });
+test('first pass preserves original JPEG, reads labelled fields, and keeps conflicting dates unresolved',async()=>{
+ const {parseReading}=await import('../src/pjum-evidence.mjs');
+ const {default:jpeg}=await import('jpeg-js');
+ const data=new Uint8Array(760*1100*4).fill(255);
+ for(let y=14;y<34;y++)data.fill(0,(y*760+690)*4,(y*760+697)*4);
+ const bytes=jpeg.encode({data,width:760,height:1100},95).data;
+ let calls=0;
+ const env={AI:{run:async(model,x)=>{
+  calls++;
+  assert.equal(x.messages[0].content[1].image_url.url,'data:image/jpeg;base64,'+Buffer.from(bytes).toString('base64'));
+  return {response:{document_type:'receipt',receipt_no:'No. 08',date_text:'Tgl. 07 Desember 2026',currency:'IDR',amount:'175.000',recipient:'Dibayar Kepada: Contoh'}};
+ }}};
+ const r=await scanReceipt(env,bytes,'image/jpeg',1);
+ assert.equal(calls,1);assert.equal(r.receipt_no,'08');assert.equal(r.date,'2026-12-07');assert.equal(r.recipient,'Contoh');
+ assert.equal(parseReading({date_text:'Tanggal: 07 Desember 2026',date:'2026-12-08'}).date,null);
+ assert.equal(parseReading({receipt_no:'No. 08',vendor_reference:'08'}).receipt_no,null);
+});
