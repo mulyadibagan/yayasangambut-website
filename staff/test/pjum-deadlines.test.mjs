@@ -23,7 +23,7 @@ function fixture(gec=false){
  const u={id:'UM-WORKFLOW-'+id,paid:true,number:'02',amount:total*100,underReview:actual*100,refund:(total-actual)*100,
  reports:[{id:'PJUM-WORKFLOW-'+id,amount:actual*100,date,submitted:true,url:'/finance/advances?id='+id}]};
  const input={entries,documents:new Map(entries.map(x=>[x,new Set(['proof'])])),register:{projects:[{id:project,requests:[u]}]}};
- return {row,data,input,run:()=>plan(row,data,[row],{rows},input,date)};
+ return {row,data,input,rows,run:()=>plan(row,data,[row],{rows},input,date)};
 }
 for(const gec of [false,true])test((gec?'GEC':'APRIL')+' approval requires complete evidence and unique journals',()=>{
  const {run,data,input}=fixture(gec);
@@ -96,4 +96,30 @@ test('48h accepts item-specific confirmation but blocks missing pages, amount co
  assert.equal(check([scan]),true);
  item.recipient='Changed';
  assert.equal(check([scan]),false);
+});
+
+for(const gec of [false,true])test((gec?'GEC':'APRIL')+' archived refund with statement suffix and non-unique reference',async()=>{
+ const {run,row,data,input,rows}=fixture(gec);
+ const [paid,credit]=rows,u=input.register.projects[0].requests[0];
+ paid.id+=':0';
+ paid.reference=row.payment_reference=gec?'00699039':'00699038';
+ input.entries[0].bankId=paid.id;
+ credit.reference=gec?'26':'-';
+ credit.description='TRANSFER';
+ rows.push({...credit,id:'2026:90',credit:100});
+ data.postedRefund.posting={setting_key:'journal_bank_posting:'+credit.id};
+ u.settlements=[{kind:'refund',reportId:u.reports[0].id,amount:u.refund,date:credit.date,reference:credit.reference}];
+ const decision=run();
+ assert.equal(decision.reference,'MANDIRI:'+credit.id);
+ assert.equal(decision.line.amount,row.actual*100);
+ const {DB,db}=setup(row),save=()=>commit(DB,row,decision,new Date(now+72*hr).toISOString(),0,null);
+ assert.equal(await save(),true);
+ assert.equal(await save(),false);
+ assert.equal(db.prepare("SELECT count(*) n FROM yg_advance_events WHERE action='report_approve'").get().n,1);
+ assert.equal(db.prepare("SELECT count(*) n FROM finance_settings").get().n,1);
+ rows.push({...credit,id:credit.id+':0'});assert.equal(run(),undefined);rows.pop();
+ input.entries.push(decision.line);assert.equal(run(),undefined);input.entries.pop();
+ u.settlements[0].amount++;assert.equal(run(),undefined);u.settlements[0].amount--;
+ data.postedRefund.journalId='wrong';assert.equal(run(),undefined);data.postedRefund.journalId='JV2';
+ delete data.postedRefund.posting;assert.equal(run(),undefined);
 });

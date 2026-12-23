@@ -42,6 +42,25 @@ export function evidenceReady(row,data){
  return files.filter(f=>['pjum','settlement'].includes(f.purpose)).every(f=>
   drive.files.some(x=>x.file_id===f.id&&x.status==='archived'&&x.web_url));
 }
+// A short/blank statement reference is not a transaction ID. Accept the physical
+// credit only with the archived proof matched by postedAdvanceRefund, the
+// register settlement, and one posted Bank -> UM line (checked again below).
+function journalCredit(row,data,history,all,asOf,u,r,project){
+ const proof=data.postedRefund,bank=bankIdentity(proof?.bankId);
+ if(!bank||!proof.posting||!proof.journalId||proof.amount*100!==u.refund||
+    !data.files.some(f=>f.purpose==='settlement')||u.settlements?.length!==1)return;
+ const [settled]=u.settlements;
+ if(settled.kind!=='refund'||settled.reportId!==r.id||settled.date!==proof.date||settled.amount!==u.refund)return;
+ const parts=history.rows.filter(b=>bankIdentity(b.id)===bank),b=parts[0];
+ if(parts.length!==1||b.dateIssue||b.date!==proof.date||b.date<row.paid_date||b.date>asOf||
+    financeProject(b.project)!==project||b.credit!==u.refund||b.debit!==0||
+    ref(b.reference)!==ref(settled.reference))return;
+ if((history.verifiedReturns||[]).some(l=>String(l.index)===bank.split(':')[1]||l.umId===u.id||l.pjumId===r.id))return;
+ const reference='MANDIRI:'+bank;
+ if(all.some(x=>x.id!==row.id&&x.settlement_reference&&
+   [ref(reference),ref(b.reference),ref(proof.journalId)].includes(ref(x.settlement_reference))))return;
+ return {credit:b,reference};
+}
 export function plan(row,data,all,history,input,asOf){
  if(!evidenceReady(row,data)||row.status!=='pjum_submitted'||!row.payment_reference||row.settlement_reference||
     row.actual>row.total||all.some(x=>x.id!==row.id&&ref(x.payment_reference)===ref(row.payment_reference)))return;
@@ -54,11 +73,12 @@ export function plan(row,data,all,history,input,asOf){
  if(requests.length!==1||!u.paid||u.reports.length!==1||r.id!==reportId||!r.submitted||r.approved||r.date!==date||
     u.amount!==row.total*100||r.amount!==row.actual*100||u.underReview!==r.amount||u.draft||u.approved||
     u.refund!==u.amount-r.amount||u.reimbursement||register.warnings?.some(x=>[id,reportId].includes(x.id)))return;
- const refund=u.refund?verifiedRefundCredit(row,data,history,all,asOf):null;
+ const linked=u.refund?journalCredit(row,data,history,all,asOf,u,r,project):null;
+ const refund=linked?.credit||(u.refund?verifiedRefundCredit(row,data,history,all,asOf):null);
  if(u.refund&&!refund)return;
  const proof={id:reportId,parentUmId:id,project,actualAmount:row.actual,advanceAmount:row.total,submittedAt:date,
   ...(refund?{bankStatus:'Cocok',bankAmount:u.refund/100,bankDate:refund.date,bankReference:refund.reference}:{})};
- const match=matchPjum({id,project,paymentDate:row.paid_date,paymentReference:row.payment_reference,advanceAmount:row.total},proof,history,financeProject,asOf);
+ const match=matchPjum({id,project,paymentDate:row.paid_date,paymentReference:row.payment_reference,advanceAmount:row.total},proof,history,financeProject,asOf,linked?.credit);
  if(!match||match.refund!==(refund?.id??null))return;
  const refs=[match.payment,match.refund].filter(Boolean).map(bankIdentity);
  if(refs.some(x=>!x)||new Set(refs).size!==refs.length)return;
@@ -76,11 +96,11 @@ export function plan(row,data,all,history,input,asOf){
    financeProject(e.project)===project&&e.amount===r.amount&&(e.credit===account||e.debit==='5201 · Beban kegiatan program'))))return;
  const approved={...u,approved:r.amount,reports:[{...r,approved:true,status:'Disetujui',workflowStatus:'closed'}]};
  let [line]=pjumRecognition({id:project},approved,date,paid);
- if(project==='YG'&&row.id===savingGatheringAdvanceId&&r.amount===2922041300&&match.payment==='2026:144'&&match.refund==='2026:158')
+ if(project==='YG'&&row.id===savingGatheringAdvanceId&&r.amount===2922041300&&refs[0]==='2026:144'&&refs[1]==='2026:158')
   line={source:'JV-PJUM-'+reportId,kind:'pjum',requestId:id,project,date,advance:u.number,url:u.url,reports:approved.reports,
    stage:'Realisasi PJUM',amount:r.amount,debit:'5201 · Beban kegiatan program',credit:account};
  if(!line)return;
- return {line:{...line,relatedMovements:refs,reviewedRealization:true},reference:refund?.reference??null};
+ return {line:{...line,relatedMovements:refs,reviewedRealization:true},reference:linked?.reference??refund?.reference??null};
 }
 
 export async function commit(db,row,{line,reference},at,rev,links){
@@ -126,6 +146,7 @@ export async function runDeadlines(env,now,install,read){
  for(const row of batch){
   const data=await pjumDetail(env,row);
   if(evidenceReady(row,data))eligible.push({row,data});
+  else console.warn('PJUM 48h: evidence blocked',row.id,data.checks?.unresolved,data.checks?.unused?.length);
  }
  if(!eligible.length)return;
  await install(db);
@@ -137,6 +158,7 @@ export async function runDeadlines(env,now,install,read){
  const all=(await db.prepare('SELECT id,payment_reference,settlement_reference FROM yg_advance_requests').all()).results;
  for(const {row,data} of eligible){
   const decision=plan(row,data,all,history,input,today());
-  if(decision&&await commit(db,row,decision,at,rev,links))break; // refresh register after any write
+  if(!decision){console.warn("PJUM 48h: register or journal mismatch",row.id);continue;}
+  if(await commit(db,row,decision,at,rev,links))break; // refresh register after any write
  }
 }

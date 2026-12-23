@@ -2,7 +2,7 @@
 const ref=v=>String(v??'').trim().replace(/^(CK|JM)[ -]*/i,'').replace(/^0+(?=\d+$)/,'').toUpperCase();
 const validDate=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
 const dateOf=d=>String(d??'').slice(0,10);
-export function matchPjum(um,report,history,project,today){
+export function matchPjum(um,report,history,project,today,postedCredit=null){
  const rows=history?.rows||[];
  const date=um.paymentDate||um.bankDate, reference=ref(um.paymentReference||um.bankReference);
  const key=project(um.project),actual=report.actualAmount,advance=um.advanceAmount;
@@ -22,7 +22,9 @@ export function matchPjum(um,report,history,project,today){
  if(links.length>1)return null;
  const link=links[0],amount=(advance-actual)*100;
  const credits=rows.filter(b=>valid(b)&&b.date>=date&&b.credit===amount&&b.debit===0&&
+   (!postedCredit||b===postedCredit)&&
    (link?String(b.year)==='2026'&&String(link.index)===b.id.split(':')[1]&&link.amount*100===amount&&ref(link.reference)===ref(b.reference):
+   postedCredit?b===postedCredit:
    report.bankStatus==='Cocok'&&report.bankAmount*100===amount&&report.bankDate===b.date&&
    /[A-Z1-9]/.test(ref(report.bankReference))&&ref(report.bankReference)===ref(b.reference)&&/sisa|kembali|refund|kelebihan/i.test(b.description)));
  if(credits.length!==1)return null;
