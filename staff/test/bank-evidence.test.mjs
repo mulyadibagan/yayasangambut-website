@@ -96,11 +96,13 @@ test('incoming receipt needs a matching account, reference, amount, recipient, s
  const task=ticket('PKU','PKU:a',{...row,reference:'1234567890123456789',credit:125});
  const v={reference:task.reference,status:'Transfer Berhasil',recipient:'Yayasan Gambut',account:'0000000009894',date:task.date,time:task.time,rupiah:125};
  assert.equal(checkTransfer(task,v),'Isi struk cocok');
- for(const mismatch of [{account:'0000000008440'},{reference:'1234567890123456780'},{reference:1234567890123456789},{rupiah:126},{recipient:'Pihak lain'},{date:'2025-12-25'},{status:'Diproses'},{time:'15:09:59'}])
+ assert.match(checkTransfer(task,{...v,time:'15:08:00'}),/120 detik/);
+ assert.doesNotMatch(checkTransfer(task,{...v,time:'15:07:59'}),/^Isi struk cocok/);
+ for(const mismatch of [{account:'0000000008440'},{reference:'1234567890123456780'},{reference:1234567890123456789},{rupiah:126},{recipient:'Pihak lain'},{date:'2025-12-25'},{status:'Diproses'},{time:'15:07:59'}])
   assert.notEqual(checkTransfer(task,{...v,...mismatch}),'Isi struk cocok');
  assert.notEqual(checkTransfer({...task,incoming:0,outgoing:12500},v),'Isi struk cocok');
  const member=ticket('BTR','2026:1',{...row,credit:125,reference:'MCLS',description:'Donasi Anggota 122 SPMCLS',time:'14:10:02'});
- assert.match(checkTransfer(member,{...v,account:'0000000008440',description:member.clue?'Donasi Anggota 122 SPMCLS':'',time:'14:08:19'}),/berbeda/);
+ assert.match(checkTransfer(member,{...v,account:'0000000008440',description:member.clue?'Donasi Anggota 122 SPMCLS':'',time:'14:08:19'}),/selisih 103 detik/);
 });
 
 import {directMail} from '../src/bank-evidence.mjs';
@@ -123,7 +125,7 @@ test('read-only Gmail lookup retrieves the selected attachment and checks conten
  assert.match(calls[0].searchParams.get('q'),/DONASI ANGGOTA 122/i);
  assert.match(calls[2].pathname,/attachments\/photo$/);
  assert.equal(r.docs.length,1);
- assert.match(r.docs[0].reading,/berbeda/);
+ assert.match(r.docs[0].reading,/selisih 103 detik/);
  assert.equal((await directMail(env,task,async()=>null,request)).missing,true);
  assert.equal(calls.length,3);
 });
@@ -137,4 +139,37 @@ test('Gmail redirects never forward authorization and never produce a match',asy
   return Response.redirect('https://example.org/',302);
  }),/Gmail HTTP 302/);
  assert.equal(calls,1);
+});
+
+import {companion,readTransfer} from '../src/bank-evidence.mjs';
+test('current donation archive must match both original objects, amount, reference and source',async()=>{
+ const ref='1234567890123456789';
+ const t=ticket('PKU','PKU:a',{...row,reference:ref,credit:125,source:'JV-DON-11111111-1111-1111-1111-111111111111'});
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE yg_donations(id,payload,version);CREATE TABLE yg_donation_files(id,request_id,purpose,storage_key,size,version);CREATE TABLE yg_donation_drive(file_id,request_id,status,drive_id)");
+ const id=t.source.slice(7);
+ db.prepare('INSERT INTO yg_donations VALUES(?,?,2)').run(id,JSON.stringify({reference:ref,amount:125,date:t.date,businessAccount:'1080000009894'}));
+ const docs=[];
+ for(const [version,purpose] of [[0,'proof'],[1,'receipt-public-v2'],[2,'receipt-public-v2']]){
+  const drive='mockDriveFile'+version;
+  db.prepare('INSERT INTO yg_donation_files VALUES(?,?,?,?,?,?)').run(version,id,purpose,drive,3,version);
+  db.prepare("INSERT INTO yg_donation_drive VALUES(?,?,'archived',?)").run(version,id,drive);
+  docs.push({url:'https://drive.google.com/open?id='+drive,reading:version?null:'Isi struk cocok',bytes:Buffer.from('ab'+version)});
+ }
+ const env={MEDIA:{get:async key=>({size:3,arrayBuffer:async()=>Buffer.from('ab'+key.slice(-1))})},DB:{prepare(sql){return {bind(...args){return {all:()=>({results:db.prepare(sql).all(...args)})}}}}}};
+ const pair=[docs[0],docs[2]];
+ assert.equal(await companion(env,t,pair,'test'),true);
+ assert.equal(await companion(env,t,docs.slice(0,2),'test'),false);
+ assert.equal(await companion(env,{...t,incoming:12600},pair,'test'),false);
+ assert.equal(await companion(env,{...t,reference:'9999999999999999999'},pair,'test'),false);
+ docs[2].bytes=Buffer.from('bad');
+ assert.equal(await companion(env,t,pair,'test'),false);
+ db.close();
+});
+test('retry unreadable transfer once and preserve conflicting references',async()=>{
+ let calls=0;
+ const task=ticket('PKU','PKU:a',{...row,credit:125,reference:'1234567890123456789'});
+ const env={AI:{run:async()=>({response:++calls===1?'':{recipient:'Yayasan Gambut',account:'0000000009894',time:row.time,date:row.date,rupiah:125,reference:'9999999999999999999',status:'Transfer Berhasil!'}})}};
+ assert.equal(await readTransfer(env,task,'image/webp',Buffer.from('abc')),'Referensi berbeda');
+ assert.equal(calls,2);
 });
