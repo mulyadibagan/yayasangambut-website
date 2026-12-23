@@ -21,7 +21,7 @@ export function unifiedBank(history,statement,entries,journal){
   if(seen.has(r.key)||r.source&&sources.has(r.source))throw Error('Mutasi atau tautan ganda');
   seen.add(r.key);if(r.source)sources.add(r.source);
   const incoming=cents(r.credit),outgoing=cents(r.debit);
-  const matched=entries.filter(e=>e.source===r.source&&e.posted!==false&&e.date===r.date&&e.amount===incoming+outgoing&&
+  const matched=entries.filter(e=>r.source&&e.source===r.source&&e.posted===true&&String(incoming?e.debit:e.credit).startsWith("1102.02 ")&&e.date===r.date&&e.amount===incoming+outgoing&&
    (e.pkuKey===r.key||e.businessAccount&&e.donationId&&incoming&&String(e.reference).trim().toUpperCase()===String(r.reference).trim().toUpperCase()));
   const e=matched.length===1?matched[0]:null;
   const row={id:'PKU:'+r.key,account:'PKU',date:r.date,time:r.time,description:r.description,reference:r.reference,
@@ -42,5 +42,9 @@ export function unifiedBank(history,statement,entries,journal){
   }
  }
  if(byId.size!==main.length||main.at(-1)?.balance!==cents(history.closing.bankClosing))throw Error('Periksa saldo Bintaro');
- return {year,rows:[...main,...local]};
+ const business=entries.filter(e=>(e.businessAccount||e.pkuKey)&&e.posted);
+ const book=business.reduce((n,e)=>n+(String(e.debit).startsWith('1102.02 ')?e.amount:-e.amount),0);
+ return {year,rows:[...main,...local],checks:{
+  BTR:journal.difference??null,PKU:local.length?local.at(-1).balance-book:null
+ }};
 }
