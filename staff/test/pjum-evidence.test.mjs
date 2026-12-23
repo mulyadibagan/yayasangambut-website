@@ -168,3 +168,16 @@ test('explicit beneficiary outranks institutional header and blank labelled name
  assert.equal(receiptPayee({...header,paid_to:'  '}),null);
  assert.equal(receiptPayee({...header,has_paid_to:false}),'Organisation');
 });
+test('isolated narrow receipt gets its own OCR view while a full form stays original',async()=>{
+ const {receiptViews}=await import('../src/pjum-evidence.mjs');
+ const {default:jpeg}=await import('jpeg-js');
+ const width=720,height=1050,data=new Uint8Array(width*height*4).fill(255);
+ function views(left,right){
+  for(let y=160;y<820;y+=18)for(let i=y;i<y+5;i++)data.fill(0,(i*width+left)*4,(i*width+right)*4);
+  return receiptViews({mime:'image/jpeg',bytes:jpeg.encode({data,width,height},94).data});
+ }
+ const narrow=views(200,520),full=views(80,640);
+ assert.ok(narrow.focused?.bytes.length);
+ assert.equal(full.focused,undefined);
+ assert.ok(full.numberCrop.length);
+});
