@@ -143,3 +143,20 @@ test('body retry may not replace an archive number with a vendor serial',async()
  const r=await scanReceipt(env,new Uint8Array([255,216,255]),'image/jpeg',1,{error:'unreadable'},null,true);
  assert.equal(r.receipt_no,null);assert.equal(r.recipient,'Usaha');assert.equal(r.date,'2026-10-10');
 });
+test('parallel margin read never substitutes a serial or writes a report',async()=>{
+ const {scanBatch}=await import('../src/pjum-evidence.mjs');
+ const {default:jpeg}=await import('jpeg-js');
+ const data=new Uint8Array(160*180*4).fill(255);
+ const bytes=jpeg.encode({data,width:160,height:180},90).data;
+ for(const number of ['8','1234',null]){
+  let reads=0;
+  const env={MEDIA:{get:async()=>({arrayBuffer:async()=>bytes})},AI:{run:async(_,input)=>{
+   reads++;
+   const margin=input.messages[0].content[0].text.includes('TOP RIGHT');
+   return {response:margin?{receipt_no:number}:{document_type:'lodging',recipient:'Hotel Contoh',receipt_no:'1234',vendor_reference:'1234',amount:700000,date_text:'25 Desember 2026'}};
+  }}};
+  const [{result}]=await scanBatch(env,[{file_id:'one',file:{mime:'image/jpeg'},page:1}]);
+  assert.equal(reads,2);assert.equal(result.receipt_no,number==='8'?'8':null);
+  assert.equal(result.vendor_reference,'1234');assert.equal(result.date,'2026-12-25');
+ }
+});
