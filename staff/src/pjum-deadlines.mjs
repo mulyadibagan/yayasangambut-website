@@ -24,7 +24,20 @@ export async function remind(db,row,at){
 }
 export function evidenceReady(row,data){
  const {report,checks,drive,files}=data;
- if(!cleanPjum(report,checks,row.actual)||checks.rows.some(c=>!c.read||c.comparisons.some(v=>v.status!=='Cocok'))||
+ // A review is bound to the exact receipt by receiptChecks. Keep original OCR for audit.
+ if(!checks?.complete||checks.unresolved||checks.rows.length!==report.items.length)return false;
+ const extra=checks.unused||[];
+ if(extra.some(p=>!data.ocr?.some(o=>o.file_id===p.file_id&&o.page===p.page&&o.result?.document_type==='spk')))return false;
+ let warnings=extra.length;
+ for(const c of checks.rows){
+  if(c.issues.length||c.result?.document_type==='spk')return false;
+  if(c.resolved&&c.manual?.status==='matched'&&c.manual.actor_email&&c.manual.created_at){
+   if(c.comparisons.some(v=>v.field==='amount'&&v.status==='Berbeda'))return false;
+   warnings+=c.warnings.length;
+  }else if(!c.read||c.warnings.length||c.notes.length||c.comparisons.some(v=>v.status!=='Cocok'))return false;
+ }
+ const reviewed={...checks,rows:checks.rows.map(c=>c.resolved?{...c,notes:[]}:c),matched:checks.rows.length,warnings:checks.warnings-warnings};
+ if(!cleanPjum(report,reviewed,row.actual)||
     !files.some(f=>f.purpose==='pjum'&&/\.xlsx$/i.test(f.filename))||!drive.enabled)return false;
  return files.filter(f=>['pjum','settlement'].includes(f.purpose)).every(f=>
   drive.files.some(x=>x.file_id===f.id&&x.status==='archived'&&x.web_url));
