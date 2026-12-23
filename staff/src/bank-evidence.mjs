@@ -5,8 +5,24 @@ const sen=x=>Math.round(x*100);
 const suffix=a=>a==='PKU'?'9894':'8440';
 const clean=x=>String(x||'').trim().toUpperCase();
 const safeId=/^[\w-]{12,150}$/;
+// Numeric identifiers in descriptions are search aids only, never proof.
+export function clue(description){
+ const s=clean(description).replace(/[^A-Z0-9]+/g,' ');
+ const cheque=s.match(/\b(?:CK|CEK) +(\d{6,8})\b/);
+ if(cheque)return {number:cheque[1],kind:'cek'};
+ const receipt=s.match(/\bDONASI +(ANGGOTA|TIM) +(\d{2,6}[A-Z]?)\b/);
+ if(receipt)return {number:receipt[2],kind:receipt[1]};
+ return null;
+}
+function mentions(t,s){
+ const key=t.clue;
+ if(!key)return false;
+ const words=s.replace(/[^A-Z0-9]+/g,' ').split(' ');
+ if(key.kind==='cek')return words.includes(key.number)||words.includes('00'+key.number);
+ return words.some((w,i)=>w==='DONASI'&&words[i+1]===key.kind&&words[i+2]===key.number);
+}
 export function ticket(account,id,r){
- return {account,id,date:r.date,time:r.time,reference:clean(r.reference),incoming:sen(r.credit),outgoing:sen(r.debit),balance:sen(r.balance),next:0,attempt:0};
+ return {account,id,clue:clue(r.description),date:r.date,time:r.time,reference:clean(r.reference),incoming:sen(r.credit),outgoing:sen(r.debit),balance:sen(r.balance),next:0,attempt:0};
 }
 // The caller appends this operation to the import transaction. No journal writes.
 export function queueEvidence(env,items,register,snapshot){
@@ -56,7 +72,7 @@ export function decide(t,docs,errors=[]){
  for(const doc of docs){
   const s=clean(doc.text);
   const exact=doc.source==='Drive'&&statementMatch(t,doc.text);
-  if(!exact&&!doc.indexed&&!(ref&&token(s,ref))&&!(dates.some(d=>s.includes(clean(d)))&&amounts.some(a=>token(s,a))))continue;
+  if(!exact&&!doc.indexed&&!mentions(t,s)&&!(ref&&token(s,ref))&&!(dates.some(d=>s.includes(clean(d)))&&amounts.some(a=>token(s,a))))continue;
   if(!found.has(doc.url)||exact)found.set(doc.url,{url:doc.url,exact,source:doc.source});
  }
  const hits=[...found.values()],verified=hits.length===1&&hits[0].exact&&!errors.length;
@@ -64,7 +80,7 @@ export function decide(t,docs,errors=[]){
 }
 async function mailbox(env,t){
  const {ref,amounts,dates}=markers(t);
- const terms=[ref,...amounts,...dates].filter(Boolean);
+ const terms=[ref,t.clue?.number,...amounts,...dates].filter(Boolean);
  const cols="upper(coalesce(title,'')||' '||coalesce(notes,'')||' '||coalesce(attachments_json,''))";
  const rows=await env.DB.prepare('SELECT message_id,title,notes,attachments_json FROM finance_email_candidates WHERE '+terms.map(()=>`instr(${cols},?)>0`).join(' OR ')+' ORDER BY message_id DESC LIMIT 41').bind(...terms.map(clean)).all();
  return rows.results.filter(r=>/^[0-9a-f]{12,32}$/i.test(r.message_id)).map(r=>({
@@ -78,7 +94,7 @@ async function drive(env,t){
  await validFolder(access,folder,root);
  const {dates,ref,amounts,mon,y}=markers(t);
  const term=s=>"fullText contains '"+s+"'";
- const evidence=[ref&&term(ref),'(('+dates.map(term).join(' or ')+') and ('+amounts.map(term).join(' or ')+'))'].filter(Boolean);
+ const evidence=[ref&&term(ref),t.clue&&term(t.clue.number),'(('+dates.map(term).join(' or ')+') and ('+amounts.map(term).join(' or ')+'))'].filter(Boolean);
  const q="trashed=false and '"+folder+"' in parents and ("+evidence.join(' or ')+" or name contains '"+t.date.slice(0,7)+"' or name contains '"+mon+' '+y+"' or name contains 'Acc_Statement' or name contains 'Rekening Koran')";
  const list=await google(access,'/drive/v3/files?'+new URLSearchParams({q,fields:'nextPageToken,incompleteSearch,files(id,name,mimeType,size)',orderBy:'modifiedTime desc',supportsAllDrives:'true',includeItemsFromAllDrives:'true',pageSize:'30'}));
  const docs=[];let reads=0,partial=!!(list.nextPageToken||list.incompleteSearch);
@@ -104,15 +120,18 @@ async function drive(env,t){
  }
  return {docs,partial};
 }
+export async function inspectSources(env,t){
+ const [mail,files]=await Promise.allSettled([mailbox(env,t),drive(env,t)]);
+ const errors=[];
+ if(mail.status==='rejected'||mail.value.length>=41)errors.push('Email');
+ if(files.status==='rejected'||files.value.partial)errors.push('Drive');
+ return {...decide(t,[...(mail.value||[]),...(files.value?.docs||[])],errors),checked:Date.now()};
+}
 export async function scanEvidence(env,now=Date.now()){
  const jobs=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*' AND json_extract(setting_value,'$.next')<=? ORDER BY json_extract(setting_value,'$.next'),setting_key LIMIT 2").bind(now).all();
  for(const job of jobs.results){
   const t=JSON.parse(job.setting_value);
-  const [mail,files]=await Promise.allSettled([mailbox(env,t),drive(env,t)]);
-  const errors=[];
-  if(mail.status==='rejected'||mail.value.length>=41)errors.push('Email');
-  if(files.status==='rejected'||files.value.partial)errors.push('Drive');
-  const result=decide(t,[...(mail.value||[]),...(files.value?.docs||[])],errors);
+  const result=await inspectSources(env,t);
   const attempt=t.attempt+1;
   const next=now+(result.verified?7*86400000:Math.min(86400000,300000*2**Math.min(attempt,9)));
   await env.DB.prepare('UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?')
