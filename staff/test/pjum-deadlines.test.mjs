@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {phase,plan,remind,commit,runDeadlines} from '../src/pjum-deadlines.mjs';
+import {evidenceReady,phase,plan,remind,commit,runDeadlines} from '../src/pjum-deadlines.mjs';
 import {schema} from '../src/finance-controls.mjs';
-import {receiptChecks} from '../src/pjum-evidence.mjs';
+import {receiptChecks,receiptReviewKey} from '../src/pjum-evidence.mjs';
 const start='2026-12-20T06:30:00.000Z',now=Date.parse(start),hr=3600000;
 function fixture(gec=false){
  const id=gec?'3a225c65-206f-4082-9f85-0c5c73798c89':'b4397146-3c90-42a0-993e-289c778374a7';
@@ -74,4 +74,26 @@ test('closed periods, new submission and early run block posting',async()=>{
  fresh.db.prepare("INSERT INTO yg_advance_events(id,request_id,action,version,created_at) VALUES ('new',?,'report_submit',2,?)").run(row.id,at);
  assert.equal(await commit(fresh.DB,row,run(),at,0,null),false);
  assert.equal((await remind(fresh.DB,row,at)).meta.changes,0);
+});
+
+test('48h accepts item-specific confirmation but blocks missing pages, amount conflicts and stale reviews',()=>{
+ const {row,data}=fixture();
+ const {report,files}=data;
+ const item=report.items[0];
+ const check=(ocr=[])=>{
+  data.ocr=ocr;
+  data.checks=receiptChecks(report,files,ocr,row.paid_date);
+  return evidenceReady(row,data);
+ };
+ assert.equal(check(),false);
+ report.receipt_reviews=[{index:0,key:receiptReviewKey(item),status:'matched',actor_email:'staff@example.org',created_at:start}];
+ assert.equal(check(),true);
+ const scan={file_id:'pdf',page:1,result:{amount:item.subtotal+1}};
+ assert.equal(check([scan]),false);
+ files[0].pages=2;
+ assert.equal(check(),false);
+ scan.page=2;scan.result={document_type:'spk'};
+ assert.equal(check([scan]),true);
+ item.recipient='Changed';
+ assert.equal(check([scan]),false);
 });
