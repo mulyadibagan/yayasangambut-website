@@ -661,6 +661,12 @@ function receiptTrial(box,row){
    await Promise.all([consume(),consume(),consume()]);
    if(firstError)throw firstError;
    progress(done===total?'Uji selesai':'Uji dihentikan');
+   if(done===total){
+    const ms=Date.now()-begin,required=Math.ceil(total*4*0.95);
+    const passed=available===total*4&&matched>=required&&ms<60000&&!failed;
+    out.textContent+=' '+matched+'/'+(total*4)+' kolom ('+(matched*100/(total*4)).toFixed(1)+'%). '+
+     (passed?'Target tercapai.':'Target belum tercapai.')+' Ambang '+required+' kolom, kurang dari 60 detik, tanpa halaman gagal.';
+   }
   }catch(e){progress('Uji terhenti. '+e.message)}
   finally{running=false;stop.hidden=true;start.disabled=false}
  };
