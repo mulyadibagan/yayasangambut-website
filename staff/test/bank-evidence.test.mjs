@@ -214,3 +214,41 @@ test('two requested checks persist once across scheduled retries without posting
  assert.equal(calls,3);
  db.close();
 });
+
+import {seedBintaro} from '../src/bank-evidence.mjs';
+test('only the other 159 are queued, and runs never change either existing check or any transaction',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT)");
+ const env={DB:{prepare(sql){const stmt=db.prepare(sql);return {all:()=>({results:stmt.all()}),bind(...args){return {first:()=>stmt.get(...args),run:()=>stmt.run(...args),all:()=>({results:stmt.all(...args)})}}}}}};
+ const entries=Array.from({length:161},(_,index)=>({...row,index,date:row.date+' '+row.time,credit:index+1,source:undefined}));
+ const bank=JSON.stringify({closing:{entries},coverage:[{year:2026}],rows:entries.map((_,i)=>({id:'2026:'+i,date:row.date}))});
+ const put=db.prepare('INSERT INTO finance_settings VALUES(?,?)');
+ put.run('finance_bank_history_v1',bank);
+ const saved=JSON.stringify({next:999999999,checked:1,result:{receiptMatch:true}});
+ for(const key of ['BTR:2026:111','PKU:PKU:one'])put.run('bank_verify_v1:'+key,saved);
+ const anchor=reviewIdentity(ticket('BTR','2026:111',{...entries[111],date:row.date}));
+ assert.equal(await seedBintaro(env,'other'),0);
+ assert.equal(await seedBintaro(env,anchor),159);
+ assert.equal(await seedBintaro(env,anchor),0);
+ const seen=new Set();
+ for(let i=0;i<80;i++)await scanEvidence(env,1000+i,async(e,t)=>{
+  assert.ok(!seen.has(t.id));seen.add(t.id);
+  return {status:'Periksa dokumen',verified:false,hits:[],errors:[]};
+ });
+ assert.equal(seen.size,159);
+ assert.ok(!seen.has('2026:111')&&!seen.has('2026:160'));
+ assert.equal(db.prepare("SELECT count(*) n FROM finance_settings WHERE setting_value=?").get(saved).n,2);
+ assert.equal(db.prepare("SELECT count(*) n FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*'").get().n,161);
+ assert.equal(db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").get().setting_value,bank);
+ db.close();
+});
+test('Gmail fallback uses date and amount, outgoing PDF stays a candidate only',async()=>{
+ const task=ticket('BTR','2026:1',{...row,reference:'-',debit:250000,credit:0});
+ const result=await directMail({GOOGLE_CLIENT_ID:'test'},task,async()=>'access',async url=>{
+  const q=new URL(url).searchParams.get('q');
+  if(q){assert.match(q,/after:.*before:.*250.000/);return Response.json({messages:[{id:'abcdef1234567890'}]})}
+  return Response.json({snippet:'Rp 250.000',internalDate:String(Date.parse(task.date)),payload:{parts:[{filename:'Bukti transfer.pdf',mimeType:'application/pdf',body:{size:3}}]}});
+ });
+ assert.equal(result.docs.length,1);
+ assert.equal(decide(task,result.docs).verified,false);
+});
