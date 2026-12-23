@@ -88,3 +88,25 @@ test('OCR retains an explicit printed invoice reference from the full image',asy
  const env={AI:{async run(){return {response:JSON.stringify({receipt_no:'INV-123',recipient:'Hotel',amount:350000})};}}};
  assert.equal((await scanReceipt(env,new Uint8Array([255,216,255]),'image/jpeg',1)).receipt_no,'INV-123');
 });
+
+test('rental rates require two consistent printed totals and explicit duration',async()=>{
+ const {parseReading}=await import('../src/pjum-evidence.mjs');
+ const rental={document_type:'rental',currency:'IDR',units:'3 hari',unit_price:'125.000',amount:'125.000',jumlah:'375.000',paid_total:'375.000',departure_date:'02 Desember 2026'};
+ assert.equal(parseReading(rental).amount,375000);
+ assert.equal(parseReading(rental).date,'2026-12-02');
+ for(const patch of [{amount:'315.000'},{units:'2 hari'},{jumlah:'315.000'},{paid_total:null},{currency:'MYR'}])
+  assert.equal(parseReading({...rental,...patch}).amount,null);
+});
+test('archive zoom retains original pixels in the source and skips blank margins',async()=>{
+ const {prepareReceipt}=await import('../src/pjum-evidence.mjs');
+ const {default:jpeg}=await import('jpeg-js');
+ const width=760,height=1100,data=new Uint8Array(width*height*4).fill(255);
+ const encode=()=>({mime:'image/jpeg',bytes:jpeg.encode({data,width,height},95).data});
+ const blank=encode();assert.equal(prepareReceipt(blank),blank);
+ for(let y=14;y<34;y++)data.fill(0,(y*width+690)*4,(y*width+697)*4);
+ for(let y=400;y<415;y++)data.fill(0,(y*width+55)*4,(y*width+640)*4);
+ const scan=encode(),copy=scan.bytes.slice(0);
+ const output=jpeg.decode(prepareReceipt(scan).bytes);
+ assert.equal(output.width,width);assert.ok(output.height<height&&output.height>415);
+ assert.deepEqual(scan.bytes,copy);
+});
