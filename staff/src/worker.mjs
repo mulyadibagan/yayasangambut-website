@@ -1,3 +1,4 @@
+import {scanEvidence} from './bank-evidence.mjs';
 import {financeEntry} from './finance-sso.mjs';
 import {runDeadlines} from './pjum-deadlines.mjs';
 import {resumeReceiptJobs} from './receipt-queue.mjs';
@@ -433,6 +434,7 @@ export default {async scheduled(event,env,ctx){
     ctx.waitUntil(install(env.DB).then(()=>postPriorMonthJournals(env,event.scheduledTime)));
     return;
   }
+  ctx.waitUntil(scanEvidence(env).catch(()=>console.warn('Bank evidence scan unavailable')));
   ctx.waitUntil(resumeReceiptJobs(env));
   ctx.waitUntil(runDeadlines(env,event.scheduledTime,install,bookInputs).finally(()=>sendPjumReviewEmails(env)));
   ctx.waitUntil(syncPaidAdvances(env));ctx.waitUntil(syncInvoiceDrive(env));ctx.waitUntil(syncAdvanceDrive(env));ctx.waitUntil(syncDonationDrive(env));ctx.waitUntil(syncCalendars(env));ctx.waitUntil(sendPayrollNotifications(env));ctx.waitUntil(sendExpenseClaimEmails(env));ctx.waitUntil(syncTeamTimesheets(env));},async fetch(req,env,ctx){

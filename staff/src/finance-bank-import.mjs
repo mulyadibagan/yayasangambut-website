@@ -1,3 +1,4 @@
+import {queueEvidence,ticket,attachReviews} from './bank-evidence.mjs';
 import {unifiedBank} from './unified-bank.mjs';
 import {matchPayments,combinedAllocation} from './advance-payment-match.mjs';
 import {activitySummary} from './project-activity.mjs';
@@ -243,7 +244,8 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const rows=record?JSON.parse(record.setting_value).rows:[];
    if(view==='unified'){
     const snapshot=await postedJournalSources(env);
-    return response(unifiedBank(history,rows,snapshot.entries,await bankSummary(env,history,snapshot)));
+    const report=unifiedBank(history,rows,snapshot.entries,await bankSummary(env,history,snapshot));
+    return response(await attachReviews(env,report,financeOwner(user)));
    }
    const last=rows.at(-1);
    const bintaro=closing.bankClosing,pekanbaru=last?.balance;
@@ -511,6 +513,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   q(env,sql,historyKey,rawHistory,updatesKey,rawUpdates,historyKey,snapshot,JSON.stringify([...previousUpdates,...result.updates]),historyKey,updatesKey,donations.filter(d=>d.payload.businessAccount).length),
   q(env,"INSERT INTO audit(actor,action,target,created_at) SELECT ?, 'bank_import', ?, CURRENT_TIMESTAMP WHERE changes()=2",user.id,crypto.randomUUID()),
   ...links,
+  queueEvidence(env,rows.map((r,i)=>ticket('BTR',r.date.slice(0,4)+':'+result.updates[i].row.archiveIndex,r)),historyKey,snapshot),
  ]);
  if(![2,3].includes(saved[0].meta.changes))fail(409,'Register sudah berubah. Periksa ulang sebelum menyimpan.');
  ctx?.waitUntil(reconcileAdvanceDisbursements(env,result.history).catch(()=>{}));

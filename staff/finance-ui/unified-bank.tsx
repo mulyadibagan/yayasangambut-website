@@ -1,12 +1,23 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
-type Row={account:string,id:string,date:string,time:string,reference:string,description:string,incoming:number,outgoing:number,balance:number,projects:string[],allocations?:[string,number][],source?:string,pair?:string,status:string,evidence?:number};
+type Review={status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string}[]};
+function Evidence({item}:{item:Review|undefined}){
+ if(!item)return null;
+ return <details className="yg-proof" data-ok={!!item.confirmed}>
+  <summary>{item.status}</summary>
+  <small>{item.checked?new Date(item.checked).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB':'Antrean berjalan setiap 5 menit.'}</small>
+  {!!item.errors?.length&&<p>Pencarian terbatas · {item.errors.join(', ')}</p>}
+  {item.hits?.map((h,i)=><div key={h.url}><a href={h.url} target="_blank" rel="noopener noreferrer">{h.source} · {i+1}</a></div>)}
+ </details>
+}
+type Row={review?:Review,account:string,id:string,date:string,time:string,reference:string,description:string,incoming:number,outgoing:number,balance:number,projects:string[],allocations?:[string,number][],source?:string,pair?:string,status:string,evidence?:number};
 const names:Record<string,string>={ALL:'Semua Rekening',BTR:'Bintaro •8440',PKU:'Pekanbaru •9894',TR:'Transfer Internal'};
 const money=(n:number)=>'Rp '+(n/100).toLocaleString('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
 const flow=(r:Row)=>r.incoming-r.outgoing;
 const total=(rows:Row[],fn:(r:Row)=>number)=>rows.reduce((n,r)=>n+fn(r),0);
 export default function UnifiedBank(){
  const anchor=useRef<HTMLDivElement>(null);
+ const [proof,setProof]=useState('');
  const [archive,skip]=useState(false);
  const [checks,audit]=useState<Record<string,number|null>>({});
  const [data,set]=useState<Row[]|null>(null),[error,fail]=useState(false),[version,reload]=useState(0);
@@ -14,6 +25,7 @@ export default function UnifiedBank(){
  useEffect(()=>{
   if(anchor.current?.closest('.multi-year')){skip(true);return}
   const controller=new AbortController();
+  if(!version&&window.location.hash==='#bukti')setProof('pending');
   const refresh=()=>reload(v=>v+1);
   window.addEventListener('focus',refresh);
   fetch('/finance/bank/api?view=unified',{cache:'no-store',signal:controller.signal}).then(async r=>{
@@ -36,7 +48,9 @@ export default function UnifiedBank(){
  const inSum=total(external,r=>r.incoming),outSum=total(external,r=>r.outgoing);
  const other=(r:Row)=>r.pair?data.find(x=>x.id===r.pair):undefined;
  const match=(r:Row)=>[r.id,r.reference,r.description,r.source,...r.projects].join(' ').toLowerCase().includes(query.trim().toLowerCase());
+ const fits=(r:Row)=>!!r.review&&(proof==='new'||(proof==='done')===!!r.review.confirmed);
  const rows=period.filter(r=>(tab!=='TR'||r.pair)&&!(both&&r.pair&&r.incoming)&&
+  (!proof||fits(r)||!!(both&&other(r)&&fits(other(r)!)))&&
   (!project||r.projects.includes(project))&&(!status||(status==='ok')===(r.status==='Cocok dengan jurnal'))&&
   (!kind||(kind==='in'?r.incoming:r.outgoing))&&(match(r)||!!(both&&other(r)&&match(other(r)!))))
   .sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
@@ -46,11 +60,16 @@ export default function UnifiedBank(){
   const lines=[['Tanggal','Jam','Rekening','ID','Referensi','Uraian','Proyek','Masuk','Keluar','Saldo rekening','Pasangan','Jurnal','Status'],...rows.flatMap(r=>both&&r.pair?[r,other(r)!]:[r]).map(r=>[r.date,r.time,names[r.account],r.id,r.reference,r.description,r.projects.join(', '),r.incoming/100,r.outgoing/100,r.balance/100,r.pair,r.source,r.status])];
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.map(l=>l.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='Mandiri-'+tab+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
  }
- return <section className="yg-mutations">
+ return <section className="yg-mutations" id="bukti">
  <style>{'.archive-section:not(.multi-year):has(> .yg-mutations) > .section-intro h2::before{content:"Bintaro •8440 · "} .archive-section:not(.multi-year):has(> .yg-mutations) > .section-intro h2{font-size:1rem}.yg-mutations{background:white;color:#153f39;padding:16px;border:1px solid #cdded8;border-radius:14px;min-width:0;max-width:100%;box-sizing:border-box}.yg-mutations nav,.yg-mutations header{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.yg-mutations button[aria-pressed=true]{background:#11574c;color:white}.yg-mutations header div{flex:1;padding:12px;background:#eef6f3;border-radius:8px}.yg-mutations strong{display:block;white-space:nowrap}.yg-mutations td,.yg-mutations th{padding:9px;text-align:left;border-bottom:1px solid #dbe7e4;font-size:13px}.yg-mutations a{text-decoration:underline}.yg-mutations input,.yg-mutations select{max-width:100%;padding:6px}@media print{.yg-mutations nav{display:none}.yg-mutations article{overflow:visible!important;max-height:none!important}}'}</style>
  <h2>Mutasi rekening · {names[tab]}</h2>
  <nav>{Object.entries(names).map(([k,v])=><button type="button" key={k} aria-pressed={tab===k} onClick={()=>{choose(k);pick('');type('');check('');search('')}}>{v}</button>)}</nav>
  <p>Selisih saldo terakhir terhadap buku besar · {accounts.map(a=>names[a]+' '+(checks[a]==null?'belum terverifikasi':money(checks[a] as number))).join(' · ')}</p>
+ <nav className="yg-proof-actions" aria-label="Bukti mutasi">
+ {Object.entries({'':'Semua mutasi',new:'Pemeriksaan otomatis',pending:'Perlu dicek',done:'Bukti dan jurnal cocok'}).map(([key,label])=><button type="button" key={key} aria-pressed={proof===key} onClick={()=>setProof(key)}>{label}</button>)}
+ <button type="button" onClick={()=>{setProof('');from('');to('');check('');pick('');type('');search('')}}>Atur ulang filter</button>
+ </nav>
+ <details><summary>Cara pemeriksaan bukti</summary><p>Mutasi baru dicari di email yang tersinkron dan folder Finance di Drive. Hanya baris rekening koran dengan rekening, tanggal, jam, debit, kredit dan saldo yang sesuai dapat cocok otomatis. PDF dan foto yang belum terbaca perlu diperiksa. Persetujuan dokumen tetap terpisah.</p></details>
  <nav><label>Dari <input type="date" value={start} onChange={e=>from(e.target.value)}/></label><label>Sampai <input type="date" value={end} onChange={e=>to(e.target.value)}/></label>
  <input placeholder="Uraian, referensi, jurnal" value={query} onChange={e=>search(e.target.value)}/>
  <select aria-label="Proyek" value={project} onChange={e=>pick(e.target.value)}><option value="">Semua proyek</option>{Array.from(new Set(base.flatMap(r=>r.projects))).sort().map(p=><option key={p}>{p}</option>)}</select>
@@ -62,11 +81,12 @@ export default function UnifiedBank(){
  <p>Saldo mengikuti periode. Filter lainnya menyaring rincian saja. {both?'Transfer berpasangan dikeluarkan dari arus gabungan.':''}</p></>}
  <nav><button type="button" onClick={()=>reload(v=>v+1)}>Perbarui</button><button type="button" onClick={csv}>CSV Excel · satu baris per mutasi bank</button>
  <a href="/finance/bank#import-btr">Impor Bintaro</a><a href="/finance/journal/pekanbaru">Impor Pekanbaru & pasangkan transfer</a><a href="/finance/journal?view=buku-besar">Buku besar</a><a href="/finance/closing-2026#rincian-project">Kas proyek</a></nav>
- <p>{rows.length} transaksi · {rows.filter(r=>r.status!=='Cocok dengan jurnal').length} perlu diperiksa</p>
+ <p>{rows.length} transaksi · {rows.filter(r=>r.status!=='Cocok dengan jurnal').length} perlu diperiksa di jurnal</p>
+ {!rows.length&&<p role="status">Tidak ada mutasi untuk pilihan ini.</p>}
  <article style={{overflow:'auto',maxHeight:520}}><table><thead><tr>{['Tanggal','Rekening','Uraian & alokasi','Masuk','Keluar','Saldo rekening','Jurnal & bukti'].map(x=><th key={x}>{x}</th>)}</tr></thead>
  <tbody>{rows.map(r=>{const peer=both?other(r):undefined;return <tr key={r.id}><td>{r.date}<br/>{r.time}</td><td>{names[r.account]}{peer&&' → '+names[peer.account]}<br/>{r.reference}{peer&&' / '+peer.reference}</td>
  <td>{r.pair?'Transfer internal · ':''}{r.description}<br/>{r.allocations?.map(([p,v])=>p+' '+money(v)).join(' · ')||r.projects.join(', ')}</td>
  <td>{peer?'Internal':r.incoming?money(r.incoming):'—'}</td><td>{r.outgoing?money(r.outgoing):'—'}</td><td><strong>{money(r.balance)}</strong>{peer&&<strong>{money(peer.balance)}</strong>}</td>
- <td><a href={r.account==='BTR'?'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+r.id:'/finance/journal/pekanbaru#'+(r.source||'')}>{r.status}{r.evidence!=null?' · '+r.evidence+' bukti':''}</a>{r.source&&<div>{r.source}</div>}{peer&&<a href={peer.account==='PKU'?'/finance/journal/pekanbaru#'+peer.source:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+peer.id}>Sisi penerima</a>}</td></tr>})}</tbody></table></article></>}
+ <td><Evidence item={r.review}/>{peer?.review&&<><small>Rekening penerima</small><Evidence item={peer.review}/></>}<a href={r.account==='BTR'?'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+r.id:'/finance/journal/pekanbaru#'+(r.source||'')}>{r.status}{r.evidence!=null?' · '+r.evidence+' bukti':''}</a>{r.source&&<div>{r.source}</div>}{peer&&<a href={peer.account==='PKU'?'/finance/journal/pekanbaru#'+peer.source:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+peer.id}>Sisi penerima</a>}</td></tr>})}</tbody></table></article></>}
  </section>;
 }

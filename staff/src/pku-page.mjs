@@ -1,3 +1,4 @@
+import {queueEvidence,ticket,verifiedFiles} from './bank-evidence.mjs';
 import {fail,sha} from './core.mjs';
 import {financeProject} from './finance-integration.mjs';
 import {parseMandiriPaste,historyKey} from './finance-bank-import.mjs';
@@ -19,7 +20,7 @@ export async function pkuPage(req,env,user,owner){
  const form=post?await req.formData():null,action=form?.get('action');
  if(post&&revision!==form.get('revision'))fail(409,'Register berubah. Muat ulang.');
  const text=String(form?.get('statement')||'');
- const preview=action==='preview';
+ const preview=action==='preview',existingCount=state.rows.length;
  if(preview||action==='import'){
   if(form.get('account')!=='9894')fail(400,'Konfirmasi empat angka terakhir rekening Pekanbaru.');
 
@@ -72,17 +73,20 @@ export async function pkuPage(req,env,user,owner){
     'journal_bank_posting:'+(entry.bankId||entry.source),JSON.stringify(entry)));
   ops.push(q("INSERT INTO audit(actor,action,target,created_at) SELECT ?,?,?,CURRENT_TIMESTAMP WHERE changes()=1",
     user.id,'pku_'+action,entry?.source||form.get('key')||state.stamp));
+  if(action==='import')ops.push(queueEvidence(env,rows.slice(existingCount).map(r=>ticket('PKU','PKU:'+r.key,r)),statementKey,JSON.stringify(state)));
   const saved=await env.DB.batch(ops);
   if(!saved[0].meta.changes)fail(409,'Register sudah berubah.');
   return new Response(null,{status:303,headers:{Location:path}});
  }
  const hidden=(k,v)=>'<input type="hidden" name="'+k+'" value="'+esc(v)+'">';
  const start='<form method="post">'+hidden('revision',revision);
+ const automatic=await verifiedFiles(env,null,rows).catch(()=>new Map());
  const list=await Promise.all(rows.map(async r=>{
   const p=!r.source&&plan(r);
   const confirmPair=x=>'<label><input required type="checkbox" name="confirmed" value="yes"> Saya sudah memeriksa Bintaro '+esc(x.bankId)+' · '+esc(x.bankReference)+' · '+esc(x.bankDescription||'')+' dan Pekanbaru. Ini transfer internal.</label>';
   const pairs=!p&&!r.source&&owner&&!preview?await Promise.all(manualPairs(r,ctx).map(async x=>start+hidden('key',r.key)+hidden('pair',x.bankId)+hidden('digest',await sha(JSON.stringify(x)))+confirmPair(x)+'<button name="action" value="post">'+esc(x.stage)+' · pasangkan dan bukukan</button></form>')):[];
-  const label=r.source?esc(r.source):p?esc(p.stage+' · '+p.project+(p.advance?' · '+p.advance:'')):'Perlu verifikasi';
+  const file=automatic.get('PKU:'+r.key);
+  const label=r.source?esc(r.source)+(file&&entries.some(e=>e.posted&&e.source===r.source&&e.date===r.date&&e.amount===Math.round((r.credit||r.debit)*100))?'<br><a href="'+esc(file)+'" target="_blank" rel="noopener noreferrer">Rekening koran · baris cocok</a>':''):p?esc(p.stage+' · '+p.project+(p.advance?' · '+p.advance:'')):'Perlu verifikasi';
   return '<tr id="'+esc(r.source)+'"><td>'+esc(r.postedAt)+'</td><td>'+esc(r.description)+'<br>'+esc(r.reference)+'</td><td>'+money(r.debit)+'</td><td>'+money(r.credit)+'</td><td>'+money(r.balance)+'</td><td>'+label+pairs.join('')+
    (p&&owner&&!preview?start+hidden('key',r.key)+hidden('digest',await sha(JSON.stringify(p)))+(p.internalTransfer?confirmPair(p):'')+(p.claimId?'<select name="treatment" required><option value="">Pilih akun debit KPB</option><option value="liability">Pelunasan utang penggantian biaya</option><option value="expense">Beban kegiatan program pertama kali</option></select>':'')+'<button name="action" value="post">'+(p.link?'Tautkan tanpa jurnal baru':'Bukukan satu jurnal')+'</button></form>':'')+'</td></tr>';
  }));
@@ -92,7 +96,7 @@ export async function pkuPage(req,env,user,owner){
  <a href="/finance/journal?view=rekonsiliasi-bank">← Rekonsiliasi Mandiri</a> · <a href="/finance/journal?view=buku-besar">Buku besar</a>
  <a href="/finance/bank">← Mutasi terpadu & lembar kas</a><h1>Mandiri Pekanbaru Nangka · 9894</h1>
  <p>1102.02 · Buku besar ${money(book)} · ${preview?'Pratinjau':'Register'} ${rows.length?money(rows.at(-1).balance):'belum tersedia'} · ${rows.filter(r=>!r.source).length} belum tertaut</p>
- <p>Tempel enam kolom Mandiri berurutan dari setoran awal atau lanjutkan saldo terakhir. Menyimpan mutasi belum membukukan jurnal. Untuk transfer internal, impor sisi Bintaro ke YG terlebih dahulu. Periksa kedua rekening dan referensi sebelum membukukan. Tidak ada pengiriman uang.</p>
+ <p>Tempel enam kolom Mandiri berurutan dari setoran awal atau lanjutkan saldo terakhir. Mutasi baru diperiksa otomatis di <a href="/finance/bank#bukti">Lembar Kas</a>. Penyimpanan tidak membukukan jurnal. Untuk transfer internal, impor sisi Bintaro ke YG terlebih dahulu. Periksa kedua rekening dan referensi sebelum membukukan. Tidak ada pengiriman uang.</p>
  ${owner?(preview?start+hidden('account','9894')+hidden('digest',await sha(text))+'<textarea hidden name="statement">'+esc(text)+'</textarea><button name="action" value="import">Simpan '+(rows.length-state.rows.length)+' mutasi baru</button> <a href="'+path+'">Batal</a></form>':start+'<label>Empat angka terakhir rekening <input name="account" required maxlength="4" pattern="9894"></label><label>Mutasi Pekanbaru saja<textarea rows="5" required name="statement" placeholder="Tanggal dan jam | Uraian | Referensi | Debit | Kredit | Saldo"></textarea></label><button name="action" value="preview">Pratinjau</button></form>'):''}
  <div style="overflow:auto"><table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Debit</th><th>Kredit</th><th>Saldo</th><th>Jurnal dan alokasi</th></tr></thead><tbody>${list.reverse().join('')}</tbody></table></div></html>`,
  {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'}});
