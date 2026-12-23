@@ -3,7 +3,7 @@ import {matchPayments,combinedAllocation} from './advance-payment-match.mjs';
 import {activitySummary} from './project-activity.mjs';
 import {projectSource} from './advance-projects.mjs';
 import {savingAudit} from './saving-audit.mjs';
-import {postedJournalSources,bankSummary,projectEvidenceIndex} from './finance-journal.mjs';
+import {bankReviewIndex,postedJournalSources,bankSummary,projectEvidenceIndex} from './finance-journal.mjs';
 import {sheetReport} from './finance-sheet.mjs';
 import {disbursement,reconcileSplit} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
@@ -321,7 +321,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const pkuInfo={balance:latest?.balance??0,count:second.length,date:latest?.date,
    pending:second.filter(r=>!r.source).length,projectDelta:pk.filter(e=>e.posted&&e.cashKey!=='YG'&&!e.internalTransfer).reduce((sum,e)=>sum-e.amount,0)};
   let audit=null;
-  let evidenceCounts=null;
+  let evidenceCounts=null,reviewIndex=null;
   const extraSaving=[];
   if(detail&&live){
    try{
@@ -340,12 +340,13 @@ export async function bankImportRoute(req,env,user,payload,ctx){
     const info={...pkuInfo,donations,book:donations+businessDelta(pk),unique:linked.size};
     const journal=await bankSummary(env,history);
     evidenceCounts=journal.evidenceCounts;
+    if(financeDashboardAccess(user))reviewIndex=await bankReviewIndex(env,history).catch(()=>null);
     audit=savingAudit(closing,report,source,staffKey,journal,projectRegister(history).projects,pending,info);
    }catch{audit=null;} // Keep balances accessible, never report a failed check as matched.
   }
   const adj=key=>businessDelta(pk,key)/100;
   return response({to:history.to,closing:{
-   combinedBank,pekanbaruDate:pkuInfo.date,pekanbaruBalance:pkuInfo.balance,pekanbaruCount:pkuInfo.count,pekanbaruPending:pkuInfo.pending,...(detail?{audit,extraSaving,evidenceCounts}:{}),
+   combinedBank,pekanbaruDate:pkuInfo.date,pekanbaruBalance:pkuInfo.balance,pekanbaruCount:pkuInfo.count,pekanbaruPending:pkuInfo.pending,...(detail?{audit,extraSaving,evidenceCounts,reviewIndex}:{}),
    ...(detail?{payroll,entries:closing.entries.map(({index,date,description,reference,debit,credit,balance,allocations,bankAllocations})=>({index,date,description,reference,debit,credit,balance,allocations,bankAllocations}))}:{}),
    canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash+pkuInfo.projectDelta/100,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,balance:p.balance+adj(p.key),...(p.key==='SPMCLS'?{bookedAdvance:spmManagementStatus(history).remaining}:{}),name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
  }
