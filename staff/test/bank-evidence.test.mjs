@@ -110,6 +110,7 @@ test('read-only Gmail lookup retrieves the selected attachment and checks conten
  const id='abcdef1234567890',calls=[];
  const request=async(url,opt)=>{
   assert.equal(opt.method||'GET','GET');
+  assert.equal(opt.redirect,'manual');
   const u=new URL(url);
   assert.equal(u.hostname,'gmail.googleapis.com');
   calls.push(u);
@@ -125,4 +126,15 @@ test('read-only Gmail lookup retrieves the selected attachment and checks conten
  assert.match(r.docs[0].reading,/berbeda/);
  assert.equal((await directMail(env,task,async()=>null,request)).missing,true);
  assert.equal(calls.length,3);
+});
+
+test('Gmail redirects never forward authorization and never produce a match',async()=>{
+ const task=ticket('PKU','PKU:a',{...row,reference:'1234567890123456789'});
+ let calls=0;
+ await assert.rejects(directMail({GOOGLE_CLIENT_ID:'test'},task,async()=>'test',async(url,opts)=>{
+  calls++;
+  assert.equal(opts.redirect,'manual');
+  return Response.redirect('https://example.org/',302);
+ }),/Gmail HTTP 302/);
+ assert.equal(calls,1);
 });
