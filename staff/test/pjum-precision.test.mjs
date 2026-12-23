@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import jpeg from 'jpeg-js';
-import {scanReceipt,scanBatch} from '../src/pjum-evidence.mjs';
+import {scanReceipt,scanBatch,receiptChecks,completeReading} from '../src/pjum-evidence.mjs';
 const png=new Uint8Array(1);
 const read=response=>scanReceipt({AI:{run:async()=>({response})}},png,'image/png',1);
 test('recognizes grouped Indonesian totals and explicit beneficiary labels without changing names',async()=>{
@@ -28,6 +28,10 @@ test('retry cannot silently replace a conflicting nominal',async()=>{
  let n=0;
  const env={MEDIA:{get:async()=>({arrayBuffer:()=>png.buffer})},AI:{run:async()=>({response:++n===1?{amount:50000,recipient:'Anita'}:{amount:500000,recipient:'Anita',date:'2025-01-04',receipt_no:'4'}})}};
  const [r]=await scanBatch(env,[{file_id:'x',file:{mime:'image/png'},page:1}]);
- assert.equal(r.result.amount,null);
+ assert.equal(r.result.amount,50000);
+ assert.equal(completeReading(r.result),false);
+ const checks=receiptChecks({items:[{file_id:'x',page:1,subtotal:50000,receipt_no:'4',recipient:'Anita',date:'2025-01-04'}]},[{id:'x',purpose:'pjum',pages:1}],[r]);
+ assert.equal(checks.matched,0);
+ assert.equal(checks.rows[0].comparisons[2].status,'Belum terbaca');
  assert.ok(r.result.amount_conflict);
 });

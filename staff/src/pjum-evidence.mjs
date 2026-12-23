@@ -22,6 +22,8 @@ export function receiptChecks(report,files,ocr,paidDate){
   if(report.report_date&&item.date>report.report_date)issues.push('Pengeluaran melewati tanggal laporan');
   const scan=ocr.find(o=>o.file_id===item.file_id&&o.page===item.page);
   let result=scan?.result;
+  // Preserve the first reading in the OCR record, exclude disputed amounts from matching.
+  if(result?.amount_conflict)result={...result,amount:null};
   if(result&&shortNo(item.receipt_no)&&/^(?:A-[A-Z0-9]{8,}|[0-9]{10,})$/i.test(result.receipt_no||'')){
    result={...result,vendor_reference:result.receipt_no,receipt_no:null};
    if(!result.currency&&/^A-/i.test(result.vendor_reference))result={...result,original_amount:result.amount,amount:null,currency:'Tidak diketahui'};
@@ -201,7 +203,7 @@ export function parseReading(value){
   date:conflict?null:printed||iso,currency:currency==='RM'?'MYR':currency||'IDR',
   original_amount:currency?original:null,amount:currency||inconsistent?null:amountIdr(original?.replace(/^IDR\s*/i,''))};
 }
-export const completeReading=r=>!!(r&&!r.error&&typeof r.recipient==='string'&&r.recipient.trim()&&r.date&&r.receipt_no?.toString().trim()&&Number.isSafeInteger(r.amount));
+export const completeReading=r=>!!(r&&!r.error&&!r.amount_conflict&&typeof r.recipient==='string'&&r.recipient.trim()&&r.date&&r.receipt_no?.toString().trim()&&Number.isSafeInteger(r.amount));
 function combine(previous,fresh){
  if(previous?.document_type==='spk')return previous;
  if(!previous||previous.error||fresh.document_type==='spk')return fresh;
@@ -209,8 +211,9 @@ function combine(previous,fresh){
  const merged={...fresh};
  if(previous.vendor_reference&&sameNumber(previous.vendor_reference,merged.receipt_no))merged.receipt_no=null;
  if(previous.amount_conflict||fresh.amount_conflict||previous.amount!=null&&fresh.amount!=null&&previous.amount!==fresh.amount){
-  merged.amount_conflict=true;merged.amount=null;
+  merged.amount_conflict=true;merged.amount=previous.amount;
  }
+ if(merged.currency&&merged.currency!=='IDR')merged.amount=null;
  if(previous.currency&&previous.currency!=='IDR')Object.assign(merged,{currency:previous.currency,original_amount:previous.original_amount,amount:null});
  if(previous.vendor_reference&&!fresh.vendor_reference)merged.vendor_reference=previous.vendor_reference;
  if(previous.date_conflict||fresh.date_conflict||previous.date&&fresh.date&&previous.date!==fresh.date){
