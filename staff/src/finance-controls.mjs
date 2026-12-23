@@ -1,3 +1,4 @@
+import {deadlineReview} from './pjum-deadlines.mjs';
 import {archiveDownload} from './finance-archive-download.mjs';
 import {correctCoaching,coachingId,coachingCorrection} from './advances.mjs';
 import {penabuluPlan,revisionPanel} from './penabulu-revision.mjs';
@@ -207,6 +208,7 @@ export async function controls(req,env,user,owner,read){
     LEFT JOIN yg_pjum_review_emails m ON m.id='reminder24:'||e.id
     WHERE r.status='pjum_submitted' AND e.action='report_submit' AND e.version=(SELECT max(version) FROM yg_advance_events WHERE request_id=r.id AND action='report_submit')
     ORDER BY e.created_at`).all()).results:[];
+ if(owner&&waiting.length)await deadlineReview(env,waiting,input,closed);
  const annual=schedule(entries);
  const due=m=>annual.filter(x=>x.line.date.slice(0,7)===m);
  for(const x of annual)if(!months.includes(x.line.date.slice(0,7))&&rows.some(r=>r.date?.slice(0,4)===x.line.date.slice(0,4)))months.push(x.line.date.slice(0,7));
@@ -295,7 +297,7 @@ export async function controls(req,env,user,owner,read){
  <p>Pengingat dikirim sekali setelah 24 jam. Setelah 48 jam sistem memeriksa bukti, mutasi, akun dan duplikasi sebelum menyetujui dan membukukan realisasi.</p>
  <table><tr><th>Laporan</th><th>Menunggu</th><th>Pengingat Riena</th><th>Tahap</th></tr>${waiting.map(w=>{
   const h=Math.floor((Date.now()-Date.parse(w.submitted))/3600000);
-  return `<tr><td><a href="/finance/advances?id=${encodeURIComponent(w.id)}">${escape(w.number||w.id)}</a> · Rp${w.actual.toLocaleString('id-ID')}</td><td>${h} jam</td><td>${w.sent_at?'Terkirim':w.attempts>=5?'Periksa pengiriman':h>=24?'Menunggu pengiriman':'Belum jatuh tempo'}</td><td>${h>=48?'Belum disetujui · periksa bukti, akun dan mutasi':'Pemeriksaan Finance'}</td></tr>`;
+  return `<tr><td><a href="/finance/advances?id=${encodeURIComponent(w.id)}">${escape(w.number||w.id)}</a> · Rp${w.actual.toLocaleString('id-ID')}</td><td>${h} jam</td><td>${w.sent_at?'Terkirim':w.attempts>=5?'Periksa pengiriman':h>=24?'Menunggu pengiriman':'Belum jatuh tempo'}</td><td>${h>=48?escape(w.reason||'Belum disetujui · periksa bukti, akun dan mutasi'):'Pemeriksaan Finance'}</td></tr>`;
  }).join('')}</table></section>`:''}
  <p>Diperiksa saat halaman dibuka. Cocokkan juga rekening koran asli dan isi bukti sebelum menutup bulan.</p>
  <nav><a href="?">Semua tahun (${issues.length})</a> ${years.map(y=>` · <a href="?tahun=${y}">${y==='lain'?'Tanpa tahun':y} (${issues.filter(x=>(x.year||'lain')===y).length})</a>`).join('')}</nav>
