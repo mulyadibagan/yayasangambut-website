@@ -90,3 +90,39 @@ test('historical email and bank archive resolve to one hit, no writes or confirm
  }
  db.close();
 });
+
+import {checkTransfer} from '../src/bank-evidence.mjs';
+test('incoming receipt needs a matching account, reference, amount, recipient, status and timestamp',()=>{
+ const task=ticket('PKU','PKU:a',{...row,reference:'1234567890123456789',credit:125});
+ const v={reference:task.reference,status:'Transfer Berhasil',recipient:'Yayasan Gambut',account:'0000000009894',date:task.date,time:task.time,rupiah:125};
+ assert.equal(checkTransfer(task,v),'Isi struk cocok');
+ for(const mismatch of [{account:'0000000008440'},{reference:'1234567890123456780'},{reference:1234567890123456789},{rupiah:126},{recipient:'Pihak lain'},{date:'2025-12-25'},{status:'Diproses'},{time:'15:09:59'}])
+  assert.notEqual(checkTransfer(task,{...v,...mismatch}),'Isi struk cocok');
+ assert.notEqual(checkTransfer({...task,incoming:0,outgoing:12500},v),'Isi struk cocok');
+ const member=ticket('BTR','2026:1',{...row,credit:125,reference:'MCLS',description:'Donasi Anggota 122 SPMCLS',time:'14:10:02'});
+ assert.match(checkTransfer(member,{...v,account:'0000000008440',description:member.clue?'Donasi Anggota 122 SPMCLS':'',time:'14:08:19'}),/berbeda/);
+});
+
+import {directMail} from '../src/bank-evidence.mjs';
+test('read-only Gmail lookup retrieves the selected attachment and checks content independently of its name',async()=>{
+ const task=ticket('BTR','2026:1',{...row,reference:'MCLS',credit:125,description:'Donasi Anggota 122 SPMCLS',time:'14:10:02'});
+ const env={GOOGLE_CLIENT_ID:'test',AI:{run:async()=>({response:JSON.stringify({status:'Transfer Berhasil',recipient:'YAYASAN GAMBUT',account:'0000000008440',date:task.date,time:'14:08:19',rupiah:125,reference:'1234567890123456789',description:'Donasi Anggota 122 SPMCLS'})})}};
+ const id='abcdef1234567890',calls=[];
+ const request=async(url,opt)=>{
+  assert.equal(opt.method||'GET','GET');
+  const u=new URL(url);
+  assert.equal(u.hostname,'gmail.googleapis.com');
+  calls.push(u);
+  if(calls.length===1)return Response.json({messages:[{id}]});
+  if(calls.length===2)return Response.json({payload:{parts:[{filename:'Receipt Donasi Anggota 122 SPM CLS.jpg',mimeType:'image/jpeg',body:{size:3,attachmentId:'photo'}}]}});
+  return Response.json({data:'YWJj'});
+ };
+ const r=await directMail(env,task,async()=>'test',request);
+ assert.equal(calls.length,3);
+ assert.match(calls[0].searchParams.get('q'),/DONASI ANGGOTA 122/i);
+ assert.match(calls[2].pathname,/attachments\/photo$/);
+ assert.equal(r.docs.length,1);
+ assert.match(r.docs[0].reading,/berbeda/);
+ assert.equal((await directMail(env,task,async()=>null,request)).missing,true);
+ assert.equal(calls.length,3);
+});
