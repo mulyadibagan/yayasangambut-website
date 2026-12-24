@@ -23,11 +23,15 @@ export default function FinanceNotifications(){
  },[]);
  if(!items.length)return null;
  return <section className="yg-finance-notifications" aria-label="Notifikasi Finance" aria-live="polite">
-  <h2>Notifikasi Finance · {items.length} pemberitahuan</h2>
+  <details>
+   <summary style={{cursor:'pointer',fontSize:14,lineHeight:1.45,overflowWrap:'anywhere'}}>
+    <strong>Notifikasi Finance ({items.length})</strong> · {items[0].title||('PJUM '+items[0].number+' selesai diperiksa Finance')}{items.length>1?' · +'+(items.length-1)+' lainnya':''}
+   </summary>
   <ul>{items.map(item=><li key={item.id}>
    <strong>{item.title||`PJUM ${item.number} selesai diperiksa Finance`}</strong>
    <p>{item.applicant} · {new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(item.total)}{item.note?' · '+item.note:''}</p>
    <a href={item.href}>{item.actionLabel||'Buka untuk persetujuan'}</a>
   </li>)}</ul>
+  </details>
  </section>;
 }

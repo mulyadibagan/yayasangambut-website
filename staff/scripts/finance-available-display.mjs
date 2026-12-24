@@ -7,25 +7,25 @@ export function placeBankCards(source){
  const card=/<(a|Link|div)\b[^<]*?className=["']closing-cash-card bank["'][\s\S]*?<\/\1>/g;
  if(!source.includes("import {useLiveBank}")||!grid.test(source)||[...source.matchAll(card)].length!==1)
   throw Error('Expected a single bank card in the cash allocation section.');
- return source.replace("import {useLiveBank}", "import {BankBalances} from './donation-balance-summary';\nimport {useLiveBank}")
+ return source.replace("import {useLiveBank}", "import {BankBalances,DirectorStatus} from './donation-balance-summary';\nimport {useLiveBank}")
   .replace(card,'')
   .replace(/<span className=["']closing-eyebrow["']>[\s\S]*?<\/span>/,'<span className="closing-eyebrow">KAS YAYASAN · DUA REKENING</span>')
-  .replace(grid,'<BankBalances bank={liveBank} /><h3 style={{fontSize:16,margin:"0 0 10px"}}>Alokasi dana dan talangan</h3><div className="closing-cash-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,215px),1fr))"}}>');
+  .replace(grid,'<BankBalances bank={liveBank} /><DirectorStatus status={control} pending={position.pendingStaffCash??0} general={cash.generalAvailable} /><h3 style={{fontSize:16,margin:"0 0 10px"}}>Alokasi dana dan talangan</h3><div className="closing-cash-grid" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,215px),1fr))"}}>');
 }
 export async function applyAvailableCashDisplay(root){
  const read=async file=>(await readFile(resolve(root,file),'utf8')).replace(/\r\n/g,'\n');
  const helper=await readFile(new URL('./finance-available-cash.mjs',import.meta.url),'utf8');
  let summary=await read('app/closing-august-panel.tsx');
- summary=replace(summary,"import PendingStaffAllocation", "import {availableCash} from './available-cash.js';\nimport PendingStaffAllocation");
+ summary=replace(summary,"import PendingStaffAllocation", "import {availableCash,directorStatus} from './available-cash.js';\nimport PendingStaffAllocation");
  summary=replace(summary,' const rienaPosition=', ' const cash=availableCash(linked,a.projects);\n const rienaPosition=');
  summary=summary.replace(/\):-[\d_]+;/, "):(a.staff.find(s=>s.name==='Riena Rachmatillah')?.position??0);");
- summary=replace(summary,'<span>Saving umum YG</span><strong>{money(linked.generalSaving)}</strong><small>Dihitung dari jurnal Saving Umum</small>','<span>Saving umum YG tersedia</span><strong>{money(cash.generalAvailable)}</strong><small>Sudah dikurangi talangan proyek dan gaji</small>');
- summary=replace(summary,'<span>Kas proyek</span><strong>{money(linked.projectCash)}</strong><small>Rincian per proyek</small>','<span>Dana proyek tersedia</span><strong>{money(cash.projectAvailable)}</strong><small>Termasuk dana terpisah yang dilindungi talangan</small>');
- summary=replace(summary,'<span>Talangan gaji aktif</span><strong>{money(linked.ygAdvance)}</strong><small>Piutang Saving Umum · bukan kas staf</small>','<span>Talangan yang belum kembali</span><strong>{money(cash.projectAdvance+linked.ygAdvance)}</strong><small>Proyek {money(cash.projectAdvance)} · gaji {money(linked.ygAdvance)}. Informasi piutang, tidak ditambahkan ke kas.</small>');
+ summary=replace(summary,'<span>Saving umum YG</span><strong>{money(linked.generalSaving)}</strong><small>Dihitung dari jurnal Saving Umum</small>','<span>Saving umum YG tersedia</span><strong>{money(cash.generalAvailable)}</strong><small>Setelah talangan</small>');
+ summary=replace(summary,'<span>Kas proyek</span><strong>{money(linked.projectCash)}</strong><small>Rincian per proyek</small>','<span>Dana proyek tersedia</span><strong>{money(cash.projectAvailable)}</strong><small>Sesuai peruntukan proyek</small>');
+ summary=replace(summary,'<span>Talangan gaji aktif</span><strong>{money(linked.ygAdvance)}</strong><small>Piutang Saving Umum · bukan kas staf</small>','<span>Talangan yang belum kembali</span><strong>{money(cash.projectAdvance+linked.ygAdvance)}</strong><small>Proyek {money(cash.projectAdvance)} · gaji {money(linked.ygAdvance)} · di luar total kas</small>');
  const start=summary.indexOf(' <div className="closing-total-saving">'),end=summary.indexOf(' <details><summary>Talangan dan catatan pemeriksaan',start);
  if(start<0||end<0)throw Error('Cash summary anchors missing');
  summary=summary.slice(0,start)+` <div className="closing-total-saving"><span>Total kas teralokasi <small>· saving umum + saving gaji + dana proyek{linked.pendingStaffCash ? " + alokasi tertunda" : ""}</small></span><strong>{money(cash.totalCash)}</strong></div>
- <details className="closing-calculation"><summary><span>Dasar pembagian saldo</span><span>Selisih dua rekening {money((Math.round((liveBank?.combinedBank??linked.bank)*100)-Math.round(cash.totalCash*100))/100)}</span></summary><p>Saving umum tersedia {money(cash.generalAvailable)} + saving gaji {money(linked.salaryReserve)} + dana proyek positif {money(cash.projectAvailable)}{linked.pendingStaffCash ? <> + alokasi tertunda {money(linked.pendingStaffCash)}</> : null} = {money(cash.totalCash)}.</p><p>Total saving tersedia (umum + gaji) {money(cash.savingAvailable)}. Talangan gaji sudah dikurangi dalam jurnal saving umum. Talangan proyek {money(cash.projectAdvance)} dikurangi satu kali untuk mendapatkan kas tersedia. Ketika penerimaan proyek sudah tercatat di mutasi dan dialokasikan ke proyek terkait, dana itu memulihkan talangannya terlebih dahulu; hanya sisanya menjadi dana proyek tersedia. Pengajuan atau janji pencairan belum menambah kas.</p></details>
+ <details className="closing-calculation"><summary><span>Dasar pembagian saldo</span><span>{control.valid?"Rincian alokasi":"Menunggu data kedua rekening"}</span></summary><p>Saving umum tersedia {money(cash.generalAvailable)} + saving gaji {money(linked.salaryReserve)} + dana proyek positif {money(cash.projectAvailable)}{linked.pendingStaffCash ? <> + alokasi tertunda {money(linked.pendingStaffCash)}</> : null} = {money(cash.totalCash)}.</p><p>Total saving tersedia (umum + gaji) {money(cash.savingAvailable)}. Talangan gaji sudah dikurangi dalam jurnal saving umum. Talangan proyek {money(cash.projectAdvance)} mencakup talangan yang sudah dibukukan. Hanya bagian yang belum tercermin di saving umum yang dikurangkan. Ketika penerimaan proyek sudah tercatat di mutasi dan dialokasikan ke proyek terkait, dana itu memulihkan talangannya terlebih dahulu; hanya sisanya menjadi dana proyek tersedia. Pengajuan atau janji pencairan belum menambah kas.</p></details>
 `+summary.slice(end);
 
  summary=replace(summary,"import PendingStaffAllocation","import {useLiveBank} from './live-bank';\nimport PendingStaffAllocation");
@@ -36,6 +36,7 @@ export async function applyAvailableCashDisplay(root){
   ' const liveBank=useLiveBank();',
   ' const position=liveBank?{...linked,bank:liveBank.bankClosing,projectCash:liveBank.projectCash,salaryReserve:liveBank.salaryReserve,generalSaving:liveBank.generalSaving,pendingStaffCash:liveBank.pendingStaffCash,ygAdvance:liveBank.staffAdvance}:linked;',
   ' const cash=availableCash(position,liveBank?.projects??a.projects);',
+  ' const control=directorStatus(liveBank,cash);',
  ].join('\n');
  summary=summary.slice(0,cashAt)+liveSummary+summary.slice(cashAt+cashAnchor.length)
   .replace(/POSISI KAS ·/g,'POSISI KAS · BINTARO PER')
@@ -69,4 +70,3 @@ export async function applyAvailableCashDisplay(root){
  await writeFile(resolve(root,'app/project-cash-audit-panel.tsx'),projectTable);
  for(const [file,value] of Object.entries({'app/available-cash.js':helper,'app/closing-august-panel.tsx':summary,'app/fund-balance-details.tsx':details,'app/salary-balance-enhancer.tsx':salary,'app/reconciliation-workspace.tsx':workspace}))await writeFile(resolve(root,file),value);
 }
-

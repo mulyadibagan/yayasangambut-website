@@ -39,6 +39,8 @@ export default function Disbursement(){
   return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
  },[home]);
  if(!home)return null;
+ if(report&&report.total===0&&report.verify===0&&stages.every(([k])=>report[k].items.length===0&&report[k].count===0&&report[k].total===0))
+  return <div style={{fontSize:13,margin:'4px auto',width:'96%',maxWidth:1200,color:'#215648'}}>Tidak ada antrean pencairan UM dan KPB · <a href="/finance/advances">Lihat pengajuan</a></div>;
  return <section aria-label="Kebutuhan Pencairan Dana" className="yg-pay">
   <style>{`
    .yg-pay{margin:8px auto;width:96%;max-width:1200px;color:#173f35;font-size:13px;line-height:1.35}
