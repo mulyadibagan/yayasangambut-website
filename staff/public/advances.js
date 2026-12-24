@@ -745,6 +745,12 @@ function renderPairSummary(){
  if(reportEditable()&&r.read&&(r.manual||r.warnings.length||r.comparisons?.some(c=>c.status!=='Cocok'))){
   const actions=el('div',undefined,{className:'receipt-manual-review'}),match=el('button','Saya sudah periksa dan semua data cocok',{type:'button',className:'secondary'}),fix=el('button','Ada data yang perlu diperbaiki',{type:'button',className:'secondary'});
   const save=async(status,note='',fields=[])=>{if(dirty)throw Error('Simpan perubahan draf terlebih dahulu.');current=await request('/'+current.id+'/receipt_review','POST',{version:current.version,index:r.index,status,note,fields});await reload();render();notice(status==='matched'?'Kuitansi '+r.receipt_no+' dikonfirmasi cocok.':'Kuitansi '+r.receipt_no+' ditandai perlu diperbaiki.');};
+  if(internalReceiptNumber(r,item,report.items)){
+   const note='Bukti asli tanpa nomor tercetak. Nomor urut internal '+item.receipt_no+' sesuai baris rincian Excel dan halaman PDF '+item.page+'. Penerima, nominal dan tanggal telah diperiksa.';
+   const internal=el('button','Konfirmasi nomor urut internal · halaman '+item.page,{type:'button',className:'secondary'});
+   internal.onclick=()=>{if(confirm(note+' Simpan konfirmasi pelapor untuk kuitansi ini?'))run(()=>save('matched',note));};
+   actions.append(internal);
+  }
   match.disabled=!!r.issues.length;match.onclick=()=>run(()=>save('matched'));fix.onclick=()=>{if(actions.querySelector('textarea'))return;const fields=el('fieldset'),legend=el('legend','Pilih data yang perlu diperbaiki');fields.append(legend);for(const [value,title] of [['receipt_no','Nomor kuitansi'],['recipient','Penerima'],['amount','Jumlah'],['date','Tanggal'],['description','Uraian'],['other','Lainnya']]){const label=el('label'),input=el('input',undefined,{type:'checkbox',value});input.checked=!!r.manual?.fields?.includes(value);label.append(input,document.createTextNode(title));fields.append(label);}const note=el('textarea',undefined,{placeholder:'Jelaskan data yang tidak cocok dan perbaikan yang diperlukan',maxLength:2000,ariaLabel:'Catatan perbaikan kuitansi '+r.receipt_no}),submit=el('button','Simpan catatan perbaikan',{type:'button'});submit.onclick=()=>run(()=>{if(!note.value.trim())throw Error('Isi catatan perbaikan.');const selected=[...fields.querySelectorAll('input:checked')].map(e=>e.value);if(!selected.length)throw Error('Pilih bidang data yang perlu diperbaiki.');return save('needs_fix',note.value,selected);});note.value=r.manual?.note||'';actions.append(fields,note,submit);};actions.append(match,fix);d.append(actions);
  }compare.append(d);}box.append(compare);
  const preview=el('details',undefined,{className:'pjum-report-preview'});preview.open=sent;preview.append(el('summary','Pratinjau rincian laporan · '+report.items.length+' kuitansi'));const scroll=el('div',undefined,{className:'scroll'}),table=el('table'),head=el('tr');for(const title of ['Kuitansi','Tanggal','Penerima / uraian','Jumlah','Bukti'])head.append(el('th',title));const thead=el('thead');thead.append(head);table.append(thead);const tbody=el('tbody');for(const i of report.items){const tr=el('tr'),description=el('td',i.recipient||'');description.append(el('small',i.description));tr.append(el('td',i.receipt_no),el('td',i.date),description,el('td',money(i.subtotal)));const proof=el('td');if(i.file_id)proof.append(el('a','Buka kuitansi',{href:api+'/'+current.id+'/files/'+i.file_id+'?preview=1#page='+i.page,target:'_blank',rel:'noopener'}));tr.append(proof);tbody.append(tr);}table.append(tbody);scroll.append(table);preview.append(scroll);box.append(preview);
@@ -831,4 +837,15 @@ function renderReviewSummary(){
  if(difference===0)box.append(el('p','Tidak ada sisa UM yang perlu dikembalikan.',{className:'footnote'}));
  else if(difference>0&&!files.some(f=>f.purpose==='settlement'))box.append(el('p','Bukti pengembalian sisa UM belum dilampirkan.',{className:'note'}));
  if(me.director&&current.status==='pjum_submitted')box.append(el('p','Menunggu pemeriksaan Bu Riena.',{className:'note'}));
+}
+
+function internalReceiptNumber(r,item,items){
+ const n=r.index+1;
+ return r.read&&!r.manual&&!r.issues.length&&r.warnings.length===1&&r.warnings[0]==='Nomor kuitansi perlu diperiksa'
+  &&!r.result?.receipt_no&&!r.result?.error&&r.result?.document_type!=='spk'
+  &&r.comparisons?.length===4&&r.comparisons.some(c=>c.field==='receipt_no'&&c.status==='Belum terbaca')
+  &&['recipient','amount','date'].every(field=>r.comparisons.some(c=>c.field===field&&c.status==='Cocok'))
+  &&!!item.file_id&&String(item.receipt_no)===String(n)&&Number(item.page)===n
+  &&items.filter(i=>Number(i.receipt_no)===n).length===1
+  &&items.filter(i=>i.file_id===item.file_id&&Number(i.page)===n).length===1;
 }
