@@ -103,39 +103,44 @@ export async function aprilProjectCashRoute(req, env, user) {
   return new Response(`<!doctype html><html lang="id"><head><meta charset="utf-8">
     <meta http-equiv="refresh" content="120"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Kas Proyek APRIL Dayun · YG Finance</title><link rel="stylesheet" href="/advances.css">
-    <link rel="stylesheet" href="/april-project-cash.css?v=20261220b"></head><body class="april-project-cash">
+    <link rel="stylesheet" href="/april-project-cash.css?v=20261224d"></head><body class="april-project-cash">
     <header><a class="brand" href="/">Yayasan Gambut</a><nav><a href="/">Portal staf</a>
     <a href="/finance">Keuangan YG</a></nav></header>
     <main>
-    <h1>Kas proyek APRIL Dayun</h1>
-    <section class="hero"><div><h2>Saldo kas proyek</h2><strong>${money(total)}</strong>
+    <div class="cash-title"><h1>Kas proyek APRIL Dayun</h1>
+    <a class="ledger" href="/finance/journal?view=buku-besar&amp;proyek=APRIL">Buku besar APRIL ↗</a></div>
+    <div class="jump" role="navigation" aria-label="Bagian arus kas"><a href="#saldo">Saldo</a><a href="#mutasi">Mutasi bank</a><a href="#laporan">UM &amp; KPB</a>${budget?'<a href="#serapan">Serapan klaim</a>':''}</div>
+    <section id="saldo" class="hero"><div><h2>Saldo kas proyek</h2><strong>${money(total)}</strong>
     <p>Berdasarkan ${rows.length} mutasi bank</p></div>
-    <div><h2>${estimate?'Simulasi klaim kegiatan':'Proyeksi kegiatan setelah KPB'}</h2>
-    <strong>${projection}</strong><p>Dana jasa tetap terpisah.</p></div></section>
+    <div><h2>Total masuk</h2><strong>${money(sum(rows,r=>r.credit||0)/100)}</strong><p>Termasuk pengembalian UM</p></div>
+    <div><h2>Total keluar</h2><strong>${money(sum(rows,r=>r.debit||0)/100)}</strong><p>Pengeluaran dari rekening</p></div>
+    </section>
+    ${groups.activities.balance<0?'<p class="attention"><b>Dana kegiatan kurang '+money(-groups.activities.balance)+'</b> · Dana jasa tetap terpisah. Talangan tidak menambah saldo bank.</p>':''}
     ${warnings.map(x=>'<p role="alert">'+x+'</p>').join('')}
     <div class="grid funds">${Object.entries(groups).filter(([key])=>key!=='pending'||rows.some(r=>r.funding===key)).map(([key,g])=>`
-    <article class="panel"><h2>${labels[key]}</h2><strong>${money(g.balance)}</strong>
-    <dl>${[['Pencairan donor',g.donor],['Pengembalian UM',g.refund],...(g.other?[['Masuk lainnya',g.other]]:[]),['Pengeluaran',g.out]].map(([l,v])=>'<div><dt>'+l+'</dt><dd>'+money(v)+'</dd></div>').join('')}</dl></article>`).join('')}</div>
-    <section class="panel"><h2>Talangan Saving Umum YG</h2>
+    <article class="panel ${g.balance<0?'deficit':''}"><h2>${labels[key]}</h2><strong>${money(g.balance)}</strong>
+    <dl>${[['Pencairan donor',g.donor],['Pengembalian UM',g.refund],...(g.other?[['Masuk lainnya',g.other]]:[]),['Pengeluaran',g.out]].map(([l,v])=>'<div><dt>'+l+'</dt><dd>'+money(v)+'</dd></div>').join('')}</dl></article>`).join('')}
+    <section class="panel bridge"><h2>Talangan Saving Umum YG</h2>
     <strong>${money(funds.advance/100)}</strong>
     <p>Saldo proyek tetap mengikuti bank. Penerimaan pada dana yang defisit mengembalikan talangan secara otomatis.</p>
     ${funds.review?'<p role="alert">Periksa mutasi yang belum terklasifikasi.</p>':''}
-    <a href="/finance/journal?view=buku-besar&amp;proyek=APRIL">Buku besar APRIL</a></section>
-    <h2>Pelaporan dan penggantian biaya</h2>
+    <div class="forecast"><h2>${estimate?'Simulasi klaim kegiatan':'Proyeksi kegiatan setelah KPB'}</h2>
+    <strong>${projection}</strong><p>Dana jasa tetap terpisah.</p></div></section></div>
+    <h2 id="laporan">Pelaporan dan penggantian biaya</h2>
     <div class="grid metrics">
     <article class="panel"><h3>UM belum dilaporkan</h3><strong>${money(sum(open,a=>a.total))}</strong><p>${open.length} UM termasuk draf dan revisi</p></article>
     <article class="panel"><h3>Realisasi PJUM kegiatan</h3><strong>${money(reported)}</strong><p>Termasuk laporan dalam pemeriksaan. Sudah dibiayai dari UM.</p></article>
     <article class="panel"><h3>KPB belum dibayar</h3><strong>${money(due)}</strong><p>Sudah dibayar ${money(paid)}</p></article>
     </div>
     <section class="panel"><h2>UM dan pertanggungjawaban</h2>
-    ${um.length?table(['Nomor UM dan kegiatan','Dana','Dicairkan','Realisasi PJUM','Status PJUM'],um.map(a=>[escape(a.number)+'<small>'+escape(a.activity)+'</small>',a.service?'Jasa':'Kegiatan',money(a.total),a.actual==null||a.status==='disbursed'?'—':money(a.actual),status[a.status]])):'Belum ada UM.'}
+    ${um.length?table(['Nomor UM dan kegiatan','Dana','Dicairkan','Realisasi PJUM','Status PJUM'],um.map(a=>[escape(a.number)+'<small>'+escape(a.activity)+'</small>',a.service?'Jasa':'Kegiatan',money(a.total),a.actual==null||a.status==='disbursed'?'—':money(a.actual),'<span class="state '+(a.status==='closed'?'ok':'')+'">'+(status[a.status]||'Periksa status')+'</span>'])):'Belum ada UM.'}
     <h2>Register KPB kegiatan</h2>
     ${claims.length?table(['Dokumen','Nilai','Status'],claims.map(c=>['KPB '+(Number(c.claim_number)||'arsip'),money(c.amount),settled&&Number(c.id)===3?'Sudah dicairkan · cek 699042':status[c.status]||'Periksa status'])):'Belum ada KPB APRIL Dayun.'}
     <p>${estimate?'Simulasi menggunakan rekap klaim yang belum masuk register KPB.':'Proyeksi mengurangi saldo kegiatan dengan KPB aktif yang belum dibayar.'} Hanya mutasi bank yang mengubah saldo aktual.</p></section>
-    ${budget?`<section class="panel"><h2>Serapan klaim kegiatan</h2>
+    ${budget?`<section id="serapan" class="panel"><h2>Serapan klaim kegiatan</h2>
     <p>${safeDate(budget.periodStart)} – ${safeDate(budget.periodEnd)} · Rekap klaim ${money(claimed)} di luar realisasi PJUM. Nilainya tidak ditambahkan lagi ke KPB.</p>
     ${claim?[['Pencairan donor kegiatan (kumulatif)',groups.activities.donor],['Seluruh pagu termin',budget.periodTotal],['Pagu kegiatan yang diklaim',claimBudget]].map(([label,v])=>`<div class="ratio"><span>${label} · ${money(v)}</span><b>${v>0?percent.format(claimed/v):'—'}</b></div>${v>0?'<progress aria-label="'+label+'" value="'+claimed+'" max="'+v+'"></progress>':''}`).join(''):''}</section>`:''}
-    <section class="panel"><h2>Mutasi kas proyek</h2>
+    <section id="mutasi" class="panel"><h2>Mutasi kas proyek</h2>
     ${rows.length?table(['Tanggal','Uraian dan referensi','Masuk','Keluar'],rows.map(r=>[dateLabel(r),labels[r.funding]+' · '+kind[r.kind]+'<small>'+describe(r)+'</small>',r.credit?money(r.credit/100):'—',r.debit?money(r.debit/100):'—'])):'Belum ada mutasi proyek.'}</section>
-    </main></body></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'}});
+    <a class="back" href="#saldo">↑ Kembali ke saldo</a></main></body></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'}});
 }
