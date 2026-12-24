@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       release: ${{ steps.check.outputs.release }}
+      mode: ${{ steps.check.outputs.mode }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,9 +33,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REASON: ${{ inputs.reason }}
         run: python3 .github/scripts/staff_release.py
-  deploy:
+  approval:
     needs: plan
-    if: needs.plan.outputs.release == 'true' && github.ref == 'refs/heads/main'
+    if: needs.plan.outputs.mode == 'review'
+    runs-on: ubuntu-latest
+    environment: staff-sensitive-review
+    steps:
+      - run: echo "Paket sensitif disetujui"
+  deploy:
+    needs: [plan, approval]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.plan.result == 'success' && needs.plan.outputs.release == 'true' &&
+      ((needs.plan.outputs.mode == 'review' && needs.approval.result == 'success') ||
+      (contains(fromJSON('["ui","ocr","both"]'), needs.plan.outputs.mode) && needs.approval.result == 'skipped')) }}
+    env:
+      EXPECTED_MODE: ${{ needs.plan.outputs.mode }}
+      YG_ROUTINE: ${{ needs.plan.outputs.mode == 'review' && '0' || '1' }}
     runs-on: ubuntu-latest
     environment: staff-production
     timeout-minutes: 25
@@ -74,7 +89,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_AI_API_TOKEN: ${{ secrets.CLOUDFLARE_AI_API_TOKEN }}
         run: node scripts/check-ai.mjs
-      - name: Build and migrate private YG finance
+      - name: Build private YG finance
+        if: needs.plan.outputs.mode != 'ocr'
         env:
           PRIVATE_FINANCE_ARCHIVE_KEY: ${{ secrets.PRIVATE_FINANCE_ARCHIVE_KEY }}
           PAYROLL_PROFILE_KEY_V2: ${{ secrets.PAYROLL_PROFILE_KEY_V2 }}
@@ -83,6 +99,7 @@ jobs:
           STAFF_D1_DATABASE_ID: ${{ vars.STAFF_D1_DATABASE_ID }}
         run: node scripts/deploy-finance.mjs
       - name: Validate configuration and deploy
+        if: needs.plan.outputs.mode != 'ui'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
