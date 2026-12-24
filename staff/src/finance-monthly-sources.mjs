@@ -54,7 +54,7 @@ export function payrollBankEntries(payments, uniqueRows) {
 
 export function bankFeeEntries(uniqueRows) {
   return [...uniqueRows.values()].flatMap(row => {
-    const description = ref(row.description).replace(/\s+/g, ' ');
+    const description = ref(row.description).replace(/\s+/g, ' ').replace(/ \d{5}$/, '');
     if (row.dateIssue || !row.date || row.credit !== 0 || row.debit <= 0 ||
         !bankFeeDescriptions.has(description)) return [];
     return [{kind:'bank-fee', source:'JV-BANK-ADM-' + bankIdentity(row.id),

@@ -48,8 +48,8 @@ test('approved PJUM recognizes expense and separately clears a verified reimburs
 });
 
 test('only exact bank administration descriptions qualify for automatic expense recognition', () => {
-  const fee = {id:'2026:9', date:'2026-11-30', description:' Biaya   ADM ', debit:12500, credit:0, project:'YG'};
-  const rows = new Map([['2026:9', fee], ['2026:10', {...fee, id:'2026:10', description:'TRANSFER BIAYA ADM PROGRAM'}]]);
+  const fee = {id:'2026:9', date:'2026-11-30', description:' Biaya   ADM 12345 ', debit:12500, credit:0, project:'YG'};
+  const rows = new Map([['2026:9', fee], ['2026:10', {...fee, id:'2026:10', description:'TRANSFER BIAYA ADM 12345'}]]);
   const [entry] = bankFeeEntries(rows);
   assert.equal(bankFeeEntries(rows).length,1);
   assert.equal(entry.debit,'6101 · Biaya administrasi bank');
