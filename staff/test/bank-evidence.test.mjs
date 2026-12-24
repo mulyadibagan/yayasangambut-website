@@ -319,3 +319,13 @@ test('157 older incomplete checks run once alongside five matches with no write 
  assert.equal(db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='pku_statement_v1'").get().setting_value,JSON.stringify({rows:local}));
  db.close();
 });
+
+import {statementDigest,reconciledMonths} from '../src/bank-evidence.mjs';
+test('monthly statement requires every posting with matching time, flows, balance and account',()=>{
+ const rows=[b,{...b,date:'2026-12-26',balance:600000}];
+ const expected=new Map([['2026-12',statementDigest(rows)]]);
+ assert.equal(reconciledMonths([...rows].reverse(),expected).size,1);
+ for(const changed of [[b],[...rows,b],...[{account:'PKU'},{balance:0},{time:'00:00:00'},{incoming:0},{outgoing:1},{date:'2026-12-29'}].map(v=>[{...b,...v},rows[1]])])
+  assert.equal(reconciledMonths(changed,expected).size,0);
+ assert.equal(reconciledMonths(rows).size,0);
+});

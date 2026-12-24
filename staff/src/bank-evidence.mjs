@@ -561,7 +561,39 @@ export async function scanEvidence(env,now=Date.now(),inspect=inspectSources){
    .bind(JSON.stringify(saved),job.setting_key,job.setting_value,register,row.setting_value).run();
  }
 }
+// Read-only comparison against the January–November 2026 Bintaro PDF statements
+// reviewed 24 Dec. A month must match in full. This is not a receipt approval.
+const statementMonths=new Map([
+ ['2026-01','cf213876ed475902b34bec72a62c9fa473829aa99efe44b1b66aecffa0df2cbd'],
+ ['2026-02','fc861a6cc2d88ca801e91f68e2d54c1043fc9d484d700227e3e23c4060befc67'],
+ ['2026-03','dd2b2f3f275e42e542222cfcf37b4e6297884f56f19bbd26b07dd62bb4ca7a11'],
+ ['2026-04','7601a149a4e603c68688d7c30988aede3463acc66734f95ee520d0fa29b0e1dd'],
+ ['2026-05','3ae90cbc60ad9521b5bb1c9b58caf1a42598637e356950e922c1327d9ce26701'],
+ ['2026-06','c024d5fc5092fad6758c067d00807f74a00af0c0f24fabd86001d5fdf14d0f66'],
+ ['2026-07','d7e525deec98d92ac80dd311836e33a4d324626a361a660ee0304a51bb7a7337'],
+ ['2026-08','cba2dd5ba21d78ffa31936d7f4a47a411cfeb071a53042cb18fc0d66f19c1a4a'],
+ ['2026-09','9fdde3b166c756f92b6faf26ac3f83115812d3ce9feb320bcd61821128071539'],
+ ['2026-10','34efac61afb17702fb7c6ff1eaa2fc3ea22f3d941e0ce8f853b38e1eed9ae4cd'],
+ ['2026-11','f52a6c8269bc46c4ffbdb635936dc674b6b357ecdfd6d9f88018a3f31b2d1a1f'],
+]);
+export function statementDigest(rows){
+ const keys=rows.map(r=>[r.date,r.outgoing,r.incoming,r.balance,r.time].join('|')).sort();
+ return createHash('sha256').update('BTR|'+keys.join(';')).digest('hex');
+}
+export function reconciledMonths(rows,expected=statementMonths){
+ const byMonth=new Map();
+ for(const r of rows){
+  if(r.account!=='BTR')continue;
+  const month=r.date?.slice(0,7);
+  if(!expected.has(month))continue;
+  if(!byMonth.has(month))byMonth.set(month,[]);
+  byMonth.get(month).push(r);
+ }
+ return new Set([...byMonth].filter(([key,group])=>group.every(r=>
+  [r.incoming,r.outgoing,r.balance].every(Number.isSafeInteger))&&statementDigest(group)===expected.get(key)).map(([key])=>key));
+}
 export async function attachReviews(env,report,owner){
+ const months=reconciledMonths(report.rows);
  const saved=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*'").all();
  const byId=new Map(saved.results.map(x=>{const t=JSON.parse(x.setting_value);return [t.account+':'+t.id,t]}));
  for(const r of report.rows){
@@ -571,11 +603,12 @@ export async function attachReviews(env,report,owner){
   if(!same(r,t)||(t.historical||t.result?.receiptMatch)&&((r.source||'')!==(t.source||'')||clean(r.description)!==clean(t.description))){r.review={status:'Mutasi berubah · periksa ulang'};continue}
   const result=t.result||{status:'Menunggu pemeriksaan otomatis'};
   const ok=r.status==='Cocok dengan jurnal'&&report.checks[r.account]===0;
-  const statement=result.statementRows===1||!!result.verified;
+  const monthly=r.account==='BTR'&&months.has(r.date.slice(0,7));
+  const statement=monthly||result.statementRows===1||!!result.verified;
   const receipt=!!result.receiptMatch;
   const confirmed=!!((result.verified||receipt)&&ok&&!result.errors?.length);
   r.review={status:result.errors?.length?'Pencarian belum lengkap':(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
-   confirmed,statement,receipt,candidateCount:result.candidateCount??result.hits?.length??0,
+   confirmed,statement,monthly,receipt,candidateCount:result.candidateCount??result.hits?.length??0,
    recheck:!!(t.checked&&!confirmed&&!result.verified&&!receipt&&!(t.reviewVersion>=2)),hits:owner?result.hits:undefined};
  }
  return report;
