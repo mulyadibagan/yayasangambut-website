@@ -6,7 +6,7 @@ const endpoint='/finance/bank/api';
 const rupiah=(value:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:2,maximumFractionDigits:2}).format(value);
 type Project={closeoutToYG?:number;key:string;name:string;balance:number;opening:number;incoming:number;outgoing:number};
 type PenReceipt={date:string;amount:number;description:string;kind:string;label:string};
-type Closing={pekanbaruBalance?:number;pekanbaruCount?:number;pekanbaruPending?:number;combinedBank?:number;pekanbaruDate?:string;canTransfer?:boolean;penabuluReceipts?:PenReceipt[];asOf:string;bankClosing:number;projectCash:number;transactionCount:number;salaryReserve:number;generalSaving:number;pendingStaffCash:number;staffAdvance:number;projects:Project[]};
+type Closing={allocationReady?:boolean;pekanbaruBalance?:number;pekanbaruCount?:number;pekanbaruPending?:number;combinedBank?:number;pekanbaruDate?:string;canTransfer?:boolean;penabuluReceipts?:PenReceipt[];asOf:string;bankClosing:number;projectCash:number;transactionCount:number;salaryReserve:number;generalSaving:number;pendingStaffCash:number;staffAdvance:number;projects:Project[]};
 type Line={key:string;postedAt:string;description:string;reference:string;debit:number;credit:number;balance:number;status:string;bucket?:string;um?:string;donation?:string};
 type BankEntry={index:number;date:string;description?:string;reference:string;debit:number;credit:number;balance:number};
 type Preview={rows:Line[];projects:{key:string;label:string}[];revision:string};
@@ -22,11 +22,12 @@ export function useRegisterFeed<T>(url:string,initial:T,closingOnly=false):T{
    busy=true;
    try{
     const response=await fetch(url,{cache:'no-store',signal:controller.signal});
-    if(response.ok){
+    if(!response.ok)throw Error();
+    {
      const payload=await response.json();
      if(!controller.signal.aborted)setValue(closingOnly?payload.closing:payload);
     }
-   }catch{ /* Keep the last successful snapshot until the next refresh. */ }
+   }catch{if(closingOnly&&!controller.signal.aborted)setValue(initial);}
    finally{busy=false;}
   }
   refresh();

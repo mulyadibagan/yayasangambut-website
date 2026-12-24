@@ -285,3 +285,37 @@ test('incidental date hits do not compete with linked evidence; preserve every c
   {...other,text:b.date+' 123,50',url:'possible'}];
  assert.deepEqual(evidenceCandidates(b,[other,...kept]),kept);
 });
+
+test('Mandiri CSV supports quoted money, rejects ambiguous, malformed and wrong short references',()=>{
+ const raw='Account No. ••••8440\n"25 Dec 2026 15:10:00","Donasi, anggota","C3","0.00","123.50","5,123.50"';
+ const short={...b,reference:'C3'};
+ assert.ok(statementMatch(short,raw));
+ for(const bad of [raw.replace('C3','C4'),raw.slice(0,-1),raw+',0',raw+'\n'+raw])assert.equal(statementMatch(short,bad),false);
+ assert.ok(statementMatch(short,raw.replace('123.50','123,50').replace('0.00','0,00').replace('5,123.50','5.123,50')));
+});
+
+test('157 older incomplete checks run once alongside five matches with no write to financial records',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec('CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT)');
+ const env={DB:{prepare(sql){const stmt=db.prepare(sql);return {all:()=>({results:stmt.all()}),bind(...a){return {first:()=>stmt.get(...a),run:()=>stmt.run(...a),all:()=>({results:stmt.all(...a)})}}}}}};
+ const put=db.prepare('INSERT INTO finance_settings VALUES(?,?)');
+ const entries=Array.from({length:160},(_,index)=>({...row,index,date:row.date+' '+row.time,credit:index+1,source:undefined}));
+ const bank=JSON.stringify({closing:{entries},coverage:[{year:2026}],rows:entries.map((_,i)=>({id:'2026:'+i,date:row.date}))});
+ const local=[row,{...row,key:'two'}];
+ put.run('finance_bank_history_v1',bank);
+ put.run('pku_statement_v1',JSON.stringify({rows:local}));
+ const tickets=[...entries.map((r,i)=>ticket('BTR','2026:'+i,{...r,date:row.date})),...local.map(r=>ticket('PKU','PKU:'+r.key,r))];
+ for(const [i,t] of tickets.entries())put.run('bank_verify_v1:'+t.account+':'+t.id,JSON.stringify({...t,historical:true,checked:1,next:Number.MAX_SAFE_INTEGER,result:{receiptMatch:i>=157}}));
+ const seen=new Set();
+ for(let i=0;i<82;i++)await scanEvidence(env,1000+i,async(_,t)=>{
+  assert.equal(seen.has(t.id),false);seen.add(t.id);
+  return {status:'Periksa dokumen',errors:[],verified:false,hits:[]};
+ });
+ assert.equal(seen.size,157);
+ assert.deepEqual([...seen].sort(),tickets.slice(0,157).map(t=>t.id).sort());
+ assert.equal(db.prepare("SELECT count(*) n FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*'").get().n,162);
+ assert.equal(db.prepare("SELECT count(*) n FROM finance_settings WHERE json_extract(setting_value,'$.result.receiptMatch')=1").get().n,5);
+ assert.equal(db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1'").get().setting_value,bank);
+ assert.equal(db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='pku_statement_v1'").get().setting_value,JSON.stringify({rows:local}));
+ db.close();
+});

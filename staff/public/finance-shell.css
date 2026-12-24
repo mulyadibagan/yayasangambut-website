@@ -76,3 +76,25 @@ table[data-salary-summary] :is(th,td):not(:first-child){text-align:right}
  .yg-mutations header div{min-width:min(100%,156px);box-sizing:border-box}
  .yg-mutations article td:first-child{position:sticky;left:0;background:white;min-width:79px}
 }
+
+@media screen {
+ .yg-finance-tools,.yg-finance-tools>div{flex-wrap:wrap;gap:5px}
+ .yg-finance-tools a{min-height:36px;box-sizing:border-box;border-radius:8px}
+ .yg-finance-tools a:hover,.yg-finance-tools a:focus-visible{background:#ffffff20;color:#fff}
+ body:has(.yg-finance-tools) :is(button,a,input,select,textarea,summary):focus-visible{outline:3px solid #d49326;outline-offset:3px}
+ body:has(.yg-finance-tools) :is(td,strong,b){font-variant-numeric:tabular-nums}
+ .yg-balance-wait,.yg-audit-counts span{background:#eff7f4;color:#194b40;border:1px solid #c6ded4;border-radius:12px;padding:14px;line-height:1.5}
+ .yg-audit-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px;margin:12px 0}
+ .yg-audit-counts b{display:block;font-size:1.35rem}
+ .yg-proof summary{cursor:pointer;color:#8b4d00;font-weight:600;white-space:normal}
+ .yg-proof[data-ok=true] summary{color:#116450}
+ .yg-proof,.yg-proof a{overflow-wrap:anywhere}
+ .yg-mutations .yg-proof-actions button{min-height:40px;padding:7px 12px;border-radius:9px}
+}
+@media screen and (max-width:720px){
+ .yg-finance-tools{padding:10px;align-items:stretch;flex-direction:column}
+ .yg-finance-tools>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+ .yg-finance-tools a{min-height:42px;white-space:normal;padding:6px 9px;background:#ffffff0d;overflow-wrap:anywhere}
+ body:has(.yg-finance-tools) :is(input:not([type=checkbox],[type=radio]),select,textarea){font-size:16px;max-width:100%;box-sizing:border-box}
+ .yg-mutations .yg-proof-actions button{flex:1 1 130px}
+}
