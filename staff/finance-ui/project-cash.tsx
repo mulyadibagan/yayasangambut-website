@@ -1,5 +1,5 @@
 'use client';
-import {cashControl,cashCSV} from './cash-control.js';
+import {cashControl,cashCSV,activityProblem,activityCSV} from './cash-control.js';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
@@ -135,7 +135,7 @@ export function ProjectCash({state}:{state:State}){
   {!!p.funds?.pending&&<p role="alert">Ada alokasi dana yang belum final.</p>}
   {ready&&!error&&<p>Total masuk dan keluar cocok dengan rincian register · Pemeriksaan buku besar terpisah</p>}
   <button type="button" disabled={!ready||error} onClick={download}>Ekspor mutasi proyek (CSV)</button>
-  <ActivityPanel project={p} asOf={asOf}/>
+  <ActivityPanel project={p} asOf={asOf} stale={error}/>
   {p.fundingPosition&&<details><summary>Rincian saldo proyek dan talangan</summary>
    <div className="cash-metrics"><div>Saldo register<b>{money(p.balance)}</b></div>
    <div>Talangan Saving Umum belum kembali<b>{money(p.fundingPosition.outstanding)}</b></div>
@@ -205,7 +205,7 @@ type Analysis={historical:boolean;unavailable:boolean;key:string;asOf:string;bal
  documents:{step:'director'|'review'|'ready';id:string;number:string;amount:number}[]};
 const pct=(a:number,b:number|null)=>b&&b>0?format.format(a*100/b)+'%':'—';
 const stage={review:'Pemeriksaan',director:'Persetujuan Direktur',ready:'Siap cair'};
-function ActivityPanel({project,asOf}:{project:Project;asOf:string}){
+function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:boolean}){
  const [result,set]=useState<Analysis|null>(null);
  const [failed,fail]=useState(false);
  const {key,balance}=project;
@@ -233,6 +233,15 @@ function ActivityPanel({project,asOf}:{project:Project;asOf:string}){
  },[key,balance,asOf]);
  const d=result;
  if(!d||d.key!==key||d.asOf!==asOf||d.balance!==balance)return <p role="status">{failed?'Penyerapan belum dapat dicocokkan dengan register. Mencoba kembali otomatis.':'Memeriksa pagu, UM dan PJUM…'}</p>;
+ const reason=stale?'Tunggu pembaruan register.':activityProblem(project,asOf,d);
+ const exportDraft=()=>{
+  if(reason)return;
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([activityCSV(project,asOf,d)],{type:'text/csv;charset=utf-8'}));
+  link.download='Draf-kegiatan-'+key+'-'+asOf+'.csv';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+ };
  const label=d.historical?'Realisasi laporan':d.unavailable?'Belum ada laporan':'Realisasi PJUM';
  const columns=['Kode dan kegiatan','Pagu',label,'Serapan','Sisa pagu','UM dalam proses',...(d.reserved?['Sudah keluar · belum PJUM']:[]),'Sisa setelah UM'];
  function row(a:Activity){
@@ -265,6 +274,8 @@ function ActivityPanel({project,asOf}:{project:Project;asOf:string}){
   </div>
   {!!d.reserved&&<p>UM yang sudah cair telah mengurangi kas sebesar {money(d.reserved)}. Menunggu PJUM. Pemeriksaan dokumen tetap terpisah.</p>}
   <details><summary>Penyerapan per kode kegiatan · {d.rows.length} pos</summary>
+   <button type="button" onClick={exportDraft} disabled={!!reason}>Ekspor draf anggaran dan realisasi (CSV)</button>
+   <p>{reason||(d.historical?'Menggunakan laporan historis satu kali.':'Draf PJUM memisahkan nilai disetujui dan dalam pemeriksaan. Periksa KPB dan jurnal sebelum pelaporan donor.')}</p>
    {d.source&&<p>{(d.url?.startsWith('https://docs.google.com/')||d.url?.startsWith('https://drive.google.com/'))?<a href={d.url} target="_blank" rel="noreferrer">{d.source} ↗</a>:d.source}</p>}
    {d.historical?<p>Realisasi dari laporan historis. Nilai UM dan mutasi tidak ditambahkan lagi.</p>:d.unavailable?null:<p>Realisasi berdasarkan PJUM dilaporkan, termasuk {money(d.review)} yang belum disetujui. Sisa setelah UM memperhitungkan pengajuan aktif dan UM cair yang belum dilaporkan.</p>}
    {d.rows.length?<div className="yg-by-code"><table aria-label="Penyerapan per kode kegiatan"><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead>
