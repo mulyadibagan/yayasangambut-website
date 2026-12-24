@@ -1,3 +1,4 @@
+import {documentedParts} from './project-tieout.mjs';
 // Register and integrated reports use sen. Workbook and workflow lines use rupiah.
 const sen=n=>Number.isFinite(n)&&Number.isSafeInteger(Math.round(n*100))?Math.round(n*100):null;
 const total=(rows,key)=>rows.reduce((n,r)=>n+r[key],0);
@@ -76,6 +77,9 @@ export function activitySummary({project,activities,config={},requests,records,w
     const codes=new Set((parse(wf?.payload)?.allocations||[]).map(a=>a.code));
     const code=single(source?.code)||single(meta?.code)||(codes.size===1?[...codes][0]:unknown);
     parts=[{code,amount:r.amount}];
+   }
+   if(!evidence&&parts.length&&parts.every(p=>!clean(p.code)||p.code===unknown)){
+    parts=documentedParts(projectId,um,r,map)??parts;
    }
    distribute('reported',r.amount,parts,!r.approved);
   }
