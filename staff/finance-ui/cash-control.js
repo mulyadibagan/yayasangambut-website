@@ -20,12 +20,15 @@ function field(v){
  const s=String(v);
  return '"'+(/^[\s]*[=+@-]/.test(s)?"'":"")+s.replaceAll('"','""')+'"';
 }
-export function cashCSV(p,asOf){
+function cashTable(p,asOf){
  if(!cashControl(p).ready)throw Error('Periksa register sebelum ekspor');
  const amount=n=>(n/100).toFixed(2).replace('.',',');
  const rows=[['Proyek','Per','Tanggal','Referensi','Jenis','Uraian','Masuk (Rp)','Keluar (Rp)'],
  ...p.rows.map(r=>[p.key,asOf,r.date,r.id,r.kind,r.description,amount(Math.max(0,r.amount)),amount(Math.max(0,-r.amount))])];
- return '\ufeff'+rows.map(row=>row.map(field).join(';')).join('\r\n');
+ return rows;
+}
+export function cashCSV(p,asOf){
+ return '\ufeff'+cashTable(p,asOf).map(row=>row.map(field).join(';')).join('\r\n');
 }
 
 // Cumulative activity report. Never write back to the register.
@@ -53,7 +56,7 @@ export function activityProblem(p,asOf,d){
  }
  return '';
 }
-export function activityCSV(p,asOf,d){
+function activityTable(p,asOf,d){
  const reason=activityProblem(p,asOf,d);
  if(reason)throw Error(reason);
  const amount=n=>(n/100).toFixed(2).replace('.',',');
@@ -67,14 +70,89 @@ export function activityCSV(p,asOf,d){
   const remaining=r.budget-r.reported-r.pending-r.reserved-(r.kpb??0);
   table.push([r.code,r.name,...[r.budget,r.reported-r.review,r.review,r.pending,r.reserved,remaining,r.kpb??0,r.reported-r.review+(r.kpb??0)].map(amount)]);
  }
- return '\ufeff'+table.map(row=>row.map(v=>typeof v==='string'&&/^-\d+,\d{2}$/.test(v)?v:field(v)).join(';')).join('\r\n');
+ return table;
+}
+export function activityCSV(p,asOf,d){
+ return '\ufeff'+activityTable(p,asOf,d).map(row=>row.map(v=>typeof v==='string'&&/^-\d+,\d{2}$/.test(v)?v:field(v)).join(';')).join('\r\n');
 }
 
-export function portfolioCSV(projects,asOf){
+function portfolioTable(projects,asOf){
  if(!asOf||!projects.length||new Set(projects.map(p=>p.key)).size!==projects.length||
     projects.some(p=>!p.key||!cashControl(p).ready))throw Error('Periksa register proyek');
  const amount=n=>(n/100).toFixed(2).replace('.',',');
  const header=['Kas per proyek (IDR)','Per','Saldo awal','Masuk termasuk pengembalian','Keluar','Internal bersih','Penutupan ke YG','Saldo register','Mutasi'];
- return '\ufeff'+[header.map(field).join(';'),...projects.map(p=>[field(p.key),field(asOf),
-  ...[p.opening,p.incoming,p.outgoing,p.internal??0,p.closeout??0,p.balance].map(amount),p.rows.length].join(';'))].join('\r\n');
+ return [header,...projects.map(p=>[p.key,asOf,...[p.opening,p.incoming,p.outgoing,p.internal??0,p.closeout??0,p.balance].map(amount),p.rows.length])];
+}
+export function portfolioCSV(projects,asOf){
+ const [header,...rows]=portfolioTable(projects,asOf);
+ return '\ufeff'+[header.map(field).join(';'),...rows.map(([key,date,...values])=>[field(key),field(date),...values].join(';'))].join('\r\n');
+}
+
+// The preview receives exactly the same validated cells as the CSV.
+export function reportView(kind,data,asOf,activity){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf))throw Error('Tanggal laporan tidak tersedia');
+ if(kind==='portfolio'){
+  const [header,...rows]=portfolioTable(data,asOf);
+  return {title:'Posisi kas per proyek',asOf,header,rows,notes:['Saldo register per proyek. Transfer internal tidak menambah penerimaan yayasan.'],numbers:2};
+ }
+ if(kind==='cash'){
+  const [header,...rows]=cashTable(data,asOf);
+  return {title:'Mutasi kas · '+data.key,asOf,header,rows,notes:['Mutasi masuk mencakup pengembalian UM.'],numbers:6};
+ }
+ if(kind!=='activity')throw Error('Laporan tidak dikenal');
+ const table=activityTable(data,asOf,activity);
+ const index=table.length-activity.rows.length-2;
+ return {title:'Draf anggaran dan realisasi · '+data.key,asOf,header:table[index],rows:table.slice(index+1),
+  notes:table.slice(1,index).map(line=>line.join(' · ')),numbers:2};
+}
+
+export function renderReport(doc,view){
+ const add=(parent,tag,value)=>{
+  const el=doc.createElement(tag);
+  if(value!=null)el.textContent=String(value);
+  parent.appendChild(el);
+  return el;
+ };
+ doc.documentElement.lang='id';
+ doc.title=view.title+' — '+view.asOf;
+ add(doc.head,'style',`
+ @page{size:A4 landscape;margin:12mm}
+ body{font:10pt/1.38 Arial,sans-serif;color:#193631;margin:24px auto;max-width:1180px}
+ header{border-bottom:2px solid #195348;padding-bottom:10px;margin-bottom:12px}
+ h1{font-size:17pt;margin:4px 0}p{margin:4px 0;overflow-wrap:anywhere}
+ button{float:right;padding:10px 16px;background:#164b40;color:white;border:none;cursor:pointer}
+ table{width:100%;border-collapse:collapse;font-size:8.5pt;margin-top:14px;font-variant-numeric:tabular-nums}
+ th,td{padding:6px 4px;border-bottom:1px solid #b9ccc7;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+ th{background:#eef5f2;border-top:1px solid #789c93}
+ td.num{text-align:right;white-space:normal;overflow-wrap:normal;word-break:normal}td.neg{color:#8b301b}
+ tr.total{font-weight:bold;border-top:2px solid #195348}
+ thead{display:table-header-group}tr{break-inside:avoid}
+ @media print{button{display:none}body{margin:0}table{font-size:8pt}header{break-after:avoid}}
+ `);
+ const top=add(doc.body,'header');
+ const button=add(top,'button','Cetak / Simpan PDF');
+ button.onclick=()=>doc.defaultView.print();
+ add(top,'strong','YAYASAN GAMBUT');
+ add(top,'h1',view.title);
+ add(top,'div','Per '+view.asOf+' · Rupiah (IDR)');
+ for(const note of view.notes)add(doc.body,'p',note);
+ const table=add(doc.body,'table'),header=add(add(table,'thead'),'tr');
+ for(const col of view.header)add(header,'th',col).scope='col';
+ const body=add(table,'tbody');
+ for(const row of view.rows){
+  const tr=add(body,'tr');
+  if(row[0]==='TOTAL')tr.className='total';
+  row.forEach((v,i)=>{
+   const numeric=i>=view.numbers&&/^-?\d+,\d{2}$/.test(String(v));
+   const td=add(tr,'td',numeric?String(v).replace(/\B(?=(\d{3})+,)/g,'.'):v);
+   if(numeric)td.className=String(v).startsWith('-')?'num neg':'num';
+  });
+ }
+}
+export function previewReport(kind,data,asOf,activity=null){
+ const view=reportView(kind,data,asOf,activity);
+ const page=window.open('','_blank');
+ if(!page){window.alert('Izinkan jendela baru untuk pratinjau laporan.');return;}
+ page.opener=null;
+ renderReport(page.document,view);
 }
