@@ -35,15 +35,18 @@ export async function aprilProjectCashRoute(req, env, user) {
   const history=JSON.parse(register.setting_value);
   const claim = await loadAprilClaim(env,budget);
   const claimed = claim?.items.reduce((sum,row)=>sum+row.amount,0)??0;
-  const [requests,kpb,postings]=await env.DB.batch([
+  const [requests,kpb,postings,cheque]=await env.DB.batch([
     env.DB.prepare(`SELECT id,seq,created_at,paid_date,payment_reference,status,total,actual,payload FROM yg_advance_requests
       WHERE json_extract(payload,'$.project_id')='APRIL' ORDER BY seq`),
-    env.DB.prepare(`SELECT payment_date,claim_number,allocation,title,status,amount,expense_reference,applicant_email,payment_reference
+    env.DB.prepare(`SELECT id,payment_date,claim_number,allocation,title,status,amount,expense_reference,applicant_email,payment_reference
       FROM yg_expense_claims WHERE upper(allocation||' '||title) LIKE '%APRIL%' OR upper(allocation||' '||title) LIKE '%APRDYN%'`),
     env.DB.prepare(`SELECT json_extract(setting_value,'$.bankId') AS bankId,json_extract(setting_value,'$.amount') AS amount
       FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'
       AND json_extract(setting_value,'$.posted')=1 AND json_extract(setting_value,'$.debit')='1102 · Bank'
-      AND json_extract(setting_value,'$.credit')='117 · Uang muka kegiatan'`)
+      AND json_extract(setting_value,'$.credit')='117 · Uang muka kegiatan'`),
+    env.DB.prepare(`SELECT setting_value FROM finance_settings
+      WHERE setting_key GLOB 'journal_bank_posting:2026:159*'
+      AND json_extract(setting_value,'$.bankId')='2026:159'`)
   ]);
   const advances=requests.results.map((r,i)=>{
     const p=JSON.parse(r.payload);
@@ -53,9 +56,9 @@ export async function aprilProjectCashRoute(req, env, user) {
   });
   const claims=kpb.results.filter(c=>/\b(?:APRIL[\s_-]*(?:group|dayun)|APRDYN|YG-APRDYN|dayun[\s_-]*APRIL)\b/i.test(c.allocation+' '+c.title)||/^APRIL$/i.test(c.allocation.trim()));
   const refunds=new Map(postings.results.filter(p=>p.bankId).map(p=>[p.bankId,p.amount]));
-  const {groups,rows,um,reported,due,paid,estimate,projected,warnings}=reconcileApril(history,advances,claims,refunds,claimed);
+  const {settled,groups,rows,um,reported,due,paid,estimate,projected,warnings}=reconcileApril(history,advances,claims,refunds,claimed,(cheque?.results??[]).map(r=>JSON.parse(r.setting_value)));
   if(new URL(req.url).searchParams.get('view')==='summary'){
-    return Response.json({reported,due,paid,estimate,projected,warnings,
+    return Response.json({settled,openActivities:um.filter(a=>!a.service&&['disbursed','pjum_draft','pjum_returned'].includes(a.status)).reduce((n,a)=>n+a.total,0),reported,due,paid,estimate,projected,warnings,
       refunds:rows.filter(r=>r.kind==='refund'&&r.id).map(r=>[r.id,r.credit])},
       {headers:{'Cache-Control':'private, no-store'}});
   }
@@ -70,6 +73,7 @@ export async function aprilProjectCashRoute(req, env, user) {
   const total=sum(Object.values(groups),g=>g.balance);
   const dateLabel=r=>r.dateIssue?'Perlu verifikasi':safeDate(r.date);
   const describe=r=>{
+    if(settled&&/^2026:159(?::[0-9]+)?$/.test(r.id))return 'KPB 2 · Sudah dicairkan · JV-699042-APRIL';
     const memo=[r.description,r.reference].join(' ').toLowerCase();
     const match=ref=>ref&&[r.reference,r.id].includes(ref);
     const candidates=[];
@@ -119,7 +123,7 @@ export async function aprilProjectCashRoute(req, env, user) {
     <section class="panel"><h2>UM dan pertanggungjawaban</h2>
     ${um.length?table(['Nomor UM dan kegiatan','Dana','Dicairkan','Realisasi PJUM','Status PJUM'],um.map(a=>[escape(a.number)+'<small>'+escape(a.activity)+'</small>',a.service?'Jasa':'Kegiatan',money(a.total),a.actual==null||a.status==='disbursed'?'—':money(a.actual),status[a.status]])):'Belum ada UM.'}
     <h2>Register KPB kegiatan</h2>
-    ${claims.length?table(['Dokumen','Nilai','Status'],claims.map(c=>['KPB '+(Number(c.claim_number)||'arsip'),money(c.amount),status[c.status]||'Periksa status'])):'Belum ada KPB APRIL Dayun.'}
+    ${claims.length?table(['Dokumen','Nilai','Status'],claims.map(c=>['KPB '+(Number(c.claim_number)||'arsip'),money(c.amount),settled&&Number(c.id)===3?'Sudah dicairkan · cek 699042':status[c.status]||'Periksa status'])):'Belum ada KPB APRIL Dayun.'}
     <p>${estimate?'Simulasi menggunakan rekap klaim yang belum masuk register KPB.':'Proyeksi mengurangi saldo kegiatan dengan KPB aktif yang belum dibayar.'} Hanya mutasi bank yang mengubah saldo aktual.</p></section>
     ${budget?`<section class="panel"><h2>Serapan klaim kegiatan</h2>
     <p>${safeDate(budget.periodStart)} – ${safeDate(budget.periodEnd)} · Rekap klaim ${money(claimed)} di luar realisasi PJUM. Nilainya tidak ditambahkan lagi ke KPB.</p>

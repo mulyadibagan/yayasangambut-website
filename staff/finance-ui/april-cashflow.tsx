@@ -375,7 +375,7 @@ function AprilMonthlyCashflow({start,end,services,transactions,onViewMutations}:
 }
 
 
-const claimStatuses={reviewed:'Diperiksa · siap diajukan',submitted:'Diajukan',accepted:'Disetujui APRIL'};
+const claimStatuses={reviewed:'Rekap diperiksa',submitted:'Diajukan',accepted:'Disetujui APRIL'};
 type ActivityClaim={version:number;period:string;status:keyof typeof claimStatuses;document:string;items:{code:string;amount:number}[]};
 
 function AprilActivityClaim({claim, budget, budgetVersion, activities, onSave}:{
@@ -413,7 +413,7 @@ function AprilActivityClaim({claim, budget, budgetVersion, activities, onSave}:{
  }
  return <section className="april-budget-detail" id="klaim-kegiatan" aria-labelledby="april-claim-title">
   <h3 id="april-claim-title">Klaim dana kegiatan</h3>
-  {claim?<><p>{claim.period} · <strong>{claimStatuses[claim.status]}</strong></p>
+  {claim?<><p>{claim.period} · Pengajuan ke APRIL · <strong>{claimStatuses[claim.status]}</strong></p>
   <div className="april-mobile-fit"><table><thead><tr><th scope="col">Ringkasan</th><th scope="col" className="amount">Nilai</th></tr></thead>
    <tbody>
     <tr><th scope="row">Pagu seluruh kegiatan termin · {date(budget.periodStart)} – {date(budget.periodEnd)}</th><td className="amount">{money(budget.periodTotal)}</td></tr>
@@ -589,21 +589,21 @@ function FirstTermAllocation({receipts,activities,claim,start,end}:{receipts:Apr
  {!v.verified?<p role="alert">Periksa referensi penerimaan termin pertama di Lembar Kas.</p>:<>
  <div className="yg-totals">
  <div>Dana kegiatan diterima<b>{money(v.received)}</b></div>
- {periodOk&&<><div>Klaim kegiatan<b>{money(v.claimed)}</b>{claim?claimStatuses[claim.status]:'Belum ada klaim'}</div>
- <div>Sisa pagu pencairan setelah PJUM dan klaim (belum memperhitungkan UM terbuka)<b>{v.remaining===null?'Perlu verifikasi':money(v.remaining)}</b></div></>}
+ {periodOk&&<><div>Rekap klaim ke APRIL<b>{money(v.claimed)}</b>{claim?claimStatuses[claim.status]:'Belum ada klaim'}</div>
+ <div>Sisa anggaran setelah laporan dan klaim (di luar UM terbuka)<b>{v.remaining===null?'Perlu verifikasi':money(v.remaining)}</b></div></>}
  </div>
  {!periodOk?<p role="status">Anggaran aktif di luar periode pencairan pertama. Periksa alokasi termin sebelum menggabungkan laporan.</p>:<>
  <p>UM cair {money(v.advances)} · PJUM dilaporkan {money(v.reported)} · Draf PJUM {money(v.draft)}</p>
  {v.overlap.length>0&&<p role="alert">Cocokkan bukti klaim dan PJUM untuk kode {v.overlap.join(', ')} agar biaya tidak dihitung dua kali.</p>}
  {v.missing&&<p role="alert">Ada kode klaim yang belum terhubung ke anggaran kegiatan.</p>}
  {v.remaining!==null&&<p>Serapan sementara berdasarkan laporan dan klaim, terpisah dari saldo bank <strong>{money(v.used)} · {percent(v.used,v.received)}</strong></p>}
- <small>Proyeksi mencakup draf PJUM dan klaim yang tercatat. UM cair ditampilkan terpisah. Saldo bank mengikuti mutasi aktual.</small>
+ <small>Sisa anggaran belum dikurangi UM terbuka. Gunakan saldo dana kegiatan untuk melihat kas yang tersedia.</small>
  </>}
  </>}
  </section>;
 }
 export default function AprilCashflow(){
- const [summary,,summaryError]=useAprilData<{reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
+ const [summary,,summaryError]=useAprilData<{settled:boolean;openActivities:number;reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
  const refundIds=new Map(summary?.refunds??[]);
  const [budget,setBudget,error]=useAprilData<any>('/finance/advances/api/project?id=APRIL&timeline=1','Pembaruan anggaran dan klaim belum berhasil. Periksa data sebelum menggunakan proyeksi.');
  const history=useLiveBankHistory(baselineHistory);
@@ -650,13 +650,18 @@ export default function AprilCashflow(){
  return <>
  <p className="yg-meta">{s?'Periode kontrak '+date(s.contractStart)+' – '+date(s.contractEnd):'APRIL Dayun'}</p>
  <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Ringkasan kas proyek</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
- <section className="dossier-rollforward yg-funds"><div className="dossier-rollforward-head"><h3>Saldo dan mutasi per dana</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
+ <section className="dossier-rollforward yg-funds">
+ <p>Penerimaan donor {money(cash.rows.reduce((n:number,r:AprilBankRow)=>n+(aprilCreditKind(r,refundIds)==='donor'?r.credit:0),0)/100)} · Pengembalian UM {money(cash.rows.reduce((n:number,r:AprilBankRow)=>n+(aprilCreditKind(r,refundIds)==='refund'?r.credit:0),0)/100)}.</p>
+ <div className="dossier-rollforward-head"><h3>Saldo dan mutasi per dana</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
  <div key={metric.label}><dt>{metric.label}</dt><dd><button className="april-metric-value" type="button" aria-label={`Rincian ${metric.label}`} aria-expanded={selected===metric.label} onClick={()=>setSelected(selected===metric.label?null:metric.label)}>
  {money(metric.amount/100)}</button></dd></div>
  )}</dl>
  {summaryError?<p role="alert">{summaryError}</p>:summary&&<section className="april-budget-detail">
  <h3>Kas kegiatan setelah penggantian biaya</h3>
+ {summary.settled&&<p><strong>KPB 2 · Sudah dicairkan</strong> · 21 Desember 2026 · Cek 699042 · <a href="/finance/advances/claims/3#rincian">Bukti KPB 2</a> · <a href="/finance/journal?view=rekonsiliasi-bank&amp;mutasi=semua#mutasi-2026%3A159">JV-699042-APRIL</a></p>}
+ <p>UM kegiatan belum dilaporkan {money(summary.openActivities)} · Sudah mengurangi kas saat pencairan.</p>
  <p>PJUM dilaporkan {money(summary.reported)} · KPB belum dibayar {money(summary.due)} · KPB dibayar {money(summary.paid)}</p>
+ {summary.settled&&<p>Pembayaran KPB 2 sudah masuk dana kegiatan keluar. PJUM dan KPB yang sudah dibayar tidak mengurangi kas lagi.</p>}
  <p>{summary.estimate?'Simulasi bila rekap diajukan sebagai KPB':'Proyeksi setelah KPB aktif'} <strong>{summary.projected===null?'Perlu verifikasi':summary.projected<0?'Kurang '+money(-summary.projected):money(summary.projected)}</strong></p>
  {summary.warnings.map(w=><p role="alert" key={w}>{w}</p>)}
  </section>}
