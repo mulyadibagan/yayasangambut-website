@@ -34,3 +34,27 @@ test('direct expenses are a memo, advance and prepayment stay separate',()=>{
  assert.deepEqual(projectTieout(lines,project,date,d),{advance:8616000000,prepaid:327000000,expense:15393500000,documents:23236500000,difference:7843000000,audit:1100000000});
  assert.equal(projectTieout(lines,project,date,{...d,unavailable:true}).difference,null);
 });
+
+import {directAudit,reportView,statement} from '../finance-ui/cash-control.js';
+test('SPMCLS direct audit appears once in draft and final, no signoff with open advances',()=>{
+ const key='SPMCLS',asOf='2026-12-21',audit=1100000000;
+ const p={key,opening:0,incoming:0,outgoing:audit,balance:-audit,matched:true,rows:[{id:'x',date:asOf,amount:-audit}]};
+ const totals={budget:1400000000,reported:0,pending:0,reserved:0,kpb:0,review:0};
+ const d={key,asOf,balance:p.balance,...totals,rows:[{...totals,code:'2.1.3',name:'Audit'}],warnings:[],
+  position:[0,0,0,0],tieout:{audit,advance:8616000000,prepaid:327000000},
+  ledger:{bank:p.rows,accounts:[{name:'522 · Jasa',debit:audit,credit:0},{name:'1102 · Bank',debit:0,credit:audit}]}};
+ const before=structuredClone(d);
+ for(let i=0;i<2;i++){
+  const draft=reportView('activity',p,asOf,d);
+  assert.equal(draft.rows.at(-1).at(-1),'11000000,00');
+  assert.equal(draft.rows[0][7],'3000000,00');
+  assert.throws(()=>statement('donor',p,asOf,d),/saldo UM/);
+ }
+ assert.deepEqual(d,before);
+ d.tieout.advance=0;
+ assert.throws(()=>statement('donor',p,asOf,d),/dibayar di muka/);
+ d.tieout.prepaid=0;
+ assert.deepEqual(statement('donor',p,asOf,d).rows.at(-1).slice(-3),['11000000,00','11000000,00','3000000,00']);
+ d.rows[0].reported=audit;
+ assert.equal(directAudit(d),0);
+});
