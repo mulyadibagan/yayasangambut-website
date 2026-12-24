@@ -54,23 +54,42 @@ export function proposal(row,{entries,bank,payments,projects}){
    debit:um?'117 · Uang muka kegiatan':'5201 · Beban kegiatan program',
    ...(um?{requestId:p.id,advance:p.number}:{claimId:p.id}),url:p.url,reports:[{number:p.kind+' '+p.number,url:p.proof||p.url}]};
 }
+// Keep projections consistent on replay. Reject conflicting identities instead
+// of guessing which posting should win. Never merge solely by date or amount.
+function distinctPostings(entries){
+ const keys=new Map(),sources=new Map();
+ return entries.filter(e=>{
+  if(!e.posted||!e.pkuKey||!e.source)return true;
+  const previous=keys.get(e.pkuKey)??sources.get(e.source);
+  if(previous){
+   const fields=['pkuKey','source','date','amount','cashKey','project','credit','debit',
+    'internalTransfer','bankId','requestId','claimId','reference','donationId'];
+   if(fields.some(k=>previous[k]!==e[k]))fail(409,'Tautan jurnal Pekanbaru bertentangan. Periksa mutasi.');
+   return false;
+  }
+  keys.set(e.pkuKey,e);
+  sources.set(e.source,e);
+  return true;
+ });
+}
 export function overlayProjects(register,entries){
- for(const e of entries){
+ for(const e of distinctPostings(entries)){
   if(!e.pkuKey||e.internalTransfer||!e.posted)continue;
   const project=register.projects.find(p=>p.key===e.cashKey);
   if(!project||project.rows.some(r=>r.id===e.source))continue;
   project.rows.push({id:e.source,date:e.date,description:e.stage,amount:-e.amount,kind:'Pengeluaran',links:[{label:e.stage,url:e.url}]});
   project.outgoing+=e.amount;project.balance-=e.amount;
+  if(project.fundingPosition)project.fundingPosition.net=project.balance-project.fundingPosition.outstanding;
   if(register.asOf<e.date)register.asOf=e.date;
  }
  return register;
 }
 export async function pkuEntries(env){
  const all=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.pkuKey') IS NOT NULL").all();
- return all.results.map(r=>JSON.parse(r.setting_value));
+ return distinctPostings(all.results.map(r=>JSON.parse(r.setting_value)));
 }
 export function businessDelta(entries,key){
- return entries.filter(e=>e.posted&&e.pkuKey&&(!key||e.cashKey===key)).reduce((sum,e)=>sum+(e.debit===businessBank?e.amount:-e.amount),0);
+ return distinctPostings(entries).filter(e=>e.posted&&e.pkuKey&&(!key||e.cashKey===key)).reduce((sum,e)=>sum+(e.debit===businessBank?e.amount:-e.amount),0);
 }
 
 export function manualPairs(row,ctx){
