@@ -1,3 +1,4 @@
+import {dayunFunds} from './fund-advance.mjs';
 import {verifiedFiles} from './bank-evidence.mjs';
 import {archiveView} from './finance-archive-gl.mjs';
 import {auditSheet,auditUrl} from './finance-pjum-review.mjs';
@@ -1453,6 +1454,9 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   };
   const statements = canPost && !isLedger ? history?.rows ?? [] : [];
   const internal = arcCloseoutJournal(history?.closing,postedEntries);
+  const funds=dayunFunds(history);
+  const advanceEntries=funds.entries.filter(line=>!postedEntries.some(e=>e.source===line.source||e.reference===line.source));
+  if(advanceEntries.length)for(const key of ['APRIL','YG'])if(!projects.includes(key))projects.push(key);
   if(internal.entries.length)for(const key of ['ARC3','YG'])if(!projects.includes(key))projects.push(key);
   const used = new Set([...posted,...postedCash].map(entry=>bankIdentity(entry.bankId)));
   const draftKey = entry => JSON.stringify([entry.requestId, entry.stage, entry.date, entry.amount, entry.bankReference ?? '']);
@@ -1468,7 +1472,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   });
   const statusOf = entry => entry.posted ? 'posted' : entry.date || entry.underReview ? 'draft' : 'review';
   for (const entry of [...settlements,...manual,...postedPjum]) if(entry.bankId) used.add(bankIdentity(entry.bankId));
-  const entries = [...postedEntries, ...internal.entries, ...pendingRefunds(proposed,postedEntries)].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const entries = [...postedEntries, ...internal.entries, ...advanceEntries, ...pendingRefunds(proposed,postedEntries)].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const year = (from || through || data.bankAsOf || dateWib.format(new Date())).slice(0,4);
   const inYear = entry => entry.date?.slice(0,4) === year;
   const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year) && (!through || through.startsWith(year+'-'));
@@ -1493,7 +1497,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       accountOptions.push(code+' · '+name.replace(/ (Kaleka|Aramco|PPCF|SPM)$/,''));
     }
   }
-  const selected = entries.filter(entry => (!projectId || entry.project === projectId || (entry.internalCloseout && projectId === 'YG')) &&
+  const selected = entries.filter(entry => (!projectId || entry.project === projectId || ((entry.internalCloseout||entry.internalAdvance) && projectId === 'YG')) &&
     (!accountName || [entry.debit, entry.credit].includes(accountName)));
   const shown = selected.filter(entry => within(entry) && (isLedger || status === 'all' || statusOf(entry) === status));
   const select = (name, label, values, value) => `<label>${label}<select name="${name}">${values.map(([key, title]) =>

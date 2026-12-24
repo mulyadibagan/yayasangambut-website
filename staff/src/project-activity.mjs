@@ -143,8 +143,9 @@ export function activitySummary({project,activities,config={},requests,records,w
  const existing=project.fundingPosition?.outstanding??0;
  const projected=project.balance-pending-claims;
  // A previously booked advance is already included in the register balance.
- const extra=Math.max(0,-projected)-Math.max(0,-project.balance);
- const debt=existing+Math.max(0,-project.balance);
+ const outstanding=Math.max(0,-project.balance,project.funds?.advance??0);
+ const extra=Math.max(0,-projected-outstanding);
+ const debt=existing+outstanding;
  return {reserved:total(rows,'reserved'),historical,unavailable,key:project.key,balance:project.balance,rows,reported,review,pending,claims,documents,projected,
   budget:complete?total(rows,'budget'):null,extra,debt,after:debt+extra,warnings:[...warnings],
   source:config.source||null,url:config.url||null};

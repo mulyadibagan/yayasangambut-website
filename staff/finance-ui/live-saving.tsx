@@ -8,7 +8,7 @@ type Entry={reference?:string;index:number;date:string;description:string;debit:
 type StaffLine={id:string;name:string;wage:number;position:number;opening:number;allocation:number;paid:number;usage:number;due:number;thr:number;review:boolean;free:number;through:string|null;end?:string};
 type StaffPlan={month:string;rows:StaffLine[];obligation:number;reserve:number;free:number};
 type Audit={gap:number|null;book:number|null;count:number;remaining:number;transfers:{from:string;value:number}[];problems:string[]};
-type Snapshot={allocationReady?:boolean;pekanbaruBalance?:number;reviewIndex?:Record<string,string>|null;evidenceCounts?:Record<string,number>|null;pekanbaruPending?:number;combinedBank?:number;pekanbaruDate?:string;pekanbaruCount?:number;extraSaving?:{date:string;description:string;source:string;amount:number}[];audit?:Audit|null;payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number;bookedAdvance?:number}[]};
+type Snapshot={allocationReady?:boolean;pekanbaruBalance?:number;reviewIndex?:Record<string,string>|null;evidenceCounts?:Record<string,number>|null;pekanbaruPending?:number;combinedBank?:number;pekanbaruDate?:string;pekanbaruCount?:number;extraSaving?:{date:string;description:string;source:string;amount:number}[];audit?:Audit|null;payroll?:StaffPlan|null;entries:Entry[];transactionCount:number;bankClosing:number;asOf:string;staffAdvance:number;generalSaving:number;salaryReserve:number;pendingStaffCash:number;projectCash:number;projects:{balance:number;bookedAdvance?:number;fundAdvance?:number;fundReview?:boolean;name?:string;key?:string}[]};
 export const SavingContext=createContext<Snapshot|null>(null);
 export function useSavingSnapshot(){
  return useRegisterFeed<Snapshot|null>('/finance/bank/api?view=saving-detail',null,true);
@@ -31,6 +31,12 @@ export function LiveSaving({children}:{children:ReactNode}){
  <p>Bintaro per {data.asOf} · {data.transactionCount} mutasi {data.pekanbaruDate&&<> · Pekanbaru per {data.pekanbaruDate} · {data.pekanbaruCount} mutasi</>} · <a href="/finance/journal?view=rekonsiliasi-bank&mutasi=semua">Periksa jurnal</a></p>
  <p>Talangan proyek belum kembali {money(cash.projectAdvance)}. Saldo tersedia sudah memperhitungkan transfer talangan yang dibukukan.</p>
  {Math.round(cash.totalCash*100)!==Math.round((data.combinedBank??data.bankClosing)*100)&&<p role="alert">Periksa selisih alokasi terhadap saldo Mandiri.</p>}
+ <details open><summary>Talangan per proyek</summary>
+ {data.projects.map(p=>{
+  const amount=(Math.max(0,Math.round(-100*p.balance),Math.round(100*(p.fundAdvance??0)))+Math.round(100*(p.bookedAdvance??0)))/100;
+  return amount||p.fundReview?<p key={p.key}>{p.name||p.key} · {money(amount)} {p.fundReview?'· Periksa klasifikasi dana':''}</p>:null;
+ })}
+ <small>Sudah diperhitungkan dalam saldo tersedia. Pengembalian talangan mengikuti penerimaan pada dana yang sama.</small></details>
  <h3>Mutasi bank Saving Umum</h3>
  <p>Alokasi internal memengaruhi saldo tersedia secara terpisah. PJUM tidak menambah pengeluaran bank.</p>
  <label>Cari uraian <input type="search" style={{maxWidth:'100%'}} value={search} onChange={e=>setSearch(e.target.value)}/></label>

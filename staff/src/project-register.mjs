@@ -1,3 +1,4 @@
+import {dayunFunds} from './fund-advance.mjs';
 import {sheetReport} from './finance-sheet.mjs';
 import {spmAdvanceOutstanding,spmAllocationId} from './finance-project-transfer.mjs';
 
@@ -35,7 +36,12 @@ export function projectRegister({closing,rows=[]},index){
   const opening=cents(p.opening??0),incoming=cents(p.incoming),outgoing=cents(p.outgoing),balance=cents(p.balance);
   const closeout=cents(p.closeoutToYG??0);
   const outstanding=p.key==='SPMCLS'?cents(spmAdvanceOutstanding(closing)):null;
-  projects.set(p.key,{key:p.key,opening,incoming,outgoing,balance,closeout,
+  let split={};
+  if(p.key==='APRIL'){
+   const {entries,...funds}=dayunFunds({rows});
+   split={funds,fundHistory:entries.map(e=>({date:e.date,source:e.source,amount:e.amount,stage:e.stage}))};
+  }
+  projects.set(p.key,{...split,key:p.key,opening,incoming,outgoing,balance,closeout,
    internal:balance-opening-incoming+outgoing+closeout,rows:[],
    ...(outstanding===null?{}:{fundingPosition:{outstanding,net:balance-outstanding},managementBudget:spmManagementBudget(closing)})});
 
