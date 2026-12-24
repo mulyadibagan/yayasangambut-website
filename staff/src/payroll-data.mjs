@@ -13,11 +13,17 @@ export function dateKey(value){
 }
 export function validDate(value){if(typeof value!=='string'||!/^20\d{2}-\d{2}-\d{2}$/.test(value)||Number.isNaN(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)fail(400,'Tanggal tidak valid.');return value;}
 const q=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
-export async function payrollSource(env,u,period=today().slice(0,7)){
+export async function readPayrollBase(env,u){
  if(!env.FINANCE)fail(503,'Sumber alokasi gaji belum tersambung.');
  const r=await env.FINANCE.fetch(new Request(env.APP_ORIGIN+'/finance/api/payroll-source',{headers:{'x-yg-finance-user':u.email,'oai-authenticated-user-email':u.email,'oai-authenticated-user-id':u.id}}));
  if(!r.ok)fail(503,'Data alokasi gaji belum dapat dimuat. Coba kembali.');const data=await r.json();
  if(!data.policy||!Array.isArray(data.rows)||!Array.isArray(data.entries)||!data.bank?.account||!Number.isFinite(data.bank.closing)||!data.asOf)fail(503,'Sumber alokasi gaji belum lengkap.');
+ return data;
+}
+
+export async function payrollSource(env,u,period=today().slice(0,7),dashboard){
+ const data=dashboard?await dashboard.base:await readPayrollBase(env,u);
+ if(!data)fail(503,'Sumber alokasi gaji belum tersedia.');
  // Independent, read-only lookups after source validation. Keep the same
  // calculation order and do not retain staff data between requests.
  const optionalSetting=error=>{
@@ -25,12 +31,12 @@ export async function payrollSource(env,u,period=today().slice(0,7)){
   throw error;
  };
  const [closingSetting,reassignment,terms]=await Promise.all([
-  q(env,"SELECT json_extract(setting_value,'$.closing') AS closing FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first().catch(optionalSetting),
+  dashboard?null:q(env,"SELECT json_extract(setting_value,'$.closing') AS closing FROM finance_settings WHERE setting_key='finance_bank_history_v1'").first().catch(optionalSetting),
   q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',spmReassignmentKey).first().catch(optionalSetting),
   staffTerms(env)
  ]);
  const bank=closingSetting?.closing;
- const live=bank?JSON.parse(bank):null;
+ const live=dashboard?dashboard.closing:(bank?JSON.parse(bank):null);
  if(Array.isArray(live?.entries)&&live.asOf>=data.asOf&&(live.entries.length>data.entries.length||(live.liveTransfers?.length&&live.entries.length===data.entries.length))&&live.asOf.slice(0,4)===data.asOf.slice(0,4)){
   data.entries=live.entries;data.asOf=live.asOf;data.bank.closing=live.bankClosing;data.generalSaving=live.ygCash;
   for(const move of live.liveTransfers||[]){

@@ -28,7 +28,7 @@ import {financeOwner,financeDashboardAccess} from './finance-access.mjs';
 import {penabuluReceipts} from './penabulu-receipts.mjs';
 import {donationDocumentsQuery,receiptEvidence} from './donation-bank-documents.mjs';
 import {staffSaving} from './staff-saving.mjs';
-import {payrollReport,staffKey,payrollSource,today,dateKey} from './payroll-data.mjs';
+import {payrollReport,staffKey,payrollSource,readPayrollBase,today,dateKey} from './payroll-data.mjs';
 import {spmReassignment,spmReassignmentKey,spmReassignmentCorrection} from './spm-saving-reassignment.mjs';
 import {fail, sha} from './core.mjs';
 import {compileHistory, isoDate} from '../scripts/finance-history-policy.mjs';
@@ -186,6 +186,10 @@ export function arcPjum(data,owner=false){
 
 export async function bankImportRoute(req,env,user,payload,ctx){
  const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
+ // Only the authorized dashboard GET overlaps the private source with D1.
+ // Handle failures immediately, including when the register itself is unavailable.
+ const base=req.method==='GET'&&!new URL(req.url).search&&financeDashboardAccess(user)
+  ?readPayrollBase(env,user).catch(()=>null):null;
  const entries=(await q(env,'SELECT setting_key,setting_value FROM finance_settings WHERE setting_key IN (?,?)',historyKey,updatesKey).all()).results;
  const rawHistory=entries.find(r=>r.setting_key===historyKey)?.setting_value;
  const rawUpdates=entries.find(r=>r.setting_key===updatesKey)?.setting_value;
@@ -342,7 +346,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const month=today().slice(0,7);
   // Request-scoped reads only. Never reuse a result across sessions or writes.
   const [source,pk,register]=await Promise.all([
-   payrollSource(env,user,month).catch(()=>null),
+   payrollSource(env,user,month,base?{base,closing}:undefined).catch(()=>null),
    pkuEntries(env),
    q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',statementKey).first()
   ]);
