@@ -156,7 +156,7 @@ test('parallel margin read never substitutes a serial or writes a report',async(
    return {response:margin?{receipt_no:number}:{document_type:'lodging',recipient:'Hotel Contoh',receipt_no:'1234',vendor_reference:'1234',amount:700000,date_text:'25 Desember 2026'}};
   }}};
   const [{result}]=await scanBatch(env,[{file_id:'one',file:{mime:'image/jpeg'},page:1}]);
-  assert.equal(reads,2);assert.equal(result.receipt_no,number==='8'?'8':null);
+  assert.equal(reads,number===null?3:2);assert.equal(result.receipt_no,number==='8'?'8':null);
   assert.equal(result.vendor_reference,'1234');assert.equal(result.date,'2026-12-25');
  }
 });
