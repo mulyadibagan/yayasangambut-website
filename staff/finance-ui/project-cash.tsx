@@ -1,5 +1,5 @@
 'use client';
-import {previewReport,cashControl,cashCSV,portfolioCSV,activityProblem,activityCSV} from './cash-control.js';
+import {ledgerProjectCode,previewReport,cashControl,cashCSV,portfolioCSV,activityProblem,activityCSV} from './cash-control.js';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
@@ -112,7 +112,7 @@ export function ProjectCash({state}:{state:State}){
  const incoming=p.rows.filter(r=>r.amount>0);
  const support=Math.max(0,-p.balance,p.funds?.advance??0);
  const outstanding=support+(p.fundingPosition?.outstanding??0);
- const code=encodeURIComponent(p.key);
+ const code=ledgerProjectCode(p.key);
  const metrics:[string,number][]=[['Saldo awal',p.opening],['Dana masuk',p.incoming],['Dana keluar',-p.outgoing]];
  metrics.push(['Alokasi internal bersih',p.internal||0]);
  if(p.closeout)metrics.push(['Dipindahkan ke saving umum',-p.closeout]);
@@ -138,12 +138,12 @@ export function ProjectCash({state}:{state:State}){
     <a href="/finance/closing-2026#rincian-general">Saving umum</a>
    </nav>
   </section>
-  {invalid&&<p role="alert">Nominal atau referensi register belum valid.</p>}
+  {invalid&&<p role="alert">Periksa nominal, posisi bersih dan referensi register.</p>}
   {repeated.length>0&&<p role="alert">Periksa referensi berulang atau pembagian alokasi · {repeated.join(', ')}</p>}
   {mismatch&&<p role="alert">Jumlah rincian masuk atau keluar berbeda dari total register.</p>}
   {!!p.funds?.pending&&<p role="alert">Ada alokasi dana yang belum final.</p>}
   <details><summary>Kontrol seluruh proyek · {issues.length} register perlu diperiksa</summary>
-   {portfolio.map(x=><p key={x.key}><b>{x.key}</b> · Saldo register {money(x.balance)} · {cashControl(x).ready?'Rincian cocok':'Periksa rincian'} · <a href={'/finance/journal?view=buku-besar&proyek='+encodeURIComponent(x.key)}>Buku besar</a></p>)}
+   {portfolio.map(x=><p key={x.key}><b>{x.key}</b> · Saldo register {money(x.balance)}{x.fundingPosition&&<> · Posisi bersih {money(projectBalance(x))}</>} · {cashControl(x).ready?'Rincian cocok':'Periksa rincian'} · <a href={'/finance/journal?view=buku-besar&proyek='+ledgerProjectCode(x.key)}>Buku besar</a></p>)}
    <button type="button" disabled={error||!!issues.length||new Set(portfolio.map(x=>x.key)).size!==portfolio.length} onClick={exportAll}>Ekspor kas seluruh proyek (CSV)</button>
    <button type="button" disabled={error||!!issues.length||new Set(portfolio.map(x=>x.key)).size!==portfolio.length} onClick={()=>previewReport('portfolio',portfolio,asOf)}>Cetak kas seluruh proyek</button>
   </details>
