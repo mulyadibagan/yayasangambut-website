@@ -419,8 +419,9 @@ const bankNotePrefix = 'journal_bank_note:';
 const bankNoteFilters = ['sampai', 'mutasi', 'cari', 'bulan', 'bukti'];
 
 
-export async function bankReviewIndex(env,history){
- const notes=await readBankNotes(env),groups=new Map();
+export async function bankReviewIndex(env,history,notes=undefined){
+ if(notes===undefined)notes=await readBankNotes(env);
+ const groups=new Map();
  for(const row of history.rows){
   const id=bankIdentity(row.id);
   if(!id||!id.startsWith(history.coverage.at(-1).year+':'))continue;
@@ -436,7 +437,7 @@ export async function bankReviewIndex(env,history){
   return [id,open?'Tinjau catatan':'Ada catatan'];
  }));
 }
-async function readBankNotes(env) {
+export async function readBankNotes(env) {
   const {results} = await env.DB.prepare(
     "SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' ORDER BY setting_key"
   ).all();
@@ -1346,11 +1347,14 @@ export async function postedJournalSources(env) {
   ]);
   return {posted,postedCash,settlements,pjum,manual,entries:[...posted,...postedCash,...settlements.flatMap(settlementLines),...pjum,...manual]};
 }
-export async function bankSummary(env,history,snapshot,collect){
-  const {entries}=snapshot??await postedJournalSources(env);
+export async function bankSummary(env,history,snapshot,collect,sharedNotes){
   const year=history.coverage.at(-1)?.year;
   if(!year)throw Error('Periode Mandiri belum tersedia.');
-  const opening=await repaymentSetting(env,'journal_opening_active:'+year);
+  const [{entries},opening,notes]=await Promise.all([
+    snapshot??postedJournalSources(env),
+    repaymentSetting(env,'journal_opening_active:'+year),
+    sharedNotes??readBankNotes(env).catch(()=>null)
+  ]);
   // Match the reconciliation page's paid email evidence on the bank review path.
   // Only attach files to allocations. Never add entries or alter the imported history.
   if(typeof collect==='function'&&history.rows.some(r=>bankIdentity(r.id)===chequeId)){
@@ -1359,7 +1363,7 @@ export async function bankSummary(env,history,snapshot,collect){
     history={...history,rows:history.rows.map((r,i)=>bankIdentity(r.id)===chequeId?linked[i]:r)};
   }
   return bankReconciliation(history,opening?JSON.parse(opening):null,
-    entries,[],new URL('https://finance.yayasangambut.org/finance/journal'),await readBankNotes(env).catch(()=>null),collect||true,false,[],await verifiedFiles(env,history).catch(()=>null));
+    entries,[],new URL('https://finance.yayasangambut.org/finance/journal'),notes,collect||true,false,[],await verifiedFiles(env,history).catch(()=>null));
 }
 // Derive the analytical posting from the original transfer only.
 export function arcCloseoutJournal(closing,existing=[]){
