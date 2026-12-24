@@ -1,5 +1,5 @@
 'use client';
-import {cashControl,cashCSV,portfolioCSV,activityProblem,activityCSV} from './cash-control.js';
+import {previewReport,cashControl,cashCSV,portfolioCSV,activityProblem,activityCSV} from './cash-control.js';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
@@ -145,8 +145,12 @@ export function ProjectCash({state}:{state:State}){
   <details><summary>Kontrol seluruh proyek · {issues.length} register perlu diperiksa</summary>
    {portfolio.map(x=><p key={x.key}><b>{x.key}</b> · Saldo register {money(x.balance)} · {cashControl(x).ready?'Rincian cocok':'Periksa rincian'} · <a href={'/finance/journal?view=buku-besar&proyek='+encodeURIComponent(x.key)}>Buku besar</a></p>)}
    <button type="button" disabled={error||!!issues.length||new Set(portfolio.map(x=>x.key)).size!==portfolio.length} onClick={exportAll}>Ekspor kas seluruh proyek (CSV)</button>
+   <button type="button" disabled={error||!!issues.length||new Set(portfolio.map(x=>x.key)).size!==portfolio.length} onClick={()=>previewReport('portfolio',portfolio,asOf)}>Cetak kas seluruh proyek</button>
   </details>
-  <button type="button" disabled={!ready||error} onClick={download}>Ekspor mutasi proyek (CSV)</button>
+  <details><summary>Laporan mutasi proyek</summary>
+   <button type="button" disabled={!ready||error} onClick={download}>Ekspor CSV</button>
+   <button type="button" disabled={!ready||error} onClick={()=>previewReport('cash',p,asOf)}>Cetak / PDF</button>
+  </details>
   <ActivityPanel project={p} asOf={asOf} stale={error}/>
   {p.fundingPosition&&<details><summary>Rincian saldo proyek dan talangan</summary>
    <div className="cash-metrics"><div>Saldo register<b>{money(p.balance)}</b></div>
@@ -288,6 +292,7 @@ function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:b
   <details><summary>Penyerapan per kode kegiatan · {d.rows.length} pos</summary>
    {d.claimed?.map(c=><p key={c.source}><a href={'/finance/advances/claims/'+c.id+'#rincian'}>KPB {c.number}</a> · {money(c.amount)} · {c.source}</p>)}
    <button type="button" onClick={exportDraft} disabled={!!reason}>Ekspor draf anggaran dan realisasi (CSV)</button>
+   <button type="button" disabled={!!reason} onClick={()=>previewReport('activity',project,asOf,d)}>Cetak draf / PDF</button>
    <p>{reason||(d.historical?'Menggunakan laporan historis satu kali.':'PJUM dalam pemeriksaan dipisahkan. KPB terpetakan sudah termasuk dalam realisasi.')}</p>
    {d.source&&<p>{(d.url?.startsWith('https://docs.google.com/')||d.url?.startsWith('https://drive.google.com/'))?<a href={d.url} target="_blank" rel="noreferrer">{d.source} ↗</a>:d.source}</p>}
    {d.historical?<p>Realisasi dari laporan historis. Nilai UM dan mutasi tidak ditambahkan lagi.</p>:d.unavailable?null:<p>Realisasi berdasarkan PJUM dilaporkan, termasuk {money(d.review)} yang belum disetujui. Sisa setelah UM memperhitungkan pengajuan aktif dan UM cair yang belum dilaporkan.</p>}
