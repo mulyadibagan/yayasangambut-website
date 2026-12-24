@@ -221,7 +221,8 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    queue.verify+=blocked.size;
    if(!analysis)return response({...queue,asOf:history.to});
    const key=new URL(req.url).searchParams.get('project');
-   const project=overlayProjects(projectRegister(history),await pkuEntries(env)).projects.find(p=>p.key===key);
+   const register=overlayProjects(projectRegister(history),await pkuEntries(env));
+   const project=register.projects.find(p=>p.key===key);
    if(!project)fail(404,'Proyek tidak ada di register aktif.');
    const id=financeProject(key);
    const saved=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?','project_activity_v1:'+id).first();
@@ -237,7 +238,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const claimIds=new Set(claims.results.filter(r=>financeProject(String(r.allocation||'').split('·')[0].trim())===id).map(r=>r.id));
    const summary=activitySummary({project,activities,config,requests,records:docs.records,
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
-   return response({...summary,asOf:closing.asOf});
+   return response({...summary,asOf:register.asOf});
   }
   if(view==='bank-balances'||view==='unified'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
