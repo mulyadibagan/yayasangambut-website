@@ -33,7 +33,7 @@ export function liveDonationSalary(source){
 export function livePendingStaffAllocation(source){
  const anchor=" const rows=ledger.entries.filter(e=>e.allocations.some(a=>a.bucket==='STAFF_PENDING'));";
  if(!source.includes(anchor))throw Error('Pending staff allocation anchor changed.');
- return "'use client';\nimport {useEffect,useState} from 'react';\n"+source.replace(anchor,` const [resolved,setResolved]=useState<number[]>([]);
+ return "'use client';\nimport {useEffect,useState} from 'react';\n"+source.replace(anchor,` const [resolved,setResolved]=useState<number[]|null>(null);
  useEffect(()=>{
   const controller=new AbortController();
   fetch('/finance/payroll/api/report',{cache:'no-store',signal:controller.signal})
@@ -45,6 +45,7 @@ export function livePendingStaffAllocation(source){
    }).catch(()=>{});
   return ()=>controller.abort();
  },[]);
+ if(!resolved)return null;
  const rows=ledger.entries.filter(e=>!resolved.includes(e.index)&&e.allocations.some(a=>a.bucket==='STAFF_PENDING'));
  const pendingCents=rows.reduce((total,row)=>total+row.allocations.filter(a=>a.bucket==='STAFF_PENDING').reduce((sum,a)=>sum+Math.round(a.amount*100),0),0);`).replace('money(ledger.pendingStaffCash)','money(pendingCents/100)');
 }
@@ -52,7 +53,14 @@ export async function applyDonationSalary(root){
  await copyFile(new URL('../finance-ui/donation-salary-data.js',import.meta.url),resolve(root,'app/donation-salary-data.js'));
  const pending=resolve(root,'app/pending-staff-allocation.tsx');
  await writeFile(pending,livePendingStaffAllocation(await readFile(pending,'utf8')));
- const file=resolve(root,'app/salary-balance-enhancer.tsx');await writeFile(file,withLiveProjects(liveDonationSalary(await readFile(file,'utf8'))));
+ const file=resolve(root,'app/salary-balance-enhancer.tsx');const salary=protectSalary(withLiveProjects(liveDonationSalary(await readFile(file,'utf8'))));
+ const blocked=(b)=>'!'+b+' || !'+b+'.allocationReady || !'+b+'.pekanbaruDate || !Array.isArray('+b+'.projects) || !Number.isFinite('+b+'.combinedBank) || Math.round('+b+'.combinedBank!*100)!==Math.round('+b+'.bankClosing*100)+Math.round('+b+'.pekanbaruBalance!*100)';
+ const gate='year===Number(policyMonth.slice(0,4)) && ('+blocked('salaryBankSnapshot')+' || !liveDonationReport || liveDonationReport.issues?.length || salaryBankSnapshot.pekanbaruPending || salaryBankSnapshot.asOf!==liveDonationReport.sourceAsOf || salaryBankSnapshot.bankClosing!==liveDonationReport.bankBalance || salaryBankSnapshot.salaryReserve!==liveDonationReport.salaryReserve || salaryBankSnapshot.generalSaving!==liveDonationReport.generalSaving)';
+ await writeFile(file,guardBalances(salary,'salaryBankSnapshot',gate));
+ for(const [name,key] of [['closing-august-panel','liveBank'],['reconciliation-workspace','bankSnapshot']]){
+  const path=resolve(root,'app',name+'.tsx');
+  await writeFile(path,guardBalances(await readFile(path,'utf8'),key,blocked(key)));
+ }
 }
 
 export function withLiveProjects(source){
@@ -69,4 +77,30 @@ export function withLiveProjects(source){
   source=source.replaceAll(from,to);
  }
  return source;
+}
+
+// Insert only before the component's final return so every hook still runs.
+export function guardBalances(source,variable,condition){
+ const ast=parse(source,{sourceType:'module',plugins:['typescript','jsx']});
+ const targets=[];
+ function visit(node){
+  if(!node||typeof node!=='object')return;
+  if(node.type==='BlockStatement'&&node.body.some(s=>s.type==='VariableDeclaration'&&s.declarations.some(d=>d.id.name===variable))){
+   const last=node.body.filter(s=>s.type==='ReturnStatement').at(-1);
+   if(last)targets.push(last.start);
+  }
+  for(const child of Object.values(node))if(Array.isArray(child))child.forEach(visit);else if(child&&typeof child==='object')visit(child);
+ }
+ visit(ast.program);
+ if(targets.length!==1)throw Error('Ambiguous finance panel '+variable);
+ const at=targets[0];
+ return source.slice(0,at)+'if('+condition+')return <div className="yg-balance-wait" role="status">Menunggu kecocokan saldo terbaru. <a href="/finance/bank">Periksa lembar kas</a></div>;\n'+source.slice(at);
+}
+export function protectSalary(source){
+ const before='generalSavingAfterPlan: availableCash(';
+ if(!source.includes(before)||!source.includes('.generalAvailable - targetGap,'))throw Error('Salary planning amount missing');
+ return source.replace(before,'generalSavingAfterPlan: Math.max(0,availableCash(')
+ .replace('.generalAvailable - targetGap,','.generalAvailable - 300000000) - targetGap,')
+ .replace('Sisa / kekurangan jika seluruh saving umum digunakan','Sisa / kekurangan setelah menjaga kas umum Rp300 juta')
+ .replace('Penggunaan seluruh saving umum hanya skenario; simulasi ini tidak mengubah saldo aktual.','Simulasi menjaga Rp300 juta di kas umum dan tidak mengubah saldo aktual.');
 }

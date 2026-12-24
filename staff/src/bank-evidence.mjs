@@ -57,15 +57,36 @@ function number(s,decimal){
  if(!(decimal==='.'?/^(?:\d+|\d{1,3}(?:,\d{3})+)\.\d{2}$/:/^(?:\d+|\d{1,3}(?:\.\d{3})+),\d{2}$/).test(x))return NaN;
  return Number(x.replace(/[.,]/g,''));
 }
+// CSV exports may contain quoted commas in descriptions and money columns.
+function columns(line){
+ const raw=line.trim().replace(/^\||\|$/g,'');
+ const delimiter=raw.includes('\t')?'\t':raw.includes('|')?'|':raw.includes(';')?';':',';
+ const cells=[];
+ let field='',quoted=false,closed=false;
+ for(let i=0;i<raw.length;i++){
+  const ch=raw[i];
+  if(quoted){
+   if(ch!=='"')field+=ch;
+   else if(raw[i+1]==='"'){field+='"';i++}
+   else{quoted=false;closed=true}
+  }else if(ch===delimiter){
+   cells.push(field.trim());field='';closed=false;
+   if(cells.length>=6)return [];
+  }else if(ch==='"'&&!field.trim()&&!closed)quoted=true;
+  else if(closed&&ch.trim()||ch==='"')return [];
+  else field+=ch;
+ }
+ return quoted?[]:[...cells,field.trim()];
+}
 // Require one six-column statement line and one identifiable account in the source.
 export function statementMatch(t,body){
  const accounts=[...new Set(Array.from(body.matchAll(/(?:account no\.?|no\.? rekening|rekening|mandiri|account)\s*[:#-]?\s*([0-9*•-]{4,22})(?!\d)/gi),m=>m[1].replace(/-/g,'')))];
  if(accounts.length!==1||!accounts[0].endsWith(suffix(t.account)))return false;
  const {dates,ref}=markers(t);
  const lines=body.split(/\r?\n/).filter(line=>{
-  const f=line.trim().replace(/^\||\|$/g,'').split(/[|\t;]/).map(v=>v.trim());
+  const f=columns(line);
   if(f.length!==6||!dates.some(d=>clean(f[0].replace(/,?\s+/g,' '))===clean(d+' '+t.time)))return false;
-  if(ref&&clean(f[2])!==ref)return false;
+  if((ref||t.reference&&t.reference!=='-')&&clean(f[2])!==t.reference)return false;
   return ['.',','].some(sign=>number(f[3],sign)===t.outgoing&&number(f[4],sign)===t.incoming&&number(f[5],sign)===t.balance);
  });
  return lines.length===1;
@@ -77,7 +98,8 @@ export function decide(t,docs,errors=[]){
   const s=clean(doc.text);
   const exact=doc.source==='Drive'&&statementMatch(t,doc.text);
   if(!exact&&!doc.linked&&!mentions(t,s)&&!(ref&&token(s,ref))&&!(dates.some(d=>s.includes(clean(d)))&&amounts.some(a=>token(s,a))))continue;
-  if(!found.has(doc.url)||exact||doc.reading)found.set(doc.url,{url:doc.url,exact,source:doc.source,name:doc.name,reading:doc.reading});
+  const prior=found.get(doc.url);
+  found.set(doc.url,{url:doc.url,exact:exact||!!prior?.exact,source:doc.source,name:doc.name||prior?.name,reading:doc.reading||prior?.reading});
  }
  const hits=[...found.values()],verified=hits.length===1&&hits[0].exact&&!errors.length;
  return {verified,status:verified?'Baris rekening koran cocok':hits.length>1?'Beberapa bukti · periksa':hits.length?'Periksa dokumen':errors.length?'Pencarian belum lengkap':'Bukti belum ditemukan',hits:hits.slice(0,5),errors};
@@ -411,13 +433,20 @@ export async function inspectSources(env,t){
  if(files.status==='rejected'||files.value.partial)errors.push('Drive');
  const archivedDocs=archive.value||[];
  const all=[...(direct.value?.docs||[]),...(files.value?.docs||[]),...(mail.value||[]),...archivedDocs];
- const result=decide(t,all,errors);
+ // A bank statement and a supporting receipt answer different questions.
+ const candidatesForReview=evidenceCandidates(t,all);
+ const result=decide(t,candidatesForReview,errors);
+ const statements=new Set(candidatesForReview.filter(d=>d.source==='Drive'&&
+  (d.role==='statement'||statementMatch(t,d.text))).map(d=>d.url));
+ result.statementRows=statements.size;
+ result.candidateCount=new Set(candidatesForReview.map(d=>d.url)).size;
+ if(candidatesForReview.some(d=>d.role==='unavailable'))result.errors=[...errors,'Arsip tidak aktif'];
  const roles=new Map(archivedDocs.filter(d=>d.role).map(d=>[d.url,d.role]));
  for(const hit of result.hits){
   const role=roles.get(hit.url);
   if(role)hit.name=archiveLabels[role];
  }
- if(direct.value?.missing)result.errors=[...errors,'Gmail belum terhubung'];
+ if(direct.value?.missing)result.errors=[...result.errors,'Gmail belum terhubung'];
  const readings=result.hits.filter(x=>x.reading);
  if(readings.length){
   const paired=files.value?.paired&&result.hits.length===2;
@@ -427,8 +456,7 @@ export async function inspectSources(env,t){
   result.receiptMatch=!!matched;
  }
  const independent=archivedDocs.filter(d=>d.role==='receipt');
- const candidates=t.id==='2026:0'&&t.historical&&t.time&&statementTime(t)===t.time
-  ?evidenceCandidates(t,all):all;
+ const candidates=candidatesForReview;
  if(independent.length===1&&statementTime(t)===t.time&&!result.errors.length&&
     candidates.every(d=>['receipt','support','statement'].includes(roles.get(d.url))||matchedText(d.reading))&&
     readings.every(d=>matchedText(d.reading))){
@@ -437,6 +465,11 @@ export async function inspectSources(env,t){
  }
  if(new Set(candidates.map(d=>d.url)).size>5&&result.hits.length===5){
   result.receiptMatch=false;result.status='Periksa bukti tambahan';
+ }
+ // Never let a truncated list, a failed source or a contradictory reading pass.
+ if(result.errors.length||result.candidateCount>5||candidates.some(d=>d.reading&&!matchedText(d.reading))){
+  result.verified=false;result.receiptMatch=false;
+  if(result.status==='Baris rekening koran cocok'||result.status==='Struk dan kuitansi cocok')result.status='Periksa dokumen pendamping';
  }
  return {...result,gmail:gmailSearch(t),checked:Date.now()};
 }
@@ -510,7 +543,9 @@ export async function scanEvidence(env,now=Date.now(),inspect=inspectSources){
  await seedReviews(env).catch(()=>console.warn('Bank review backfill pending'));
  await seedBintaro(env).catch(()=>console.warn('Bintaro history scan pending'));
  await refreshClocks(env);
- const jobs=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*' AND json_extract(setting_value,'$.next')<=? ORDER BY CASE WHEN json_extract(setting_value,'$.next')=0 AND json_extract(setting_value,'$.historical') IS NULL THEN 0 ELSE 1 END,json_extract(setting_value,'$.next'),CASE WHEN json_extract(setting_value,'$.previousCheck') IS NOT NULL THEN 0 ELSE 1 END,setting_key LIMIT 2").bind(now).all();
+ // Revisit unresolved legacy checks once. Keep the prior result visible until
+ // the conditional update below succeeds. Do not create any bank or ledger rows.
+ const jobs=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*' AND (json_extract(setting_value,'$.next')<=? OR (json_extract(setting_value,'$.checked')>0 AND coalesce(json_extract(setting_value,'$.reviewVersion'),0)<2 AND coalesce(json_extract(setting_value,'$.result.verified'),0)=0 AND coalesce(json_extract(setting_value,'$.result.receiptMatch'),0)=0)) ORDER BY CASE WHEN json_extract(setting_value,'$.next')=0 AND json_extract(setting_value,'$.historical') IS NULL THEN 0 ELSE 1 END,json_extract(setting_value,'$.next'),CASE WHEN json_extract(setting_value,'$.previousCheck') IS NOT NULL THEN 0 ELSE 1 END,setting_key LIMIT 2").bind(now).all();
  for(const job of jobs.results){
   const t=JSON.parse(job.setting_value);
   const register=registers[t.account];
@@ -521,7 +556,7 @@ export async function scanEvidence(env,now=Date.now(),inspect=inspectSources){
   const valid=current&&same(current,t)&&(!t.historical||clean(current.description)===clean(t.description))&&(!t.requestedReview||reviewIdentity(current)===t.requestedReview);
   const result=valid?await inspect(env,{...current,historical:t.historical}).catch(()=>({status:'Pemeriksaan tertunda',errors:['Sumber']})):{status:'Mutasi berubah · periksa ulang'};
   const next=t.historical&&!result.errors?.length?Number.MAX_SAFE_INTEGER:now+(result.verified||result.receiptMatch?7*86400000:Math.min(86400000,300000*2**Math.min(attempt,9)));
-  const saved={...t,...(valid?current:{}),result,checked:now,next,attempt};
+  const saved={...t,...(valid?current:{}),result,checked:now,next,attempt,reviewVersion:2};
   await env.DB.prepare('UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=? AND EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)')
    .bind(JSON.stringify(saved),job.setting_key,job.setting_value,register,row.setting_value).run();
  }
@@ -536,8 +571,12 @@ export async function attachReviews(env,report,owner){
   if(!same(r,t)||(t.historical||t.result?.receiptMatch)&&((r.source||'')!==(t.source||'')||clean(r.description)!==clean(t.description))){r.review={status:'Mutasi berubah · periksa ulang'};continue}
   const result=t.result||{status:'Menunggu pemeriksaan otomatis'};
   const ok=r.status==='Cocok dengan jurnal'&&report.checks[r.account]===0;
-  r.review={status:(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
-   confirmed:!!((result.verified||result.receiptMatch)&&ok),hits:owner?result.hits:undefined};
+  const statement=result.statementRows===1||!!result.verified;
+  const receipt=!!result.receiptMatch;
+  const confirmed=!!((result.verified||receipt)&&ok&&!result.errors?.length);
+  r.review={status:result.errors?.length?'Pencarian belum lengkap':(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
+   confirmed,statement,receipt,candidateCount:result.candidateCount??result.hits?.length??0,
+   recheck:!!(t.checked&&!confirmed&&!result.verified&&!receipt&&!(t.reviewVersion>=2)),hits:owner?result.hits:undefined};
  }
  return report;
 }
@@ -547,6 +586,7 @@ export async function verifiedFiles(env,history,local=[]){
  const out=new Map();
  for(const x of saved.results){
   const t=JSON.parse(x.setting_value),file=t.result.hits[0]?.url;
+  if(t.result.errors?.length)continue;
   if(!/^https:\/\/drive\.google\.com\/open\?id=[\w-]{12,150}$/.test(file||''))continue;
   let r;
   if(t.account==='BTR'&&history){
