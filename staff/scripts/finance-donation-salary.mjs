@@ -121,21 +121,22 @@ export function staffBreakdown(source){
  if(returns.length!==1||!returns[0])throw Error('Missing staff savings panel');
  const {start,end}=returns[0];
  const details=`{liveDonationReport?.sourceAsOf?.slice(0,4)===String(year)&&!liveDonationReport.issues?.length&&
- <section style={{marginBlock:16,overflowWrap:'anywhere',fontVariantNumeric:'tabular-nums'}}>
- <h3>Rincian saving per staf</h3>
+ <details className="yg-staff-ledger" open={liveDonationReport.staff.some((r:any)=>Math.abs(Number(r.opening)+Number(r.allocation)-(r.sources??[]).reduce((n:number,s:any)=>n+Number(s.amount),0))>=0.005)||undefined}>
+ <summary>Rincian saving per staf <span>{liveDonationReport.staff.length} staf · Saldo dan bukti</span></summary>
+ <div className="yg-staff-rows">
  {liveDonationReport.staff.map((person:any)=>{
  const money=(n:number)=>n==null?'—':'Rp '+Number(n).toLocaleString('id-ID');
  const sources=person.sources??[];
  const gap=Number(person.opening)+Number(person.allocation)-sources.reduce((n:number,s:any)=>n+Number(s.amount),0);
- return <details key={person.id} style={{paddingBlock:10,borderBottom:'1px solid #cadbd5'}}>
- <summary style={{cursor:'pointer'}}>{person.name} · Saldo {money(person.position)}</summary>
- <p>Saldo awal {money(person.opening)} · Alokasi {money(person.allocation)} · Gaji dibayar {money(person.paid)} · Penggunaan lain {money(person.usage)}</p>
+ return <details key={person.id} className="yg-staff-item">
+ <summary><span>{person.name}</span><b data-deficit={person.position<0}>{money(person.position)}</b>{Math.abs(gap)>=0.005&&<small>Periksa selisih</small>}</summary>
+ <dl>{[['Saldo awal',person.opening],['Alokasi',person.allocation],['Gaji dibayar',person.paid],['Penggunaan lain',person.usage]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>
  <strong>Sumber saldo awal dan alokasi</strong>
  <ul>{sources.map((s:any,i:number)=><li key={s.id+':'+i} style={{marginBlock:6}}>
  {[s.date,s.program,s.receiptNo||s.id].filter(Boolean).join(' · ')} · {money(s.amount)}{' '}
  {s.id?.startsWith('donation:')&&s.url?.startsWith('/finance/donations/')&&<a href={s.url}>Kuitansi aktif</a>}
  </li>)}</ul>
  {Math.abs(gap)>=0.005&&<p>Selisih sumber yang perlu ditelusuri {money(gap)}</p>}
- </details>})}</section>}`;
+ </details>})}</div></details>}`;
  return source.slice(0,start)+'<>'+details+'{'+source.slice(start,end)+'}</>'+source.slice(end);
 }
