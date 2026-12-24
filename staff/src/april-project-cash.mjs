@@ -1,3 +1,4 @@
+import {payrollReport} from './payroll-data.mjs';
 import {dayunFunds} from './fund-advance.mjs';
 import {reconcileApril} from './april-reconciliation.mjs';
 import {officialAdvanceNumber,lastOriginalAdvanceSequence} from './finance-integration.mjs';
@@ -42,6 +43,20 @@ export function projectCashMenu(req,user){
   {headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 }
 
+export function dayunSalaryTrace(report,closing){
+ if(!closing?.asOf||report?.sourceAsOf!==closing.asOf||report.bankBalance!==closing.bankClosing||!Number.isFinite(report.salaryReserve)||!Array.isArray(report.donations))return null;
+ const ids=new Set(),lines=[];
+ for(const d of report.donations){
+  const parts=d.allocations.filter(a=>a.kind==='salary'&&a.cluster==='APRIL');
+  if(!parts.length)continue;
+  if(!d.id||ids.has(d.id)||!d.bankMatched||!d.date.startsWith(closing.asOf.slice(0,4))||d.date>closing.asOf)return null;
+  ids.add(d.id);
+  const amount=parts.reduce((sum,a)=>sum+a.amount,0);
+  if(!Number.isFinite(amount)||amount<=0||amount>d.amount)return null;
+  lines.push({date:d.date,amount});
+ }
+ return lines.length?{lines,total:lines.reduce((sum,r)=>sum+r.amount,0)}:null;
+}
 export async function aprilProjectCashRoute(req, env, user) {
   if (!aprilCashAccess(user)) fail(403,'Kas Proyek APRIL Dayun hanya tersedia untuk tim yang ditunjuk.');
   if (req.method !== 'GET') fail(405,'Metode tidak didukung.');
@@ -77,7 +92,14 @@ export async function aprilProjectCashRoute(req, env, user) {
   const refunds=new Map(postings.results.filter(p=>p.bankId).map(p=>[p.bankId,p.amount]));
   const {settled,groups,rows,um,reported,due,paid,estimate,projected,warnings}=reconcileApril(history,advances,claims,refunds,claimed,(cheque?.results??[]).map(r=>JSON.parse(r.setting_value)));
   if(new URL(req.url).searchParams.get('view')==='summary'){
-    return Response.json({activityFunds:groups.activities,settled,openActivities:um.filter(a=>!a.service&&['disbursed','pjum_draft','pjum_returned'].includes(a.status)).reduce((n,a)=>n+a.total,0),reported,due,paid,estimate,projected,warnings,
+    const serviceUM=um.filter(a=>a.service);
+    const serviceTotal=statuses=>serviceUM.filter(a=>statuses.includes(a.status)).reduce((sum,a)=>sum+(a.actual??0),0);
+    let saving=null;
+    if(financeDashboardAccess(user)){
+      try{saving=dayunSalaryTrace(await payrollReport(env,user),history.closing);}catch{saving=null;}
+    }
+    const service={funds:groups.services,draft:serviceTotal(['pjum_draft','pjum_returned']),reported:serviceTotal(['pjum_submitted','pjum_checked','settlement','closed']),saving};
+    return Response.json({service,activityFunds:groups.activities,settled,openActivities:um.filter(a=>!a.service&&['disbursed','pjum_draft','pjum_returned'].includes(a.status)).reduce((n,a)=>n+a.total,0),reported,due,paid,estimate,projected,warnings,
       refunds:rows.filter(r=>r.kind==='refund'&&r.id).map(r=>[r.id,r.credit])},
       {headers:{'Cache-Control':'private, no-store'}});
   }
