@@ -12,6 +12,20 @@ type BankEntry={index:number;date:string;description?:string;reference:string;de
 type Preview={rows:Line[];projects:{key:string;label:string}[];revision:string};
 type History={rows:unknown[];coverage:unknown[];to:string};
 
+// Per browser tab, share only concurrent reads. Never cache completed data.
+const bankReads=new Map<string,Promise<any>>();
+function readBankFeed(url:string):Promise<any>{
+ const pending=bankReads.get(url);
+ if(pending)return pending;
+ const signal=AbortSignal.timeout(30000);
+ const read=fetch(url,{cache:'no-store',signal}).then(response=>{
+  if(!response.ok)throw Error('Bank feed unavailable');
+  return response.json();
+ }).finally(()=>bankReads.delete(url));
+ bankReads.set(url,read);
+ return read;
+}
+
 export function useRegisterFeed<T>(url:string,initial:T,closingOnly=false):T{
  const [value,setValue]=useState(initial);
  useEffect(()=>{
@@ -21,10 +35,8 @@ export function useRegisterFeed<T>(url:string,initial:T,closingOnly=false):T{
    if(document.hidden||busy)return;
    busy=true;
    try{
-    const response=await fetch(url,{cache:'no-store',signal:controller.signal});
-    if(!response.ok)throw Error();
     {
-     const payload=await response.json();
+     const payload=await readBankFeed(url);
      if(!controller.signal.aborted)setValue(closingOnly?payload.closing:payload);
     }
    }catch{if(closingOnly&&!controller.signal.aborted)setValue(initial);}
