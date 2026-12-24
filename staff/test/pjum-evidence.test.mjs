@@ -273,3 +273,16 @@ test('conflicting printed signature cannot replace the labelled beneficiary',asy
  const r=await scanReceipt(env,new Uint8Array([255,216,255]),'image/jpeg',1);
  assert.equal(r.recipient,'Contoh A');assert.equal(r.recipient_conflict,true);
 });
+
+test('Indonesian receipt dates keep explicit years and reject invalid dates',async()=>{
+ const {parseReading}=await import('../src/pjum-evidence.mjs');
+ for(const [date_text,expected] of [['Senin, 5 Januari, 2026','2026-01-05'],['31 Februari, 2026',null],['5 Januari',null]]){
+  assert.equal(parseReading({date_text}).date,expected);
+ }
+});
+test('date-only retry cannot change recipient or paid total',async()=>{
+ const env={AI:{run:async()=>({response:{date_text:'12/11/2026',recipient:'Other',amount:1}})}};
+ const previous={recipient:'Example',amount:123000,date:null};
+ const r=await scanReceipt(env,new Uint8Array([255,216,255]),'image/jpeg',1,previous,null,true,true,{focused:true});
+ assert.equal(r.date,'2026-11-12');assert.equal(r.amount,previous.amount);assert.equal(r.recipient,previous.recipient);
+});
