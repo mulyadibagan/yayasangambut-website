@@ -93,7 +93,11 @@ export default function UnifiedBank(){
  const invalid=!!end&&start>end;
  function csv(){
   const cell=(v:unknown)=>'"'+String(v??'').replace(/^([\s]*[=+@-])/,"'$1").replace(/"/g,'""')+'"';
-  const lines=[['Tanggal','Jam','Rekening','ID','Referensi','Uraian','Proyek','Masuk','Keluar','Saldo rekening','Pasangan','Jurnal','Status','Telaah 24 Des 2026','Hasil otomatis','Alokasi kas'],...rows.flatMap(r=>both&&r.pair?[r,other(r)!]:[r]).map(r=>[r.date,r.time,names[r.account],r.id,r.reference,r.description,r.projects.join(', '),r.incoming/100,r.outgoing/100,r.balance/100,r.pair,r.review?.journals?.join(' | ')||r.source,r.status,r.review?.support||'',r.review?.status||'',r.allocations?.map(([p,n])=>p+' '+n/100).join(' | ')||''])];
+  // The API preserves statement order within each account. Expand transfer pairs before sorting.
+  const sequence=new Map(data.map((r,i)=>[r,i] as const));
+  const exported=rows.flatMap(r=>both&&r.pair?[r,other(r)!]:[r]).sort((a,b)=>
+   b.date.localeCompare(a.date)||b.time.localeCompare(a.time)||sequence.get(b)!-sequence.get(a)!);
+  const lines=[['Tanggal','Jam','Rekening','ID','Referensi','Uraian','Proyek','Masuk','Keluar','Saldo rekening','Pasangan','Jurnal','Status','Telaah 24 Des 2026','Hasil otomatis','Alokasi kas'],...exported.map(r=>[r.date,r.time,names[r.account],r.id,r.reference,r.description,r.projects.join(', '),r.incoming/100,r.outgoing/100,r.balance/100,r.pair,r.review?.journals?.join(' | ')||r.source,r.status,r.review?.support||'',r.review?.status||'',r.allocations?.map(([p,n])=>p+' '+n/100).join(' | ')||''])];
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.map(l=>l.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='Mandiri-'+tab+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
  }
  return <section className="yg-mutations" id="bukti">
