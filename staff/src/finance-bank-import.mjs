@@ -285,8 +285,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   }
   if(view==='project-cash'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
-   const evidence=await projectEvidenceIndex(env,history,new URL(req.url));
-   return response(overlayProjects(projectRegister(history,evidence),await pkuEntries(env)));
+   const [evidence,entriesPKU]=await Promise.all([
+    projectEvidenceIndex(env,history,new URL(req.url)),pkuEntries(env)
+   ]);
+   return response(overlayProjects(projectRegister(history,evidence),entriesPKU));
   }
   if(view==='salary-reserve'){
    if(!financeOwner(user))return response({owner:false});
@@ -330,7 +332,12 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const detail=view==='saving-detail';
   if(detail&&!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
   const month=today().slice(0,7);
-  const source=await payrollSource(env,user,month).catch(()=>null);
+  // Request-scoped reads only. Never reuse a result across sessions or writes.
+  const [source,pk,register]=await Promise.all([
+   payrollSource(env,user,month).catch(()=>null),
+   pkuEntries(env),
+   q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',statementKey).first()
+  ]);
   const report=source?await payrollReport(env,user,source).catch(()=>null):null;
   const live=report?.sourceAsOf===closing.asOf&&report.salaryReserve!==null&&report.generalSaving!==null&&report.bankBalance===closing.bankClosing;
   let payroll=null;
@@ -341,8 +348,6 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    payroll=staffSaving(report,JSON.parse(setting?.setting_value||'{}'),archive,month);
   }
   const pending=(cents(closing.pendingStaffCash||0)-cents(live?report.donationPendingUsed||0:0))/100;
-  const pk=await pkuEntries(env);
-  const register=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',statementKey).first();
   const second=register?JSON.parse(register.setting_value).rows:[];
   const latest=second.at(-1);
   const combinedBank=latest?(cents(closing.bankClosing)+cents(latest.balance))/100:closing.bankClosing;
