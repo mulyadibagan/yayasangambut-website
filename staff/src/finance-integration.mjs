@@ -85,6 +85,23 @@ function reconcileFcpSubmission(records){
   archiveFolderUrl:'https://drive.google.com/drive/folders/1ESCDuOlgiTdxYWAUeEjF_cGjEElSbYzJ'};
  records.set(report.id,report);
 }
+// The reviewed scan is already attached to this workflow. Keep the mail
+// as an archive reference only, without promoting the draft to submitted.
+function linkDayunScan(records,um,report,items){
+ const mail='1a2a2ec14c801724',copy=records.get('MAIL-'+mail.toUpperCase());
+ const number='03/YG-APRDYN/12/2026';
+ if(copy?.type!=='PJUM'||copy.parentUmId||copy.workflowId||copy.archiveCopyOf||isApproved(copy)||
+    (copy.sourceEmailId?copy.sourceEmailId!==mail:copy.documentUrl!=='https://mail.google.com/mail/u/0/#all/'+mail)||
+    !um?.workflowPaid||um.workflowId!=='0438be4b-74b2-4aa8-8a65-1b36a6772840'||
+    financeProject(um.project)!=='APRIL'||um.documentNumber!==number||um.amount!==162680000||
+    report.documentNumber!==number||report.actualAmount!==um.amount||report.submittedAt!=='2026-12-22'||
+    items?.length!==20||!items[0].file_id||!items.every((line,i)=>line.file_id===items[0].file_id&&
+      line.page===i+1&&String(line.receipt_no)===String(i+1)&&
+      line.date===(i<15?'2026-12-09':'2026-12-22')&&Number.isSafeInteger(line.subtotal)&&line.subtotal>0)||
+    items.reduce((sum,line)=>sum+line.subtotal,0)!==um.amount)return;
+ copy.archiveCopyOf=report.id;
+}
+
 function applyVerifiedPjumArchiveLinks(records){
  reconcileFcpSubmission(records);
  // Imported mail may reuse the original UM envelope when the reminder subject contains the same number.
@@ -345,6 +362,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
    else warnings.push({id:otherId,reason:'Nomor PJUM sama tetapi nominal berbeda; perlu rekonsiliasi.'});
   }
   records.set(id,{...previousReport,id,type:'PJUM',code:[...new Set((report.items||[]).map(i=>i.activity_code).filter(Boolean))].join(', '),parentUmId:parentId,title:p.activity,project,submitter:row.creator_name,amount:row.actual,actualAmount:row.actual,advanceAmount:row.total,balance:row.total-row.actual,documentNumber:report.report_number||number,submittedAt:report.report_date,workflowId:row.id,workflowStatus:row.status,submissionVerified:submitted,approvalDate:approved?approvalDates.get(row.id):null,status:approved?'Disetujui':row.status==='pjum_checked'?'Menunggu Persetujuan':row.status==='pjum_submitted'?'Dilaporkan ke Riena':row.status==='pjum_returned'?'Perlu Revisi':'Draf',documentUrl:previousReport?.documentUrl||'/finance/advances?id='+row.id,settlementReference:row.status==='closed'?row.settlement_reference:null});
+  if(row.id==='0438be4b-74b2-4aa8-8a65-1b36a6772840')linkDayunScan(records,records.get(parentId),records.get(id),report.items);
  }
  applyVerifiedPjumArchiveLinks(records);
  reconcileCoffee(records);

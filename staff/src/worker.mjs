@@ -26,7 +26,7 @@ import {calendarApi,calendarCallback,syncCalendars} from './google-calendar.mjs'
 import {driveCallback,driveConnect} from './agenda-drive.mjs';
 import {assetApi} from './assets.mjs';
 import {financeOwner,financeDashboardAccess,aprilCashAccess} from './finance-access.mjs';
-import {aprilProjectCashRoute} from './april-project-cash.mjs';
+import {aprilProjectCashRoute,projectCashMenu} from './april-project-cash.mjs';
 import {advanceAccess,advancesRoute,syncPaidAdvances} from './advances.mjs';
 import {expenseClaimsRoute} from './expense-claims.mjs';
 import {payrollAccess,payrollOperator,payrollRoute} from './payroll.mjs';
@@ -311,6 +311,7 @@ async function route(req,env,ctx){
       if(e instanceof HttpError && e.status===401 && pageRequest)return redirect(env.APP_ORIGIN+'/',{'Set-Cookie':cookie('__Host-yg-finance-return',encodeURIComponent(financeReturnPath(url.pathname+url.search)),600)});
       throw e;
     }
+    if(url.pathname==='/finance/projects'||url.pathname==='/finance/projects/')return projectCashMenu(req,u);
     if(url.pathname==='/finance/projects/april/cash')return aprilProjectCashRoute(req,env,u);
     if(url.pathname==='/finance/donations'||url.pathname.startsWith('/finance/donations/'))return donationsRoute(req,env,u,{readLimited,payload,ctx});
     if(url.pathname==='/finance/advances/claims'||url.pathname.startsWith('/finance/advances/claims/')){

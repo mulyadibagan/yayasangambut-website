@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {aprilCashAccess, financeDashboardAccess} from '../src/finance-access.mjs';
 import {advanceAccess, advanceFinance, advancesRoute} from '../src/advances.mjs';
-import {aprilCashView, aprilProjectCashRoute} from '../src/april-project-cash.mjs';
+import {aprilCashView, aprilProjectCashRoute, projectCashMenu} from '../src/april-project-cash.mjs';
 
 const zamharir={email:'zamharier@yayasangambut.org'};
 const rafi={email:'rafimerbamas@yayasangambut.org'};
@@ -27,7 +27,11 @@ test('APRIL team members enter their UM and PJUM workspace with the project cash
   assert.equal(advanceFinance(user),false);
   const response=await advancesRoute(page,{},user);
   const html=await response.text();
-  assert.match(html,/<a href="\/finance\/projects\/april\/cash">Proyek APRIL Dayun<\/a>/);
+  assert.match(html,/<a href="\/finance\/projects">Arus Kas Proyek<\/a>/);
+  assert.ok(!html.includes('/finance/projects/april/cash'));
+  const menu=await projectCashMenu(page,user).text();
+  assert.ok(menu.includes('href="/finance/projects/april/cash"'));
+  assert.ok(!menu.includes('/finance/#kas-proyek'));
   assert.match(html,/id="dashboard" hidden/);
   assert.match(html,/id="payroll" hidden/);
  }
@@ -47,4 +51,11 @@ test('the dedicated view projects APRIL bank amounts without documents, bank bal
  ]);
  assert.equal(view.groups.services.incoming,10000);
  assert.equal(view.groups.activities.outgoing,3000);
+});
+
+test('Project selection keeps finance in the main menu and denies unauthorized users',()=>{
+ const finance={email:'rienaprasiddha@yayasangambut.org'};
+ assert.equal(projectCashMenu(request,finance).headers.get('Location'),'/finance/#kas-proyek');
+ for(const u of [other,null,{...rafi,disabled:true}])assert.throws(()=>projectCashMenu(request,u),{status:403});
+ assert.throws(()=>projectCashMenu(new Request(request,{method:'POST'}),rafi),{status:405});
 });
