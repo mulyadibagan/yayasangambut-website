@@ -597,12 +597,13 @@ export function reconciledMonths(rows,expected=statementMonths){
 function hasReviewToken(text,digest){
  return (String(text).match(/Rp[0-9.]+|[A-Za-z0-9_-]{16,}/g)||[]).some(v=>createHash('sha256').update(v.replace(/\.$/,'')).digest('hex')===digest);
 }
-function matchesReview(n,r){
+// bankNoteSignature stores integer sen, just like the reconciliation report.
+export function matchesReview(n,r){
  try{
   const lines=JSON.parse(n.signature);
-  const sum=i=>lines.reduce((total,line)=>total+sen(line[i]??0),0);
+  const sum=i=>lines.reduce((total,line)=>total+line[i],0);
   return lines.length>0&&new Set(lines.map(line=>line[0])).size===lines.length&&
-   lines.every(([key,date])=>(key===r.id||key.startsWith(r.id+':'))&&date===r.date)&&
+   lines.every(([key,date,,debit,credit])=>[debit,credit].every(x=>Number.isSafeInteger(x)&&x>=0)&&(key===r.id||key.startsWith(r.id+':'))&&date===r.date)&&
    sum(3)===r.outgoing&&sum(4)===r.incoming;
  }catch{return false}
 }
