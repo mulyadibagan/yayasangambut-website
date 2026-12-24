@@ -94,14 +94,21 @@ export default function UnifiedBank(){
  return <section className="yg-mutations" id="bukti">
  <style>{'.archive-section:not(.multi-year):has(> .yg-mutations) > .section-intro h2::before{content:"Bintaro •8440 · "} .archive-section:not(.multi-year):has(> .yg-mutations) > .section-intro h2{font-size:1rem}.yg-mutations{background:white;color:#153f39;padding:16px;border:1px solid #cdded8;border-radius:14px;min-width:0;max-width:100%;box-sizing:border-box}.yg-mutations nav,.yg-mutations header{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.yg-mutations button[aria-pressed=true]{background:#11574c;color:white}.yg-mutations header div{flex:1;padding:12px;background:#eef6f3;border-radius:8px}.yg-mutations strong{display:block;white-space:nowrap}.yg-mutations td,.yg-mutations th{padding:9px;text-align:left;border-bottom:1px solid #dbe7e4;font-size:13px}.yg-mutations a{text-decoration:underline}.yg-mutations input,.yg-mutations select{max-width:100%;padding:6px}@media print{.yg-mutations nav{display:none}.yg-mutations article{overflow:visible!important;max-height:none!important}}'}</style>
  <style>{`
- .yg-mutations nav>button,.yg-mutations nav>a,.yg-mutations nav>label,.yg-mutations nav>select,.yg-mutations nav>input{
-  width:auto!important;min-width:max-content!important;max-width:100%!important;flex:0 0 auto!important;
-  overflow-wrap:normal!important;word-break:normal!important;white-space:normal!important;align-self:center;height:auto!important}
- .yg-mutations nav>label input{width:100%;min-width:0}
+ .yg-mutations nav{
+  display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))!important;
+  gap:8px!important;align-items:stretch!important;width:100%!important;min-width:0!important}
+ .yg-mutations nav>:is(button,a,label,select,input),.yg-mutations nav>label input{
+  contain:none!important;container-type:normal!important;inline-size:100%!important;min-inline-size:0!important;max-inline-size:100%!important;
+  width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;
+  overflow-wrap:normal!important;word-break:normal!important;white-space:normal!important;
+  height:auto!important;min-height:44px;line-height:1.35!important}
+ .yg-mutations nav>:is(button,a){display:flex!important;align-items:center;justify-content:center;text-align:center;padding:9px 10px}
+ .yg-mutations nav:has(>label){align-items:end!important}
  @media(max-width:720px){
-  .yg-mutations nav>:is(button,a,label,select,input){min-width:0!important;width:100%!important;flex:1 1 155px!important;min-height:44px}
-  .yg-mutations nav>input[type=search]{flex-basis:100%!important}
- }`}</style>
+  .yg-mutations nav{grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr))!important}
+  .yg-mutations nav>input[type=search]{grid-column:1/-1}
+ }
+ `}</style>
  <h2>Mutasi rekening · {names[tab]}</h2>
  <nav>{Object.entries(names).map(([k,v])=><button type="button" key={k} aria-pressed={tab===k} onClick={()=>{choose(k);pick('');type('');check('');search('')}}>{v}</button>)}</nav>
  <p>Selisih saldo terakhir terhadap buku besar · {accounts.map(a=>names[a]+' '+(checks[a]==null?'belum terverifikasi':money(checks[a] as number))).join(' · ')}</p>
