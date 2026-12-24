@@ -1,9 +1,9 @@
 name: Validate staff dashboard
 on:
   pull_request:
-    paths: ['staff/**', '.github/workflows/staff-check.yml']
+    paths: ['staff/**', '.github/workflows/staff-*.yml', '.github/scripts/*staff_release*.py']
   push:
-    paths: ['staff/**', '.github/workflows/staff-check.yml']
+    paths: ['staff/**', '.github/workflows/staff-*.yml', '.github/scripts/*staff_release*.py']
 permissions:
   contents: read
 jobs:
@@ -14,6 +14,9 @@ jobs:
         working-directory: staff
     steps:
       - uses: actions/checkout@v4
+      - name: Uji batas rilis harian
+        working-directory: .
+        run: python3 -m unittest discover -s .github/scripts -p 'test_staff_release.py'
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
