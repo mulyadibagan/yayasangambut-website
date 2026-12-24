@@ -62,7 +62,7 @@ export async function applyAvailableCashDisplay(root){
 
  if(!/^\s*['"]use client['"]/.test(summary))summary="'use client';\n"+summary;
  let projectTable=await read('app/project-cash-audit-panel.tsx');
- projectTable=replace(projectTable,' const rows=audit.projects.filter(', ' const liveBank=useLiveBank();\n const rows=((liveBank?.projects as typeof audit.projects|undefined)??audit.projects).filter(');
+ projectTable=replace(projectTable,' const rows=audit.projects.filter(', ' const liveBank=useLiveBank();\n const sourceProjects=(liveBank?.projects as typeof audit.projects|undefined)??audit.projects;\n const selectProjects=(include:(p:typeof sourceProjects[number])=>unknown)=>sourceProjects.filter(p=>p.key===\"APRIL\"||include(p));\n const rows=selectProjects(');
  if(!/^\s*['"]use client['"]/.test(projectTable))projectTable="'use client';\n"+projectTable;
  const importAt=projectTable.match(/^\s*['"]use client['"];?/)?.[0].length??0;
  projectTable=projectTable.slice(0,importAt)+"\nimport {useLiveBank} from './live-bank';\n"+projectTable.slice(importAt);
