@@ -340,3 +340,18 @@ test('partial statement and manual review fail closed independently',()=>{
   assert.equal(result.reviewed.size,0);
  }
 });
+
+import {matchesReview} from '../src/bank-evidence.mjs';
+test('signed bank rows use sen without a second conversion, including split cheques',()=>{
+ const r={id:'2026:8',date:'2026-12-20',incoming:12300,outgoing:0};
+ const note=(lines)=>({signature:JSON.stringify(lines)});
+ const credit=[r.id,r.date,'',0,12300];
+ assert.ok(matchesReview(note([credit]),r));
+ assert.equal(matchesReview(note([[r.id,r.date,'',0,123]]),r),false);
+ const split=[[r.id+':1',r.date,'',2000,0],[r.id+':2',r.date,'',10300,0]];
+ const debit={...r,incoming:0,outgoing:12300};
+ assert.ok(matchesReview(note(split),debit));
+ assert.equal(matchesReview(note(split),r),false);
+ assert.equal(matchesReview(note(split),{...debit,outgoing:12301}),false);
+ assert.equal(matchesReview(note([split[0],split[0]]),{...debit,outgoing:4000}),false);
+});
