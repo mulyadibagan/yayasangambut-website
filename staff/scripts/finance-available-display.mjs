@@ -64,9 +64,12 @@ export async function applyAvailableCashDisplay(root){
  if(!/^\s*['"]use client['"]/.test(summary))summary="'use client';\n"+summary;
  let projectTable=await read('app/project-cash-audit-panel.tsx');
  projectTable=replace(projectTable,' const rows=audit.projects.filter(', ' const liveBank=useLiveBank();\n const sourceProjects=(liveBank?.projects as typeof audit.projects|undefined)??audit.projects;\n const selectProjects=(include:(p:typeof sourceProjects[number])=>unknown)=>sourceProjects.filter(p=>p.key===\"APRIL\"||include(p));\n const rows=selectProjects(');
+ // Apply the presentation order after any legacy filter or amount sort.
+ if(/\brows\.map\(/.test(projectTable))projectTable=projectTable.replace(/\brows\.map\(/g,'activeProjectsFirst(rows).map(');
+ else projectTable=projectTable.replace('=>sourceProjects.filter(p=>','=>activeProjectsFirst(sourceProjects).filter(p=>');
  if(!/^\s*['"]use client['"]/.test(projectTable))projectTable="'use client';\n"+projectTable;
  const importAt=projectTable.match(/^\s*['"]use client['"];?/)?.[0].length??0;
- projectTable=projectTable.slice(0,importAt)+"\nimport {useLiveBank} from './live-bank';\n"+projectTable.slice(importAt);
+ projectTable=projectTable.slice(0,importAt)+"\nimport {useLiveBank} from './live-bank';\nimport {activeProjectsFirst} from './project-order.js';\n"+projectTable.slice(importAt);
  await writeFile(resolve(root,'app/project-cash-audit-panel.tsx'),projectTable);
  for(const [file,value] of Object.entries({'app/available-cash.js':helper,'app/closing-august-panel.tsx':summary,'app/fund-balance-details.tsx':details,'app/salary-balance-enhancer.tsx':salary,'app/reconciliation-workspace.tsx':workspace}))await writeFile(resolve(root,file),value);
 }

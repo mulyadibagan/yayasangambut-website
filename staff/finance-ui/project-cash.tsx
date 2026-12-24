@@ -1,4 +1,5 @@
 'use client';
+import {activeProjectsFirst,isProjectClosed} from './project-order.js';
 import {directAudit,statement,renderReport,ledgerProjectCode,previewReport,cashControl,cashCSV,portfolioCSV,activityProblem,activityCSV} from './cash-control.js';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
@@ -47,7 +48,7 @@ export function useProjectCash(selection:ReactNode,april:boolean){
   return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
  },[]);
  const project=report?.asOf.startsWith(selected.year)&&selected.year?report.projects.find(p=>p.key===selected.key):undefined;
- return {root,project,portfolio:report?.projects??[],asOf:report?.asOf||'',error,...selected};
+ return {root,project,portfolio:activeProjectsFirst(report?.projects??[]),asOf:report?.asOf||'',error,...selected};
 }
 type State=ReturnType<typeof useProjectCash>;
 
@@ -117,7 +118,7 @@ export function ProjectCash({state}:{state:State}){
  metrics.push(['Alokasi internal bersih',p.internal||0]);
  if(p.closeout)metrics.push(['Dipindahkan ke saving umum',-p.closeout]);
  return <section data-source="register" className={'cash-register '+(archive||p.key==='APRIL'?'':'cash-current')} aria-label={'Lembar Kas '+name} data-live-spm-management={p.managementBudget&&!archive?'true':undefined}>
-  <div className="cash-title yg-balance"><div><h3>{name}{p.closeout>0&&p.balance===0&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>{p.fundingPosition?'Posisi bersih setelah talangan':'Saldo proyek'}</small><strong>{money(projectBalance(p))}</strong></div></div>
+  <div className="cash-title yg-balance"><div><h3>{name}{isProjectClosed(p)&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>{p.fundingPosition?'Posisi bersih setelah talangan':'Saldo proyek'}</small><strong>{money(projectBalance(p))}</strong></div></div>
   {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
   <details><summary>Pergerakan kas · {p.rows.length} mutasi</summary><div className="cash-metrics yg-totals">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div></details>
   <section aria-label="Posisi dana dan talangan" style={{borderBlock:'1px solid #ceded7',paddingBlock:12,marginBlock:12}}>
@@ -143,7 +144,7 @@ export function ProjectCash({state}:{state:State}){
   {mismatch&&<p role="alert">Jumlah rincian masuk atau keluar berbeda dari total register.</p>}
   {!!p.funds?.pending&&<p role="alert">Ada alokasi dana yang belum final.</p>}
   <details><summary>Kontrol seluruh proyek · {issues.length} register perlu diperiksa</summary>
-   {portfolio.map(x=><p key={x.key}><b>{x.key}</b> · Saldo register {money(x.balance)}{x.fundingPosition&&<> · Posisi bersih {money(projectBalance(x))}</>} · {cashControl(x).ready?'Rincian cocok':'Periksa rincian'} · <a href={'/finance/journal?view=buku-besar&proyek='+ledgerProjectCode(x.key)}>Buku besar</a></p>)}
+   {portfolio.map(x=><p key={x.key}><b>{x.key}</b>{isProjectClosed(x)&&<em>Ditutup</em>} · Saldo register {money(x.balance)}{x.fundingPosition&&<> · Posisi bersih {money(projectBalance(x))}</>} · {cashControl(x).ready?'Rincian cocok':'Periksa rincian'} · <a href={'/finance/journal?view=buku-besar&proyek='+ledgerProjectCode(x.key)}>Buku besar</a></p>)}
    <button type="button" disabled={error||!!issues.length||new Set(portfolio.map(x=>x.key)).size!==portfolio.length} onClick={exportAll}>Ekspor kas seluruh proyek (CSV)</button>
    <button type="button" disabled={error||!!issues.length||new Set(portfolio.map(x=>x.key)).size!==portfolio.length} onClick={()=>previewReport('portfolio',portfolio,asOf)}>Cetak kas seluruh proyek</button>
   </details>

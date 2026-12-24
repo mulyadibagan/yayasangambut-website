@@ -1,0 +1,27 @@
+// Display only. An expired contract or zero cash does not establish closure.
+const ends = new Map([
+ ['ARC3','2026-12-31'], ['PENABULU','2027-02-28'],
+ ['SPMCLS','2027-03-31'], ['APRIL','2027-09-14']
+]);
+export function projectKey(key){
+ return key==='__APRIL'?'APRIL':key==='AK_CORE_2025'?'CORE25':key;
+}
+export function isProjectClosed(p){
+ if(!p)return false;
+ if(p.closed===false || p.status==='active')return false;
+ if(p.closed===true || p.status==='closed' || p.closedAt)return true;
+ return (p.closeoutToYG??p.closeout??0)>0 && p.balance===0 &&
+  !p.fundingPosition?.outstanding && !p.funds?.advance && !p.fundAdvance;
+}
+export function projectRank(p,today){
+ if(isProjectClosed(p))return '2';
+ const end=p?.contract?.end || ends.get(projectKey(p?.key));
+ return end && end>=today?'0'+end:'1';
+}
+export function jakartaDay(){
+ return new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
+}
+/** @template T @param {readonly T[]} rows @returns {T[]} */
+export function activeProjectsFirst(rows,today=jakartaDay()){
+ return [...rows].sort((a,b)=>projectRank(a,today).localeCompare(projectRank(b,today)));
+}

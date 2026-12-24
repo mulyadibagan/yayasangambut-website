@@ -1,4 +1,5 @@
 'use client';
+import {projectKey,projectRank,isProjectClosed,jakartaDay} from './project-order.js';
 import {useProjectCash,ProjectCash,CurrentMovements,CashStyles} from './project-cash';
 import AramcoLive from './aramco-live';
 import {Children,cloneElement,isValidElement,useEffect,useRef,useState,Fragment} from 'react';
@@ -16,31 +17,37 @@ type TimelineActivity={
 };
 const percent=(amount:number,pagu:number)=>pagu>0?new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:1}).format(amount/pagu):'—';
 const date=(s:string)=>s?new Date(s+'T12:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}):'—';
-// Contract end dates for projects with a confirmed reporting period.
-const projectEnds: Record<string,string> = {
- 'Aramco Phase 3':'2026-12-31',
- 'Penabulu':'2027-02-28',
- 'SPM-CLS':'2027-03-31',
- 'APRIL Dayun':'2027-09-14',
-};
-function orderedProjects(nodes:ReactNode){
- const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
- function end(node:ReactNode){
-  if(!isValidElement<{children?:ReactNode}>(node))return '';
-  const title=Children.toArray(node.props.children).map(child=>
-    isValidElement<{children?:ReactNode}>(child)?child.props.children:child)
-   .filter(child=>typeof child==='string').join(' ').trim();
-  const match=Object.keys(projectEnds).find(name=>title===name||title.startsWith(name+' '));
-  return match&&projectEnds[match]>=today?projectEnds[match]:'';
- }
- return Children.toArray(nodes).sort((a,b)=>(end(a)||'9999').localeCompare(end(b)||'9999'));
-}
 export function AprilProjectShell({children}:{children:ReactNode}){
  const [active,setActive]=useState(false);
  const cashView=useProjectCash(children,active);
+ const current=cashView.year && cashView.asOf.startsWith(cashView.year);
+ const chosen=useRef(false);
+ const today=jakartaDay();
+ function orderedProjects(nodes:ReactNode){
+  const options=Children.toArray(nodes);
+  const row=(node:ReactNode)=>{
+   const key=isValidElement<{value?:string}>(node)?projectKey(node.props.value):'';
+   return (current && cashView.portfolio.find(item=>item.key===key)) || {key};
+  };
+  return options.sort((a,b)=>projectRank(row(a),today).localeCompare(projectRank(row(b),today)))
+   .map(node=>isValidElement<{children?:ReactNode}>(node)&&isProjectClosed(row(node))
+    ?cloneElement(node,{},node.props.children,' · Ditutup'):node);
+ }
+ // Only choose a default for an initially closed project. Preserve explicit selections.
+ useEffect(()=>{
+  if(chosen.current||!current||!cashView.project)return;
+  chosen.current=true;
+  if(!isProjectClosed(cashView.project)||location.search||!['','#kas-proyek'].includes(location.hash))return;
+  const select=cashView.root.current?.querySelector<HTMLSelectElement>('.dossier-selector select');
+  const first=Array.from(select?.options??[]).find(opt=>!opt.disabled&&cashView.portfolio.some(item=>item.key===projectKey(opt.value)&&!isProjectClosed(item)));
+  if(select&&first&&first.value!==select.value){
+   select.value=first.value;
+   select.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+ },[current,cashView.project,cashView.portfolio,cashView.root]);
  function controls(node:ReactNode):ReactNode{return Children.map(node,child=>{
   if(!isValidElement(child))return child;const el=child as ReactElement<any>,p=el.props;
-  if(el.type==='select')return cloneElement(el,{value:active?'__APRIL':p.value,onChange:(e:any)=>{if(e.target.value==='__APRIL')setActive(true);else{setActive(false);p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>]));
+  if(el.type==='select')return cloneElement(el,{value:active?'__APRIL':p.value,onChange:(e:any)=>{chosen.current=true;if(e.target.value==='__APRIL')setActive(true);else{setActive(false);p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>]));
   return p.children?cloneElement(el,{},controls(p.children)):el;
  });}
  return <section ref={cashView.root} className="project-dossier yg-cash-view" data-project={cashView.key} data-period={cashView.year}><CashStyles/><style>{`.project-dossier.yg-cash-view{--ink:#153e36;--edge:#dbe7e3;--teal:#086551;font-variant-numeric:tabular-nums;min-width:0}
