@@ -1,3 +1,4 @@
+import {projectTieout} from './project-tieout.mjs';
 import {dayunFunds} from './fund-advance.mjs';
 import {queueEvidence,ticket,attachReviews,inspectSources,clue} from './bank-evidence.mjs';
 import {unifiedBank} from './unified-bank.mjs';
@@ -244,7 +245,8 @@ export async function bankImportRoute(req,env,user,payload,ctx){
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
    const paid=claims.results.filter(r=>claimIds.has(r.id)&&r.status==='paid');
    const print=new URL(req.url).searchParams.get("print")==="1";
-   if(!print&&!paid.length)return response({...summary,asOf:register.asOf,kpb:0,unmappedClaims:0,claimed:[]});
+   const check=['SPMCLS','CORE26','MAEARTH'].includes(id);
+   if(!print&&!paid.length&&!check)return response({...summary,asOf:register.asOf,kpb:0,unmappedClaims:0,claimed:[]});
    const {entries}=await postedJournalSources(env);
    let april;
    if(paid.length&&id==='APRIL'){
@@ -255,7 +257,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const scoped=entries.map(e=>({...e,project:financeProject(e.project||'')}));
    const activity=paid.length?claimActivity(summary,{...project,key:id},paid,scoped,april,config.claims):
     {...summary,kpb:0,unmappedClaims:0,claimed:[]};
-   return response({...activity,asOf:register.asOf,...(print?{
+   return response({...activity,asOf:register.asOf,tieout:check?projectTieout(scoped,id,register.asOf,activity):undefined,...(print?{
     position:[project.opening,project.internal??0,project.closeout??0,project.fundingPosition?.outstanding??0],ledger:printLedger(scoped,id,register.asOf,accountLedger,bankIdentity)
    }:{})});
   }
