@@ -59,7 +59,18 @@ async function readLimited(req,limit){
 async function payload(req){const text=new TextDecoder().decode(await readLimited(req,250000));try{return JSON.parse(text);}catch{fail(400,'Data tidak valid.');}}
 async function session(req,env){
   const raw=cookies(req)['__Host-yg-session'];if(!raw&&!env.financeParent)fail(401,'Silakan masuk dengan akun Google YG.');
-  const user=await query(env,'SELECT users.* FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.id=? AND sessions.expires>? AND users.disabled=0',env.financeParent??await sha(raw),Date.now()).first();
+  // Finance SSO: check the live account and its restriction in one read per request.
+  if(env.financeParent){
+    const user=await query(env,`SELECT users.*, EXISTS(
+      SELECT 1 FROM webgis_access WHERE email=users.email AND scope='kups-finance'
+    ) AS restrictedFinance FROM sessions JOIN users ON users.id=sessions.user_id
+    WHERE sessions.id=? AND sessions.expires>? AND users.disabled=0`,env.financeParent,Date.now()).first();
+    if(!user)fail(401,'Sesi berakhir. Silakan masuk kembali.');
+    const {restrictedFinance,...account}=user;
+    if(restrictedFinance!==0||!account.email?.endsWith('@'+env.GOOGLE_WORKSPACE_DOMAIN))fail(403,'Akses hanya untuk Keuangan KUPS.');
+    return account;
+  }
+  const user=await query(env,'SELECT users.* FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.id=? AND sessions.expires>? AND users.disabled=0',await sha(raw),Date.now()).first();
   if(!user)fail(401,'Sesi berakhir. Silakan masuk kembali.');if(!user.email.endsWith('@'+env.GOOGLE_WORKSPACE_DOMAIN)|| (await query(env,'SELECT scope FROM webgis_access WHERE email=?',user.email).first())?.scope==='kups-finance')fail(403,'Akses hanya untuk Keuangan KUPS.');return user;
 }
 async function authStart(env,external=false){
