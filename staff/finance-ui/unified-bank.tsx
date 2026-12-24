@@ -1,11 +1,13 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
-type Review={partial?:boolean,reviewed?:string,monthly?:boolean,statement?:boolean,receipt?:boolean,recheck?:boolean,candidateCount?:number,gmail?:string,status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string,name?:string,reading?:string}[]};
+type Review={support?:string,journals?:string[],partial?:boolean,reviewed?:string,monthly?:boolean,statement?:boolean,receipt?:boolean,recheck?:boolean,candidateCount?:number,gmail?:string,status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string,name?:string,reading?:string}[]};
 function Evidence({item}:{item:Review|undefined}){
  if(!item)return null;
  return <details className="yg-proof" data-ok={!!item.confirmed}>
-  <summary>{item.reviewed?'Bukti bank diperiksa manual':item.partial?'Rekening koran cocok':item.status}</summary>
-  {(item.reviewed||item.partial)&&<p>Pemeriksaan otomatis · {item.status}</p>}
+  <summary>{item.support?'Bukti ditelaah · '+item.support:item.reviewed?'Bukti bank diperiksa manual':item.partial?'Rekening koran cocok':item.status}</summary>
+  {item.support&&<p>Telaah 24 Des 2026 · tautan sumber, mutasi, jurnal dan alokasi kas cocok. Isi file mengacu pada tanggal telaah.</p>}
+  {!!item.journals?.length&&<p>Jurnal · {item.journals.join(' · ')}</p>}
+  {(item.support||item.reviewed||item.partial)&&<p>Pemeriksaan otomatis · {item.status}</p>}
   {item.recheck&&<p>Pemeriksaan ulang terjadwal</p>}
   {item.statement&&<p>{item.partial?'Rekening koran Bintaro 1–18 Des 2026 · delapan mutasi cocok':item.monthly?'Cocok dengan rekening koran Bintaro yang diperiksa 24 Des 2026 · tanggal, jam, debit, kredit dan saldo sebulan penuh':'Baris rekening koran cocok'}</p>}
   {item.reviewed&&<p>Bukti bank diperiksa manual 24 Des 2026 · {item.reviewed}</p>}
@@ -77,11 +79,12 @@ export default function UnifiedBank(){
  const scope=period.filter(r=>tab!=='TR'||r.pair);
  const queued=scope.filter(r=>!r.review?.checked).length;
  const checked=scope.filter(r=>r.review?.checked).length;
- const passed=scope.filter(r=>r.review?.confirmed).length;
- const priority=(r:Row)=>!!r.review?.checked&&!r.review.confirmed&&
+ const settled=(r:Row)=>!!(r.review?.confirmed||r.review?.support);
+ const passed=scope.filter(settled).length;
+ const priority=(r:Row)=>!!r.review?.checked&&!settled(r)&&
   (!!r.review.errors?.length||/belum cocok|referensi|kode proyek|berubah|belum lengkap/i.test(r.review.status)||r.status!=='Cocok dengan jurnal'||checks[r.account]!==0);
  const uncovered=(r:Row)=>!r.review?.statement&&!r.review?.receipt&&!r.review?.reviewed;
- const fits=(r:Row)=>proof==='uncovered'?uncovered(r):proof==='priority'?priority(r):proof==='queue'?!r.review?.checked:!!r.review&&(proof==='new'||(!!r.review.checked&&(proof==='done')===!!r.review.confirmed));
+ const fits=(r:Row)=>proof==='manual'?!!r.review?.support:proof==='uncovered'?uncovered(r):proof==='priority'?priority(r):proof==='queue'?!r.review?.checked:!!r.review&&(proof==='new'||(!!r.review.checked&&(proof==='done')===settled(r)));
  const rows=period.filter(r=>(tab!=='TR'||r.pair)&&!(both&&r.pair&&r.incoming)&&
   (!proof||fits(r)||!!(both&&other(r)&&fits(other(r)!)))&&
   (!project||r.projects.includes(project))&&(!status||(status==='ok')===(r.status==='Cocok dengan jurnal'))&&
@@ -90,12 +93,13 @@ export default function UnifiedBank(){
  const invalid=!!end&&start>end;
  function csv(){
   const cell=(v:unknown)=>'"'+String(v??'').replace(/^([\s]*[=+@-])/,"'$1").replace(/"/g,'""')+'"';
-  const lines=[['Tanggal','Jam','Rekening','ID','Referensi','Uraian','Proyek','Masuk','Keluar','Saldo rekening','Pasangan','Jurnal','Status'],...rows.flatMap(r=>both&&r.pair?[r,other(r)!]:[r]).map(r=>[r.date,r.time,names[r.account],r.id,r.reference,r.description,r.projects.join(', '),r.incoming/100,r.outgoing/100,r.balance/100,r.pair,r.source,r.status])];
+  const lines=[['Tanggal','Jam','Rekening','ID','Referensi','Uraian','Proyek','Masuk','Keluar','Saldo rekening','Pasangan','Jurnal','Status','Telaah 24 Des 2026','Hasil otomatis','Alokasi kas'],...rows.flatMap(r=>both&&r.pair?[r,other(r)!]:[r]).map(r=>[r.date,r.time,names[r.account],r.id,r.reference,r.description,r.projects.join(', '),r.incoming/100,r.outgoing/100,r.balance/100,r.pair,r.review?.journals?.join(' | ')||r.source,r.status,r.review?.support||'',r.review?.status||'',r.allocations?.map(([p,n])=>p+' '+n/100).join(' | ')||''])];
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.map(l=>l.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='Mandiri-'+tab+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
  }
  return <section className="yg-mutations" id="bukti">
  <style>{'.archive-section:not(.multi-year):has(> .yg-mutations) > .section-intro h2::before{content:"Bintaro •8440 · "} .archive-section:not(.multi-year):has(> .yg-mutations) > .section-intro h2{font-size:1rem}.yg-mutations{background:white;color:#153f39;padding:16px;border:1px solid #cdded8;border-radius:14px;min-width:0;max-width:100%;box-sizing:border-box}.yg-mutations nav,.yg-mutations header{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.yg-mutations button[aria-pressed=true]{background:#11574c;color:white}.yg-mutations header div{flex:1;padding:12px;background:#eef6f3;border-radius:8px}.yg-mutations strong{display:block;white-space:nowrap}.yg-mutations td,.yg-mutations th{padding:9px;text-align:left;border-bottom:1px solid #dbe7e4;font-size:13px}.yg-mutations a{text-decoration:underline}.yg-mutations input,.yg-mutations select{max-width:100%;padding:6px}@media print{.yg-mutations nav{display:none}.yg-mutations article{overflow:visible!important;max-height:none!important}}'}</style>
  <style>{`
+ .yg-mutations .yg-proof{overflow-wrap:anywhere}
  .yg-mutations nav{
   display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))!important;
   gap:8px!important;align-items:stretch!important;width:100%!important;min-width:0!important}
@@ -114,17 +118,18 @@ export default function UnifiedBank(){
  <h2>Mutasi rekening · {names[tab]}</h2>
  <nav>{Object.entries(names).map(([k,v])=><button type="button" key={k} aria-pressed={tab===k} onClick={()=>{choose(k);pick('');type('');check('');search('')}}>{v}</button>)}</nav>
  <p>Selisih saldo terakhir terhadap buku besar · {accounts.map(a=>names[a]+' '+(checks[a]==null?'belum terverifikasi':money(checks[a] as number))).join(' · ')}</p>
- <p aria-live="polite">Bukti per mutasi dalam periode · {checked} dari {scope.length} diperiksa · {passed} cocok · {checked-passed} perlu dicek · {queued} mengantre</p>
+ <p aria-live="polite">Bukti transaksi · {checked} dari {scope.length} diperiksa · {passed} cocok atau ditelaah · {checked-passed} perlu dicek · {queued} mengantre</p>
  <div className="yg-audit-counts">
+ <span>Cocok otomatis <b>{scope.filter(r=>r.review?.confirmed).length}</b></span>
  <span>Jurnal cocok <b>{scope.filter(r=>r.status==='Cocok dengan jurnal').length}</b></span>
  <span>Rekening koran cocok <b>{scope.filter(r=>r.review?.statement).length}</b></span>
  <span>Bukti bank diperiksa manual <b>{scope.filter(r=>r.review?.reviewed).length}</b></span>
  <span>Struk cocok <b>{scope.filter(r=>r.review?.receipt).length}</b></span>
  <span>Periksa ulang terjadwal <b>{scope.filter(r=>r.review?.recheck).length}</b></span>
  </div>
- <small>Kecocokan rekening koran memeriksa aliran dana. Bukti pengeluaran dan persetujuan diperiksa terpisah. Satu mutasi dapat masuk beberapa kategori.</small>
+ <small>Setiap mutasi dihitung sekali. Kategori bukti bisa tumpang tindih. Telaah bukti transaksi tidak menyetujui PJUM, rincian gaji atau pengakuan pendapatan.</small>
  <nav className="yg-proof-actions"  aria-label="Bukti mutasi">
- {Object.entries({'':'Semua mutasi',new:'Pemeriksaan otomatis',queue:'Mengantre',uncovered:'Belum cocok dengan bukti bank ('+scope.filter(uncovered).length+')',priority:'Prioritas ('+scope.filter(priority).length+')',pending:'Perlu dicek',done:'Bukti dan jurnal cocok'}).map(([key,label])=><button type="button" key={key} aria-pressed={proof===key} onClick={()=>setProof(key)}>{label}</button>)}
+ {Object.entries({'':'Semua mutasi',manual:'Telaah dokumen ('+scope.filter(r=>r.review?.support).length+')',new:'Pemeriksaan otomatis',queue:'Mengantre',uncovered:'Belum cocok dengan bukti bank ('+scope.filter(uncovered).length+')',priority:'Prioritas ('+scope.filter(priority).length+')',pending:'Perlu dicek ('+(checked-passed)+')',done:'Bukti cocok atau ditelaah'}).map(([key,label])=><button type="button" key={key} aria-pressed={proof===key} onClick={()=>setProof(key)}>{label}</button>)}
  <button type="button" onClick={()=>{setProof('');from('');to('');check('');pick('');type('');search('')}}>Atur ulang filter</button>
  </nav>
  {canInspect&&<details><summary>Gmail Direktur · akses baca</summary><p>Google akan meminta akses baca Gmail. Finance mencari lampiran dengan referensi mutasi dan membaca gambar bukti melalui Cloudflare AI. Pencarian tidak mengirim email atau membuat jurnal.</p><a href="https://staff.yayasangambut.org/bank-gmail-connect">Hubungkan Gmail untuk Cari Bukti</a></details>}
