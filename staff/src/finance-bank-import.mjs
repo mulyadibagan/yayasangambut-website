@@ -8,7 +8,8 @@ import {loadBudget} from './project-budget.mjs';
 import {activitySummary} from './project-activity.mjs';
 import {projectSource} from './advance-projects.mjs';
 import {savingAudit} from './saving-audit.mjs';
-import {readBankNotes,bankReviewIndex,postedJournalSources,bankSummary,projectEvidenceIndex} from './finance-journal.mjs';
+import {printLedger} from "./project-print.mjs";
+import {accountLedger,readBankNotes,bankReviewIndex,postedJournalSources,bankSummary,projectEvidenceIndex} from './finance-journal.mjs';
 import {sheetReport} from './finance-sheet.mjs';
 import {disbursement,reconcileSplit} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
@@ -242,16 +243,21 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const summary=activitySummary({project,activities,config,requests,records:docs.records,
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
    const paid=claims.results.filter(r=>claimIds.has(r.id)&&r.status==='paid');
-   if(!paid.length)return response({...summary,asOf:register.asOf,kpb:0,unmappedClaims:0,claimed:[]});
+   const print=new URL(req.url).searchParams.get("print")==="1";
+   if(!print&&!paid.length)return response({...summary,asOf:register.asOf,kpb:0,unmappedClaims:0,claimed:[]});
    const {entries}=await postedJournalSources(env);
    let april;
-   if(id==='APRIL'){
+   if(paid.length&&id==='APRIL'){
     const budget=await loadBudget(env);
     const record=await loadAprilClaim(env,budget);
     if(record)april={...record,start:budget.periodStart,end:budget.periodEnd};
    }
    const scoped=entries.map(e=>({...e,project:financeProject(e.project||'')}));
-   return response({...claimActivity(summary,{...project,key:id},paid,scoped,april,config.claims),asOf:register.asOf});
+   const activity=paid.length?claimActivity(summary,{...project,key:id},paid,scoped,april,config.claims):
+    {...summary,kpb:0,unmappedClaims:0,claimed:[]};
+   return response({...activity,asOf:register.asOf,...(print?{
+    position:[project.opening,project.internal??0,project.closeout??0,project.fundingPosition?.outstanding??0],ledger:printLedger(scoped,id,register.asOf,accountLedger,bankIdentity)
+   }:{})});
   }
   if(view==='bank-balances'||view==='unified'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
