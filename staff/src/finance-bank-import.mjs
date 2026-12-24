@@ -8,7 +8,7 @@ import {loadBudget} from './project-budget.mjs';
 import {activitySummary} from './project-activity.mjs';
 import {projectSource} from './advance-projects.mjs';
 import {savingAudit} from './saving-audit.mjs';
-import {bankReviewIndex,postedJournalSources,bankSummary,projectEvidenceIndex} from './finance-journal.mjs';
+import {readBankNotes,bankReviewIndex,postedJournalSources,bankSummary,projectEvidenceIndex} from './finance-journal.mjs';
 import {sheetReport} from './finance-sheet.mjs';
 import {disbursement,reconcileSplit} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
@@ -341,8 +341,15 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const report=source?await payrollReport(env,user,source).catch(()=>null):null;
   const live=report?.sourceAsOf===closing.asOf&&report.salaryReserve!==null&&report.generalSaving!==null&&report.bankBalance===closing.bankClosing;
   let payroll=null;
-  if(detail&&live&&(financeOwner(user)||user.email?.toLowerCase()===env.PAYROLL_FINANCE_EMAIL?.toLowerCase())){
-   const setting=await q(env,"SELECT setting_value FROM finance_settings WHERE setting_key='payroll_coverage_v1'").first();
+  const canReadCoverage=detail&&live&&(financeOwner(user)||user.email?.toLowerCase()===env.PAYROLL_FINANCE_EMAIL?.toLowerCase());
+  // Share exactly one notes read within this authorized request, never across users.
+  const notes=detail&&live?readBankNotes(env).catch(()=>null):null;
+  const [journal,setting,reviewNotes]=await Promise.all([
+   notes?bankSummary(env,history,undefined,undefined,notes).catch(()=>null):null,
+   canReadCoverage?q(env,"SELECT setting_value FROM finance_settings WHERE setting_key='payroll_coverage_v1'").first():null,
+   notes
+  ]);
+  if(canReadCoverage){
    const archive=source.rows.filter(r=>r.paidAmount>0&&Number(r.year)===Number(source.asOf.slice(0,4))&&dateKey(r.expenseDate)<=source.asOf)
     .map(r=>({id:staffKey(r.staff),date:dateKey(r.expenseDate),period:r.monthKey||dateKey(r.expenseDate).slice(0,7),amount:Number(r.paidAmount)}));
    payroll=staffSaving(report,JSON.parse(setting?.setting_value||'{}'),archive,month);
@@ -371,9 +378,9 @@ export async function bankImportRoute(req,env,user,payload,ctx){
      if(amount)extraSaving.push({date:row.date,description:'Pekanbaru · '+row.description,source:row.source,amount});
     }
     const info={...pkuInfo,donations,book:donations+businessDelta(pk),unique:linked.size};
-    const journal=await bankSummary(env,history);
+    if(!journal)throw Error("Ringkasan jurnal belum tersedia.");
     evidenceCounts=journal.evidenceCounts;
-    if(financeDashboardAccess(user))reviewIndex=await bankReviewIndex(env,history).catch(()=>null);
+    if(reviewNotes&&financeDashboardAccess(user))reviewIndex=await bankReviewIndex(env,history,reviewNotes).catch(()=>null);
     audit=savingAudit(closing,report,source,staffKey,journal,projectRegister(history).projects,pending,info);
    }catch{audit=null;} // Keep balances accessible, never report a failed check as matched.
   }
