@@ -329,3 +329,14 @@ test('monthly statement requires every posting with matching time, flows, balanc
   assert.equal(reconciledMonths(changed,expected).size,0);
  assert.equal(reconciledMonths(rows).size,0);
 });
+
+import {decemberEvidence} from '../src/bank-evidence.mjs';
+test('partial statement and manual review fail closed independently',()=>{
+ const r={account:'BTR',id:'2026:159',date:'2026-12-18',time:'12:00:00',incoming:0,outgoing:100,balance:200,description:'Cash Withdrawal 699042',status:'Cocok dengan jurnal'};
+ const notes=[{bankId:r.id,signature:JSON.stringify([[r.id,r.date,'',1,0]]),text:'sample'}];
+ for(const rows of [[r],[r,r],Array(8).fill(r)]){
+  const result=decemberEvidence(rows,notes,true);
+  assert.equal(result.partial.size,0);
+  assert.equal(result.reviewed.size,0);
+ }
+});
