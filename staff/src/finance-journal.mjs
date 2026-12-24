@@ -1,3 +1,6 @@
+import {registerAdvances} from './register-advances.mjs';
+import {projectRegister} from './project-register.mjs';
+import {spmAllocationId} from './finance-project-transfer.mjs';
 import {dayunFunds} from './fund-advance.mjs';
 import {verifiedFiles} from './bank-evidence.mjs';
 import {archiveView} from './finance-archive-gl.mjs';
@@ -1463,7 +1466,11 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const internal = arcCloseoutJournal(history?.closing,postedEntries);
   const funds=dayunFunds(history);
   const advanceEntries=funds.entries.filter(line=>!postedEntries.some(e=>e.source===line.source||e.reference===line.source));
-  if(advanceEntries.length)for(const key of ['APRIL','YG'])if(!projects.includes(key))projects.push(key);
+  if(Array.isArray(history?.closing?.projects) && Array.isArray(history.closing.entries)){
+    const register=projectRegister(history);
+    advanceEntries.push(...registerAdvances(register.projects,history.closing.transfers??[],spmAllocationId,postedEntries));
+  }
+  if(advanceEntries.length)for(const key of ['YG',...advanceEntries.map(e=>e.project)])if(!projects.includes(key))projects.push(key);
   if(internal.entries.length)for(const key of ['ARC3','YG'])if(!projects.includes(key))projects.push(key);
   const used = new Set([...posted,...postedCash].map(entry=>bankIdentity(entry.bankId)));
   const draftKey = entry => JSON.stringify([entry.requestId, entry.stage, entry.date, entry.amount, entry.bankReference ?? '']);
@@ -1518,7 +1525,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const postedSource = entry => sourceLink(entry.source, entry.staffBatch
     ? '/finance/journal?project=Piutang#pelunasan-piutang' : '/finance/journal?view=jurnal&status=posted#'+encodeURIComponent(entry.source), url.origin);
   const transferNote=internal.warning?'<p role="alert">'+escape(internal.warning)+'</p>':
-    shown.some(e=>e.internalCloseout)?'<p class="note">Dana internal · Mutasi alokasi dari Lembar Kas. Kedua sisi memakai satu nomor jurnal. Saldo Mandiri dan total dana tetap. <a href="/finance/bank">Riwayat pemindahan ↗</a></p>':'';
+    shown.some(e=>e.internalCloseout||e.internalAdvance)?'<p class="note">Dana internal · Mutasi alokasi dari Lembar Kas. Kedua sisi memakai satu nomor jurnal. Saldo Mandiri dan total dana tetap. <a href="/finance/bank">Riwayat pemindahan ↗</a></p>':'';
   // Keep audit references separate from the posted ledger and opening balances.
   const historic=[];
   if(!accountName&&!from&&!through&&(isLedger||status==='posted')){
