@@ -148,6 +148,7 @@ export async function applyFinancePresentation(root){
  await writeFile(resolve(app,'reports/page.tsx'),"import HistoryReport from '../finance-history-report';\nexport default function ReportsPage(){return <HistoryReport />;}\n");
  await mkdir(resolve(app,'project-income'),{recursive:true});
  await writeFile(resolve(app,'project-income/page.tsx'),"export {ProjectIncomeReport as default} from '../finance-history-report';\n");
+ await copyFile(new URL('../finance-ui/finance-routes.js',import.meta.url),resolve(app,'finance-routes.js'));
  const navFile=resolve(app,'finance-staff-tools.tsx');
  await copyFile(new URL('../finance-ui/finance-navigation.tsx',import.meta.url),navFile);
  console.log('Finance presentation prepared; source data fingerprints unchanged; full bank history report validated.');
