@@ -1,3 +1,4 @@
+import {checkSupport} from './support-review.mjs';
 import {restoreTime,statementTime,originalRole} from './statement-clock.mjs';
 import {createHash} from 'node:crypto';
 import jpeg from 'jpeg-js';
@@ -628,7 +629,7 @@ export function decemberEvidence(rows,notes,balanced){
  }
  return {partial,reviewed};
 }
-export async function attachReviews(env,report,owner){
+export async function attachReviews(env,report,owner,bankRows=new Map()){
  const months=reconciledMonths(report.rows);
  const notes=report.rows.some(r=>r.account==='BTR'&&/^2026:15[789]$/.test(r.id))?
   (await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' AND json_extract(setting_value,'$.bankId') IN ('2026:157','2026:158','2026:159')").all()).results.map(x=>JSON.parse(x.setting_value)):[];
@@ -646,9 +647,14 @@ export async function attachReviews(env,report,owner){
   const partial=dec.partial.has(r),reviewed=dec.reviewed.get(r);
   const statement=partial||monthly||result.statementRows===1||!!result.verified;
   const receipt=!!result.receiptMatch;
+  // This review is read-only and separate from automatic confirmation and file import.
+  const source=bankRows.get(r.id);
+  const journals=source?.matched?[...new Set(source.matches.map(m=>m.source).filter(Boolean))]:undefined;
+  const support=t.checked&&ok&&!result.errors?.includes('Arsip tidak aktif')?
+   checkSupport(r,source,monthly||partial||!!reviewed,ok):undefined;
   const confirmed=!!((result.verified||receipt)&&ok&&!result.errors?.length);
   r.review={status:result.errors?.length?'Pencarian belum lengkap':(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
-   confirmed,statement,monthly,partial,reviewed,receipt,candidateCount:result.candidateCount??result.hits?.length??0,
+   confirmed,statement,monthly,partial,reviewed,receipt,support,journals,candidateCount:result.candidateCount??result.hits?.length??0,
    recheck:!!(t.checked&&!confirmed&&!result.verified&&!receipt&&!(t.reviewVersion>=2)),hits:owner?result.hits:undefined};
  }
  return report;

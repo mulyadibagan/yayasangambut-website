@@ -1098,7 +1098,13 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     if(matched&&notes?.get(row.id)){
       const sig=bankNoteSignature(row.allocations);
       for(const n of notes.get(row.id)){
-        if(n.signature!==sig||!n.at||!/^Pembaruan verifikasi .*Salinan final .*telah diperiksa\./i.test(n.text)||!financeOwner({role:'admin',email:n.by}))continue;
+        if(n.signature!==sig||!n.at||!(/^(?:Pembaruan verifikasi .*Salinan final .*telah diperiksa\.|Telaah bukti 24 Des 2026 · )/i.test(n.text))||!financeOwner({role:'admin',email:n.by}))continue;
+        if(n.text.startsWith('Telaah bukti 24 Des 2026 · ')){
+          for(const [,mid] of n.text.matchAll(/https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/([a-f0-9]{16})(?=$|\s)/g)){
+            if(![...row.documents.keys()].some(h=>h.endsWith('/'+mid)))
+              addBankDocument(row.documents,{url:'https://mail.google.com/mail/u/0/#all/'+mid,label:'Bukti dari email · '+n.at.slice(0,10)},url,true);
+          }
+        }
         for(const [,file] of String(n.text).matchAll(/https:\/\/drive\.google\.com\/file\/d\/([\w-]{20,100})\/view(?=$|[\s?#])/g)){
           const path='/file/d/'+file+'/view';
           if([...row.documents.keys()].some(h=>URL.parse(h)?.pathname===path))continue;
@@ -1147,6 +1153,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
   };
   const difference = closing === null || bookBalance === null || coverage.uncertainDates
     ? null : closing - bookBalance;
+  if(typeof summaryOnly==='function')summaryOnly(rows);
   if(summaryOnly)return {cutoff,closing,bookBalance,difference,unlinkedJournalCount,
     evidenceCounts:Object.fromEntries(rows.map(r=>[r.id,r.documents.size])),
     openingDifference:openingRows.length&&Number.isSafeInteger(coverage.opening)?coverage.opening-openingRows.reduce((n,r)=>n+Math.round((r.d-r.c)*100),0):null,
@@ -1330,13 +1337,13 @@ export async function postedJournalSources(env) {
   ]);
   return {posted,postedCash,settlements,pjum,manual,entries:[...posted,...postedCash,...settlements.flatMap(settlementLines),...pjum,...manual]};
 }
-export async function bankSummary(env,history,snapshot){
+export async function bankSummary(env,history,snapshot,collect){
   const {entries}=snapshot??await postedJournalSources(env);
   const year=history.coverage.at(-1)?.year;
   if(!year)throw Error('Periode Mandiri belum tersedia.');
   const opening=await repaymentSetting(env,'journal_opening_active:'+year);
   return bankReconciliation(history,opening?JSON.parse(opening):null,
-    entries,[],new URL('https://finance.yayasangambut.org/finance/journal'),await readBankNotes(env).catch(()=>null),true,false,[],await verifiedFiles(env,history).catch(()=>null));
+    entries,[],new URL('https://finance.yayasangambut.org/finance/journal'),await readBankNotes(env).catch(()=>null),collect||true,false,[],await verifiedFiles(env,history).catch(()=>null));
 }
 // Derive the analytical posting from the original transfer only.
 export function arcCloseoutJournal(closing,existing=[]){

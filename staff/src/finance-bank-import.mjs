@@ -245,7 +245,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const rows=record?JSON.parse(record.setting_value).rows:[];
    if(view==='unified'){
     const snapshot=await postedJournalSources(env);
-    const report=unifiedBank(history,rows,snapshot.entries,await bankSummary(env,history,snapshot));
+    // Keep evidence URLs and source rows on the server. Only the review outcome is serialized.
+    const bankRows=new Map();
+    const summary=await bankSummary(env,history,snapshot,items=>{for(const item of items)bankRows.set(item.id,item)});
+    const report=unifiedBank(history,rows,snapshot.entries,summary);
     const inspect=new URL(req.url).searchParams.get('inspect');
     if(inspect!==null){
      if(!financeOwner(user))fail(403,'Hanya Direktur.');
@@ -254,7 +257,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
      const result=await inspectSources(env,{...row,reference:String(row.reference||'').trim().toUpperCase(),clue:clue(row.description)});
      return response({gmail:result.gmail,status:result.status,hits:result.hits,errors:result.errors,checked:result.checked});
     }
-    return response({...await attachReviews(env,report,financeOwner(user)),canInspect:financeOwner(user)});
+    return response({...await attachReviews(env,report,financeOwner(user),bankRows),canInspect:financeOwner(user)});
    }
    const last=rows.at(-1);
    const bintaro=closing.bankClosing,pekanbaru=last?.balance;
