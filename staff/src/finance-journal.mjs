@@ -1,3 +1,4 @@
+import {reviewLinks} from './review-links.mjs';
 import {registerAdvances} from './register-advances.mjs';
 import {projectRegister} from './project-register.mjs';
 import {spmAllocationId} from './finance-project-transfer.mjs';
@@ -1101,9 +1102,14 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
     if(matched&&notes?.get(row.id)){
       const sig=bankNoteSignature(row.allocations);
       for(const n of notes.get(row.id)){
-        if(n.signature!==sig||!n.at||!(/^(?:Pembaruan verifikasi .*Salinan final .*telah diperiksa\.|Telaah bukti 24 Des 2026 · )/i.test(n.text))||!financeOwner({role:'admin',email:n.by}))continue;
-        if(n.text.startsWith('Telaah bukti 24 Des 2026 · ')){
-          for(const [,mid] of n.text.matchAll(/https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/([a-f0-9]{16})(?=$|\s)/g)){
+        const owner=financeOwner({role:'admin',email:n.by});
+        if(n.signature!==sig||!n.at||!owner)continue;
+        const {text,sheet}=reviewLinks(n,sig,owner);
+        if(sheet&&!Array.from(row.documents.keys()).some(h=>URL.parse(h)?.pathname===URL.parse(sheet).pathname))
+          addBankDocument(row.documents,{url:sheet,label:'Rincian pengembalian UM · '+n.at.slice(0,10)},url);
+        if(!(/^(?:Pembaruan verifikasi .*Salinan final .*telah diperiksa\.|Telaah bukti 24 Des 2026 · )/i.test(text)))continue;
+        if(text.startsWith('Telaah bukti 24 Des 2026 · ')){
+          for(const [,mid] of text.matchAll(/https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/([a-f0-9]{16})(?=$|\s)/g)){
             if(![...row.documents.keys()].some(h=>h.endsWith('/'+mid)))
               addBankDocument(row.documents,{url:'https://mail.google.com/mail/u/0/#all/'+mid,label:'Bukti dari email · '+n.at.slice(0,10)},url,true);
           }
@@ -1226,7 +1232,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
       <button type="submit">Bukukan jurnal gaji tanpa pembayaran baru</button></form></details>`:''}
       ${owner ? issues.filter(x=>x.bank===row.id).map(x=>`<p>Alokasi tertahan · ${escape(x.reason)}</p>`).join('') : ''}
       ${history.length ? '<ul>' + history.map(note => `<li><small>${escape(note.by)} · ${escape(dateWib.format(new Date(note.at)))}
-      ${note.parts ? ' · Alokasi PJUM' : ''}${note.signature !== signature ? ' · Versi mutasi sebelumnya' : ''}</small><p>${escape(note.text).replace(/https:\/\/(?:mail\.google\.com\/mail\/u\/0\/#all\/[a-f0-9]{16,30}|docs\.google\.com\/spreadsheets\/d\/[\w-]{20,100}\/edit)\b/gi,href=>`<a href="${href}" target="_blank" rel="noopener noreferrer">${href.startsWith('https://docs.')?'Buka rincian Drive':'Buka email sumber'}</a>`)}</p></li>`).join('') + '</ul>' : ''}
+      ${note.parts ? ' · Alokasi PJUM' : ''}${note.signature !== signature ? ' · Versi mutasi sebelumnya' : ''}</small><p>${escape(reviewLinks(note,signature,financeOwner({role:"admin",email:note.by})).text).replace(/https:\/\/(?:mail\.google\.com\/mail\/u\/0\/#all\/[a-f0-9]{16,30}|docs\.google\.com\/spreadsheets\/d\/[\w-]{20,100}\/edit)\b/gi,href=>`<a href="${href}" target="_blank" rel="noopener noreferrer">${href.startsWith('https://docs.')?'Buka rincian Drive':'Buka email sumber'}</a>`)}</p></li>`).join('') + '</ul>' : ''}
       <form class="filter" method="post" action="/finance/journal/bank-note">
         ${hidden('bankId', row.id)}${hidden('signature', signature)}${hidden('token', crypto.randomUUID())}
         ${Object.entries({...common, ...(includeMatched && {mutasi:'semua'}), ...filters})
