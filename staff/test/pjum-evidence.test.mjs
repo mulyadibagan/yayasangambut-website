@@ -241,3 +241,18 @@ test('wide rental requires independent totals and rejects an unconfirmed tariff'
  assert.equal(parseReading({...v,units:null,jumlah:'125000',paid_total:'125000'},true).amount,null);
  assert.equal(parseReading({...v,units:'1',jumlah:'125000',paid_total:'125000'},true).amount,125000);
 });
+
+test('archive pair preserves both ink groups and rejects ambiguous segmentation',async()=>{
+ const {archivePair}=await import('../src/pjum-evidence.mjs');
+ const width=960,height=1600,data=new Uint8Array(width*height*4).fill(255);
+ const view=()=>archivePair({width,height,data});
+ function ink(x,y,w,h){
+  for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)data.fill(0,(j*width+i)*4,(j*width+i)*4+3);
+ }
+ ink(850,10,9,20);assert.equal(view(),null);
+ ink(865,12,12,18);const pair=view();assert.ok(pair);
+ assert.equal(pair.data[(32*pair.width+32)*4],0);
+ assert.equal(pair.data[(60*pair.width+pair.width-33)*4],0);
+ ink(890,56,2,2);assert.deepEqual(view(),pair);
+ ink(884,9,10,20);assert.equal(view(),null);
+});
