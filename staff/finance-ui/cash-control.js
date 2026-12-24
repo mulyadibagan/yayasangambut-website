@@ -1,3 +1,5 @@
+// Keep the register's own key for its API. Journal and advances use the canonical project ID.
+export const ledgerProjectCode=key=>encodeURIComponent(key==='CORE25'?'AK_CORE_2025':key);
 // Integer sen throughout. Only compare within the selected project's register.
 export function cashControl(p){
  const seen=new Set(), repeated=new Set();
@@ -8,6 +10,10 @@ export function cashControl(p){
   seen.add(r.id);
   if(r.amount>0)incoming+=r.amount;
   else outgoing-=r.amount;
+ }
+ if(p.fundingPosition){
+  const {net,outstanding}=p.fundingPosition;
+  invalid ||= !Number.isSafeInteger(net)||!Number.isSafeInteger(outstanding)||outstanding<0||net!==p.balance-outstanding;
  }
  const difference=p.opening+p.incoming-p.outgoing+(p.internal??0)-(p.closeout??0)-p.balance;
  const totals=[p.opening,p.incoming,p.outgoing,p.balance,difference,incoming,outgoing];
@@ -80,8 +86,8 @@ function portfolioTable(projects,asOf){
  if(!asOf||!projects.length||new Set(projects.map(p=>p.key)).size!==projects.length||
     projects.some(p=>!p.key||!cashControl(p).ready))throw Error('Periksa register proyek');
  const amount=n=>(n/100).toFixed(2).replace('.',',');
- const header=['Kas per proyek (IDR)','Per','Saldo awal','Masuk termasuk pengembalian','Keluar','Internal bersih','Penutupan ke YG','Saldo register','Mutasi'];
- return [header,...projects.map(p=>[p.key,asOf,...[p.opening,p.incoming,p.outgoing,p.internal??0,p.closeout??0,p.balance].map(amount),p.rows.length])];
+ const header=['Kas per proyek (IDR)','Per','Saldo awal','Masuk termasuk pengembalian','Keluar','Internal bersih','Penutupan ke YG','Saldo register','Mutasi','Posisi bersih'];
+ return [header,...projects.map(p=>[p.key,asOf,...[p.opening,p.incoming,p.outgoing,p.internal??0,p.closeout??0,p.balance].map(amount),p.rows.length,amount(p.fundingPosition?.net??p.balance)])];
 }
 export function portfolioCSV(projects,asOf){
  const [header,...rows]=portfolioTable(projects,asOf);
@@ -93,7 +99,7 @@ export function reportView(kind,data,asOf,activity){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf))throw Error('Tanggal laporan tidak tersedia');
  if(kind==='portfolio'){
   const [header,...rows]=portfolioTable(data,asOf);
-  return {title:'Posisi kas per proyek',asOf,header,rows,notes:['Saldo register per proyek. Transfer internal tidak menambah penerimaan yayasan.'],numbers:2};
+  return {title:'Posisi kas per proyek',asOf,header,rows,notes:['Posisi bersih memperhitungkan talangan di luar saldo register. Transfer internal tidak menambah penerimaan yayasan.'],numbers:2};
  }
  if(kind==='cash'){
   const [header,...rows]=cashTable(data,asOf);
