@@ -38,3 +38,10 @@ test('finance dashboard, director and project viewer roles are distinct',()=>{
   }
  }
 });
+
+test('reject non-applicants before setting up claim storage',()=>{
+ const source=readFileSync(new URL('../src/worker.mjs',import.meta.url),'utf8');
+ const route=source.split("if(url.pathname==='/finance/advances/claims'||")[1].split('return expenseClaimsRoute')[0];
+ assert.ok(route.indexOf('if(!advanceAccess(u))fail(403')>=0);
+ assert.ok(route.indexOf('await install(env.DB)')>route.indexOf('if(!advanceAccess(u))fail(403'));
+});
