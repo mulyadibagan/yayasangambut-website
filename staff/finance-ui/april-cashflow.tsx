@@ -612,6 +612,31 @@ function advancePosition(g:ActivityFunds,reported:number,paid:number,open:number
  const used=reported+paid,net=g.out-g.refund,remaining=g.donor-used;
  return {used,net,remaining,gap:net-used-open,available:Math.max(0,g.balance),support:Math.max(0,-g.balance)};
 }
+type DayunService={funds:ActivityFunds;draft:number;reported:number;saving:null|{lines:{date:string;amount:number}[];total:number}};
+function DayunServices({service,annual,asOf}:{service:DayunService;annual?:number;asOf:string}){
+ const {funds:g,draft,reported,saving}=service;
+ const net=g.out-g.refund;
+ const gap=saving?net-saving.total:null;
+ return <section className="dyn-control dyn-services" aria-label="Kontrol dana jasa APRIL Dayun">
+ <div className="dyn-line"><span className="dyn-title">Dana jasa</span><span>Per {date(asOf)}</span></div>
+ <div className="dyn-grid">
+ <div>Jasa diterima<b>{money(g.donor)}</b></div>
+ <div>Pencairan bersih<b>{money(net)}</b></div>
+ <div>Sisa kas jasa<b>{money(g.balance)}</b></div>
+ </div>
+ <div className="dyn-line"><b>Pencairan · {percent(net,g.donor)}</b><span>Serapan dilaporkan · {percent(reported,g.donor)}</span></div>
+ <div className="dyn-track" aria-hidden="true"><span style={{width:g.donor>0?Math.min(100,Math.max(0,net/g.donor*100))+'%':'0%',background:'#325f88'}}/></div>
+ <div className="dyn-line"><span>PJUM dilaporkan {money(reported)}</span><span>Draf PJUM {money(draft)}</span></div>
+ <div className="dyn-grid"><div>Donasi ke saving gaji<b>{saving?money(saving.total):'—'}</b></div>
+ <div className={gap?'dyn-warn':''}>Selisih pencairan dan donasi<b>{gap===null?'—':money(gap)}</b></div></div>
+ <div className="dyn-line dyn-rule"><span>Pagu jasa 12 bulan <b>{annual!=null?money(annual):'—'}</b></span><span>Pengembalian UM {money(g.refund)}</span></div>
+ {g.other!==0&&<p>Penerimaan lain {money(g.other)}</p>}
+ {saving?<><details><summary>Telusuri {saving.lines.length} donasi gaji APRIL</summary>
+ {saving.lines.map((r,i)=><div className="dyn-line" key={i}><span>{date(r.date)}</span><b>{money(r.amount)}</b></div>)}
+ <a href="/finance/donations">Bukti dan alokasi donasi</a></details>
+ <small>Perbandingan kumulatif tahun berjalan. Donasi tidak menambah kas proyek. Selisih belum tentu harus dikembalikan.</small></>:<p role="status">Alokasi donasi belum dapat diverifikasi.</p>}
+ </section>;
+}
 function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{funds:ActivityFunds;reported:number;paid:number;open:number;period?:number;annual?:number;asOf:string;warnings:string[]}){
  const v=advancePosition(funds,reported,paid,open);
  if(!v)return <p role="status">Periksa pencairan dan rincian dana kegiatan sebelum menghitung serapan.</p>;
@@ -620,6 +645,14 @@ function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{fu
  const bar=(value:number,color:string)=>({width:Math.min(100,value*100/funds.donor)+'%',background:color});
  return <section className="dyn-control" aria-label="Kontrol advance kegiatan APRIL Dayun">
  <style>{`
+ .yg-cash-view .dyn-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,415px),1fr));gap:14px;margin:12px 0;min-width:0}
+ .yg-cash-view .dyn-pair .dyn-control{min-width:0;margin:0;container-type:inline-size;padding:16px;border-top:4px solid #087260}
+ .yg-cash-view .dyn-pair .dyn-services{border-top-color:#325f88}
+ .dyn-pair .dyn-services .dyn-grid>div:not(.dyn-warn){background:#edf3fa}
+ .dyn-pair .dyn-control .dyn-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dyn-pair .dyn-control .dyn-grid>div:first-child:nth-last-child(3){grid-column:1/-1}
+ .dyn-pair .dyn-control .dyn-grid b{font-size:clamp(13px,4cqi,18px)}
+ @container (max-width:320px){.dyn-pair .dyn-control .dyn-grid{grid-template-columns:1fr}}
  .yg-cash-view .dyn-control{margin:12px 0 16px;padding:clamp(14px,2vw,24px);border:1px solid #c8ded6;background:white;border-radius:16px;color:#143e35;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
  .dyn-control .dyn-line{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 14px}
  .dyn-control .dyn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:12px 0}
@@ -633,7 +666,7 @@ function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{fu
  .dyn-control summary{cursor:pointer;font-weight:600;padding-top:10px}
  .dyn-control .dyn-rule{border-top:1px solid #d6e4df;padding-top:10px;margin-top:10px}
  `}</style>
- <div className="dyn-line"><span className="dyn-title">APRIL Dayun · Dana kegiatan</span><span>Per {date(asOf)} · Di luar jasa</span></div>
+ <div className="dyn-line"><span className="dyn-title">Dana kegiatan</span><span>Per {date(asOf)}</span></div>
  <div className="dyn-grid">
  <div>Advance donor diterima<b>{money(funds.donor)}</b></div>
  <div>Realisasi dilaporkan<b>{money(used)}</b></div>
@@ -651,7 +684,7 @@ function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{fu
  </section>;
 }
 export default function AprilCashflow({view,children}:{view?:ReturnType<typeof useProjectCash>;children?:ReactNode}={}){
- const [summary,,summaryError]=useAprilData<{activityFunds?:ActivityFunds;settled:boolean;openActivities:number;reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
+ const [summary,,summaryError]=useAprilData<{service?:DayunService;activityFunds?:ActivityFunds;settled:boolean;openActivities:number;reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
  const refundIds=new Map(summary?.refunds??[]);
  const [budget,setBudget,error]=useAprilData<any>('/finance/advances/api/project?id=APRIL&timeline=1','Pembaruan anggaran dan klaim belum berhasil. Periksa data sebelum menggunakan proyeksi.');
  const history=useLiveBankHistory(baselineHistory);
@@ -699,7 +732,10 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  const register=view?.project?.key==='APRIL'?view.project.funds:null;
  return <>
  {view&&(!summaryError&&summary&&funds&&register&&!register.review&&!view.error&&Math.round(funds.balance*100)===register.activities?
- <DayunControl funds={funds} reported={summary.reported} paid={summary.paid} open={summary.openActivities} period={error?undefined:s?.periodTotal} annual={error?undefined:s?.annualActivitiesTotal} asOf={view.asOf} warnings={summary.warnings}/>:
+ <div className="dyn-pair">
+ <DayunControl funds={funds} reported={summary.reported} paid={summary.paid} open={summary.openActivities} period={error?undefined:s?.periodTotal} annual={error?undefined:s?.annualActivitiesTotal} asOf={view.asOf} warnings={summary.warnings}/>
+ {summary.service&&Math.round(summary.service.funds.balance*100)===register.services?<DayunServices service={summary.service} annual={error?undefined:s?.servicesTotal} asOf={view.asOf}/>:<p role="status">Periksa sinkronisasi saldo jasa.</p>}
+ </div>:
  <p role="status">{summaryError||(!view.error&&!summary?'Memeriksa advance kegiatan…':'Periksa sinkronisasi dana kegiatan dengan register sebelum menggunakan angka penyerapan.')}</p>)}
  {children}
  <details className="yg-fold"><summary>Anggaran, UM, KPB dan dokumen APRIL</summary>
