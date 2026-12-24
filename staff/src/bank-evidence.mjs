@@ -592,8 +592,46 @@ export function reconciledMonths(rows,expected=statementMonths){
  return new Set([...byMonth].filter(([key,group])=>group.every(r=>
   [r.incoming,r.outgoing,r.balance].every(Number.isSafeInteger))&&statementDigest(group)===expected.get(key)).map(([key])=>key));
 }
+// Bintaro PDF through Dec 18 (SHA256 d1d9654314f3537e0af611b7bbc4927fc16811cf5ab9644f51f118fcbd98acea).
+// Later rows are outside this statement. Never grant payment approval from these checks.
+function hasReviewToken(text,digest){
+ return (String(text).match(/Rp[0-9.]+|[A-Za-z0-9_-]{16,}/g)||[]).some(v=>createHash('sha256').update(v.replace(/\.$/,'')).digest('hex')===digest);
+}
+function matchesReview(n,r){
+ try{
+  const lines=JSON.parse(n.signature);
+  const sum=i=>lines.reduce((total,line)=>total+sen(line[i]??0),0);
+  return lines.length>0&&new Set(lines.map(line=>line[0])).size===lines.length&&
+   lines.every(([key,date])=>(key===r.id||key.startsWith(r.id+':'))&&date===r.date)&&
+   sum(3)===r.outgoing&&sum(4)===r.incoming;
+ }catch{return false}
+}
+export function decemberEvidence(rows,notes,balanced){
+ const bank=rows.filter(r=>r.account==='BTR'&&r.date?.startsWith('2026-12-'));
+ const period=bank.filter(r=>r.date<='2026-12-18');
+ const partial=new Set(statementDigest(period)==='0a6210049575ec97a6ef809f4f42d0b6e8052990a7ca9969e6b6cc461d81e1d9'?period:[]);
+ const reviewed=new Map();
+ // Manual review 24 Dec against two transfers and the withdrawal with two deposit slips.
+ // Require the original reconciliation note and unique posting in a balanced account.
+ const checks=[
+  ['2026:157','3d4a2a1b97ab88ff3efcb761e65c4f3cbccf82b38ae746b22f34819af00544bd',/Coaching 1/i,'db344feda9a092da3ca3277f330a00da348cca7c83c6a1b202acabcce043ac69','4ddc3148da534458691dd276a86329350b933fa1d7d6c8f359be169489566825','Pengembalian UM Coaching 1'],
+  ['2026:158','8c8e780831a8d4a27238c63a91768131ce8d3b71d130940e4c9a73dc7402cfc8',/GEC Gathering/i,'b8de6e4dbcf72d74c6d9ebc76c27fb083e5b145376076858ad36f70ad2dbffd6','41a770646863b078b444b3529f546988021098260d6e8223dde35ebd5b092c8b','Pengembalian UM GEC Gathering'],
+  ['2026:159','2b2256f11b528bbdd173782685f395554e048bf3e2b4d2885b026b6723a9395a',/699042/,'c5e87f72ab3066775a498f02f8963f63b7e9515b6bbb5e09da7582261b76882a','ee890d24a741ac372da0abde2e919c4bef43a3bb41ea866733864f59c9f0ddde','Cek 699042 · satu penarikan, dua setoran']
+ ];
+ if(balanced)for(const [id,hash,memo,link,detail,label] of checks){
+  const matches=bank.filter(r=>r.id===id||statementDigest([r])===hash);
+  const [r]=matches;
+  if(matches.length!==1||r.id!==id||statementDigest([r])!==hash||!memo.test(r.description)||r.status!=='Cocok dengan jurnal')continue;
+  const history=notes.filter(n=>n.bankId===id);
+  if(history.some(n=>matchesReview(n,r)&&hasReviewToken(n.text,link)&&hasReviewToken(n.text,detail))&&history.every(n=>!/(batal|cabut|salah|tidak cocok)/i.test(n.text)))reviewed.set(r,label);
+ }
+ return {partial,reviewed};
+}
 export async function attachReviews(env,report,owner){
  const months=reconciledMonths(report.rows);
+ const notes=report.rows.some(r=>r.account==='BTR'&&/^2026:15[789]$/.test(r.id))?
+  (await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' AND json_extract(setting_value,'$.bankId') IN ('2026:157','2026:158','2026:159')").all()).results.map(x=>JSON.parse(x.setting_value)):[];
+ const dec=decemberEvidence(report.rows,notes,report.checks.BTR===0);
  const saved=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'bank_verify_v1:*'").all();
  const byId=new Map(saved.results.map(x=>{const t=JSON.parse(x.setting_value);return [t.account+':'+t.id,t]}));
  for(const r of report.rows){
@@ -604,11 +642,12 @@ export async function attachReviews(env,report,owner){
   const result=t.result||{status:'Menunggu pemeriksaan otomatis'};
   const ok=r.status==='Cocok dengan jurnal'&&report.checks[r.account]===0;
   const monthly=r.account==='BTR'&&months.has(r.date.slice(0,7));
-  const statement=monthly||result.statementRows===1||!!result.verified;
+  const partial=dec.partial.has(r),reviewed=dec.reviewed.get(r);
+  const statement=partial||monthly||result.statementRows===1||!!result.verified;
   const receipt=!!result.receiptMatch;
   const confirmed=!!((result.verified||receipt)&&ok&&!result.errors?.length);
   r.review={status:result.errors?.length?'Pencarian belum lengkap':(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
-   confirmed,statement,monthly,receipt,candidateCount:result.candidateCount??result.hits?.length??0,
+   confirmed,statement,monthly,partial,reviewed,receipt,candidateCount:result.candidateCount??result.hits?.length??0,
    recheck:!!(t.checked&&!confirmed&&!result.verified&&!receipt&&!(t.reviewVersion>=2)),hits:owner?result.hits:undefined};
  }
  return report;

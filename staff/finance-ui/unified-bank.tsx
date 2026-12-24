@@ -1,12 +1,14 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
-type Review={monthly?:boolean,statement?:boolean,receipt?:boolean,recheck?:boolean,candidateCount?:number,gmail?:string,status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string,name?:string,reading?:string}[]};
+type Review={partial?:boolean,reviewed?:string,monthly?:boolean,statement?:boolean,receipt?:boolean,recheck?:boolean,candidateCount?:number,gmail?:string,status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string,name?:string,reading?:string}[]};
 function Evidence({item}:{item:Review|undefined}){
  if(!item)return null;
  return <details className="yg-proof" data-ok={!!item.confirmed}>
-  <summary>{item.status}</summary>
+  <summary>{item.reviewed?'Bukti bank diperiksa manual':item.partial?'Rekening koran cocok':item.status}</summary>
+  {(item.reviewed||item.partial)&&<p>Pemeriksaan otomatis · {item.status}</p>}
   {item.recheck&&<p>Pemeriksaan ulang terjadwal</p>}
-  {item.statement&&<p>{item.monthly?'Cocok dengan rekening koran Bintaro yang diperiksa 24 Des 2026 · tanggal, jam, debit, kredit dan saldo sebulan penuh':'Baris rekening koran cocok'}</p>}
+  {item.statement&&<p>{item.partial?'Rekening koran Bintaro 1–18 Des 2026 · delapan mutasi cocok':item.monthly?'Cocok dengan rekening koran Bintaro yang diperiksa 24 Des 2026 · tanggal, jam, debit, kredit dan saldo sebulan penuh':'Baris rekening koran cocok'}</p>}
+  {item.reviewed&&<p>Bukti bank diperiksa manual 24 Des 2026 · {item.reviewed}</p>}
   {item.receipt&&<p>Struk terverifikasi</p>}
   {(item.candidateCount??0)>5&&<p>Menampilkan 5 dari {item.candidateCount} kandidat. Periksa dokumen lainnya.</p>}
   <small>{item.checked?new Date(item.checked).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB':'Antrean berjalan setiap 5 menit.'}</small>
@@ -78,7 +80,7 @@ export default function UnifiedBank(){
  const passed=scope.filter(r=>r.review?.confirmed).length;
  const priority=(r:Row)=>!!r.review?.checked&&!r.review.confirmed&&
   (!!r.review.errors?.length||/belum cocok|referensi|kode proyek|berubah|belum lengkap/i.test(r.review.status)||r.status!=='Cocok dengan jurnal'||checks[r.account]!==0);
- const uncovered=(r:Row)=>!r.review?.statement&&!r.review?.receipt;
+ const uncovered=(r:Row)=>!r.review?.statement&&!r.review?.receipt&&!r.review?.reviewed;
  const fits=(r:Row)=>proof==='uncovered'?uncovered(r):proof==='priority'?priority(r):proof==='queue'?!r.review?.checked:!!r.review&&(proof==='new'||(!!r.review.checked&&(proof==='done')===!!r.review.confirmed));
  const rows=period.filter(r=>(tab!=='TR'||r.pair)&&!(both&&r.pair&&r.incoming)&&
   (!proof||fits(r)||!!(both&&other(r)&&fits(other(r)!)))&&
@@ -116,12 +118,13 @@ export default function UnifiedBank(){
  <div className="yg-audit-counts">
  <span>Jurnal cocok <b>{scope.filter(r=>r.status==='Cocok dengan jurnal').length}</b></span>
  <span>Rekening koran cocok <b>{scope.filter(r=>r.review?.statement).length}</b></span>
+ <span>Bukti bank diperiksa manual <b>{scope.filter(r=>r.review?.reviewed).length}</b></span>
  <span>Struk cocok <b>{scope.filter(r=>r.review?.receipt).length}</b></span>
  <span>Periksa ulang terjadwal <b>{scope.filter(r=>r.review?.recheck).length}</b></span>
  </div>
  <small>Kecocokan rekening koran memeriksa aliran dana. Bukti pengeluaran dan persetujuan diperiksa terpisah. Satu mutasi dapat masuk beberapa kategori.</small>
  <nav className="yg-proof-actions"  aria-label="Bukti mutasi">
- {Object.entries({'':'Semua mutasi',new:'Pemeriksaan otomatis',queue:'Mengantre',uncovered:'Tanpa kecocokan bank atau struk ('+scope.filter(uncovered).length+')',priority:'Prioritas ('+scope.filter(priority).length+')',pending:'Perlu dicek',done:'Bukti dan jurnal cocok'}).map(([key,label])=><button type="button" key={key} aria-pressed={proof===key} onClick={()=>setProof(key)}>{label}</button>)}
+ {Object.entries({'':'Semua mutasi',new:'Pemeriksaan otomatis',queue:'Mengantre',uncovered:'Belum cocok dengan bukti bank ('+scope.filter(uncovered).length+')',priority:'Prioritas ('+scope.filter(priority).length+')',pending:'Perlu dicek',done:'Bukti dan jurnal cocok'}).map(([key,label])=><button type="button" key={key} aria-pressed={proof===key} onClick={()=>setProof(key)}>{label}</button>)}
  <button type="button" onClick={()=>{setProof('');from('');to('');check('');pick('');type('');search('')}}>Atur ulang filter</button>
  </nav>
  {canInspect&&<details><summary>Gmail Direktur · akses baca</summary><p>Google akan meminta akses baca Gmail. Finance mencari lampiran dengan referensi mutasi dan membaca gambar bukti melalui Cloudflare AI. Pencarian tidak mengirim email atau membuat jurnal.</p><a href="https://staff.yayasangambut.org/bank-gmail-connect">Hubungkan Gmail untuk Cari Bukti</a></details>}
