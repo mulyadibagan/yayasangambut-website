@@ -5,7 +5,7 @@ import {aprilCash, aprilFunding} from '../finance-ui/april-cash-policy.js';
 import {historyKey} from './finance-bank-import.mjs';
 import {loadBudget} from './project-budget.mjs';
 import {loadAprilClaim} from './april-activity-claims.mjs';
-import {aprilCashAccess} from './finance-access.mjs';
+import {aprilCashAccess,financeDashboardAccess} from './finance-access.mjs';
 import {fail} from './core.mjs';
 
 const currency = new Intl.NumberFormat('id-ID', {style:'currency', currency:'IDR', maximumFractionDigits:0});
@@ -23,6 +23,23 @@ export function aprilCashView(history) {
     return {date:row.dateIssue?'Perlu verifikasi':safeDate(row.date), funding, credit:row.credit, debit:row.debit};
   }).reverse();
   return {groups, rows};
+}
+
+// The main dashboard owns project selection. A restricted account must
+// never load dashboard data, even briefly, while choosing a project.
+export function projectCashMenu(req,user){
+  if(!aprilCashAccess(user))fail(403,'Tidak ada akses kas proyek.');
+  if(req.method!=='GET')fail(405,'Metode tidak didukung.');
+  const headers={'Cache-Control':'private, no-store'};
+  if(financeDashboardAccess(user))return new Response(null,{status:302,headers:{...headers,Location:'/finance/#kas-proyek'}});
+  return new Response(`<!doctype html><html lang="id"><head><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1"><title>Arus Kas Proyek · YG Finance</title>
+  <link rel="stylesheet" href="/advances.css"><link rel="stylesheet" href="/april-project-cash.css?v=20261224d"></head>
+  <body class="april-project-cash"><header><a class="brand" href="/">Yayasan Gambut</a>
+  <nav><a href="/finance/advances">UM &amp; PJUM</a><a href="/">Portal staf</a></nav></header>
+  <main><h1>Arus Kas Proyek</h1><section class="panel"><h2>Proyek Anda</h2>
+  <div class="jump"><a href="/finance/projects/april/cash">APRIL Dayun</a></div></section></main></body></html>`,
+  {headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 }
 
 export async function aprilProjectCashRoute(req, env, user) {
@@ -105,10 +122,10 @@ export async function aprilProjectCashRoute(req, env, user) {
     <title>Kas Proyek APRIL Dayun · YG Finance</title><link rel="stylesheet" href="/advances.css">
     <link rel="stylesheet" href="/april-project-cash.css?v=20261224d"></head><body class="april-project-cash">
     <header><a class="brand" href="/">Yayasan Gambut</a><nav><a href="/">Portal staf</a>
-    <a href="/finance">Keuangan YG</a></nav></header>
+    <a href="/finance/projects">Arus Kas Proyek</a></nav></header>
     <main>
     <div class="cash-title"><h1>Kas proyek APRIL Dayun</h1>
-    <a class="ledger" href="/finance/journal?view=buku-besar&amp;proyek=APRIL">Buku besar APRIL ↗</a></div>
+    ${financeDashboardAccess(user)?'<a class="ledger" href="/finance/journal?view=buku-besar&amp;proyek=APRIL">Buku besar APRIL ↗</a>':''}</div>
     <div class="jump" role="navigation" aria-label="Bagian arus kas"><a href="#saldo">Saldo</a><a href="#mutasi">Mutasi bank</a><a href="#laporan">UM &amp; KPB</a>${budget?'<a href="#serapan">Serapan klaim</a>':''}</div>
     <section id="saldo" class="hero"><div><h2>Saldo kas proyek</h2><strong>${money(total)}</strong>
     <p>Berdasarkan ${rows.length} mutasi bank</p></div>
