@@ -1,5 +1,5 @@
 'use client';
-import {ledgerProjectCode,previewReport,cashControl,cashCSV,portfolioCSV,activityProblem,activityCSV} from './cash-control.js';
+import {statement,renderReport,ledgerProjectCode,previewReport,cashControl,cashCSV,portfolioCSV,activityProblem,activityCSV} from './cash-control.js';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
@@ -223,6 +223,27 @@ const pct=(a:number,b:number|null)=>b&&b>0?format.format(a*100/b)+'%':'—';
 const stage={review:'Pemeriksaan',director:'Persetujuan Direktur',ready:'Siap cair'};
 function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:boolean}){
  const [result,set]=useState<Analysis|null>(null);
+ const [printing,printBusy]=useState(false);
+ const [notice,notify]=useState('');
+ async function printProject(kind:'financial'|'donor'){
+  if(printing||stale)return;
+  const page=window.open('','_blank');
+  if(!page){notify('Izinkan jendela baru untuk cetak.');return;}
+  page.opener=null;
+  page.document.body.textContent='Mencocokkan jurnal dan buku besar…';
+  printBusy(true);notify('');
+  try{
+   const res=await fetch('/finance/bank/api?view=project-activity&project='+encodeURIComponent(project.key)+'&print=1',{cache:'no-store'});
+   if(!res.ok)throw Error('Gagal memuat jurnal.');
+   const fresh=await res.json();
+   const view=statement(kind,project,asOf,fresh);
+   if(page.closed)return;
+   page.document.body.textContent='';
+   renderReport(page.document,view);
+  }catch(e){
+   page.close();notify(e instanceof Error?e.message:'Periksa kembali sumber laporan.');
+  }finally{printBusy(false);}
+ }
  const [failed,fail]=useState(false);
  const {key,balance}=project;
  const net=projectBalance(project);
@@ -289,6 +310,11 @@ function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:b
    <div>Proyeksi tambahan talangan<b>{money(d.extra)}</b></div>
   </div>
   {!!d.reserved&&<p>UM yang sudah cair telah mengurangi kas sebesar {money(d.reserved)}. Menunggu PJUM. Pemeriksaan dokumen tetap terpisah.</p>}
+  <div>
+   <button type="button" disabled={printing||stale} onClick={()=>printProject('donor')}>Cetak laporan donor</button>{' '}
+   <button type="button" disabled={printing||stale} onClick={()=>printProject('financial')}>Cetak laporan keuangan</button>
+   {notice&&<p role="alert">{notice}</p>}
+  </div>
   <details><summary>Penyerapan per kode kegiatan · {d.rows.length} pos</summary>
    {d.claimed?.map(c=><p key={c.source}><a href={'/finance/advances/claims/'+c.id+'#rincian'}>KPB {c.number}</a> · {money(c.amount)} · {c.source}</p>)}
    <button type="button" onClick={exportDraft} disabled={!!reason}>Ekspor draf anggaran dan realisasi (CSV)</button>

@@ -140,7 +140,7 @@ export function renderReport(doc,view){
  button.onclick=()=>doc.defaultView.print();
  add(top,'strong','YAYASAN GAMBUT');
  add(top,'h1',view.title);
- add(top,'div','Per '+view.asOf+' · Rupiah (IDR)');
+ add(top,'div',(view.asOf.includes(' s.d. ')?'':'Per ')+view.asOf+' · Rupiah (IDR)');
  for(const note of view.notes)add(doc.body,'p',note);
  const table=add(doc.body,'table'),header=add(add(table,'thead'),'tr');
  for(const col of view.header)add(header,'th',col).scope='col';
@@ -161,4 +161,48 @@ export function previewReport(kind,data,asOf,activity=null){
  if(!page){window.alert('Izinkan jendela baru untuk pratinjau laporan.');return;}
  page.opener=null;
  renderReport(page.document,view);
+}
+
+export function statement(kind,p,asOf,d){
+ const l=d.ledger;
+ const position=[p.opening,p.internal??0,p.closeout??0,p.fundingPosition?.outstanding??0];
+ if(!cashControl(p).ready||!asOf||asOf!==d.asOf||p.key!==d.key||p.balance!==d.balance||
+    JSON.stringify(position)!==JSON.stringify(d.position))throw Error('Muat ulang posisi kas proyek.');
+ if(!l?.accounts.length)throw Error('Periksa jurnal yang kosong, tidak lengkap atau berulang.');
+ const bank=new Map(l.bank.map(r=>[r.id,r]));
+ if(bank.size!==l.bank.length||bank.size!==p.rows.length||p.rows.some(r=>{
+  const b=bank.get(r.id);
+  return !b||r.date!==b.date||r.amount!==b.amount;
+ }))throw Error('Referensi, tanggal atau nilai mutasi berbeda dari buku besar.');
+ const sum=(side,re)=>l.accounts.reduce((n,a)=>n+(re.test(a.name)?a[side]:0),0);
+ const debit=sum('debit',/.*/),credit=sum('credit',/.*/),cash=/^1102\b/;
+ if(!Number.isSafeInteger(debit)||debit!==credit||sum('debit',cash)!==p.incoming||sum('credit',cash)!==p.outgoing)
+  throw Error('Total buku besar dan arus bank belum cocok.');
+ const amount=n=>(n/100).toFixed(2).replace('.',',');
+ const rp=n=>'Rp'+amount(n).replace(/\B(?=(\d{3})+,)/g,'.');
+ const title=p.key==='APRIL'?'APRIL Dayun':p.key;
+ const period='1 Januari '+asOf.slice(0,4)+' s.d. '+asOf;
+ if(kind==='financial'){
+  const rows=l.accounts.map(a=>[a.name,amount(a.debit),amount(a.credit),amount(a.debit-a.credit)]);
+  rows.push(['TOTAL',amount(debit),amount(credit),amount(0)]);
+  return {title:'Laporan keuangan proyek · '+title,asOf:period,numbers:1,
+   header:['Akun buku besar','Debit','Kredit','Perubahan (D − K)'],rows,notes:[
+    'Saldo awal '+rp(p.opening)+' · Masuk '+rp(p.incoming)+' · Keluar '+rp(p.outgoing)+' · Alokasi internal '+rp(position[1])+' · Penutupan '+rp(position[2]),
+    'Saldo register '+rp(p.balance)+' · Talangan di luar register '+rp(position[3])+' · Posisi bersih '+rp(p.balance-position[3]),
+    p.rows.length+' mutasi cocok dengan jurnal bank. Tabel menunjukkan pergerakan akun selama periode laporan.']};
+ }
+ const problem=activityProblem(p,asOf,d);
+ if(problem)throw Error(problem);
+ if(d.historical||d.review||d.warnings?.some(w=>w!=='Ada transaksi ambigu di antrean Finance. Periksa sebelum pencairan.')||d.rows.some(r=>r.reported+(r.kpb??0)>r.budget))throw Error('Tinjau laporan historis, PJUM atau peringatan kegiatan sebelum cetak donor.');
+ const expense=/^5\d+\b/,actual=sum('debit',expense)-sum('credit',expense);
+ if(actual!==d.reported+d.kpb)throw Error('Selisih realisasi dengan beban buku besar '+rp(d.reported+d.kpb-actual)+'.');
+ const line=r=>{
+  const paid=r.kpb??0,total=r.reported+paid;
+  return [amount(r.budget),amount(r.reported),amount(paid),amount(total),amount(r.budget-total)];
+ };
+ return {title:'Laporan realisasi anggaran · '+title,asOf:period,numbers:2,
+  header:['Kode','Kegiatan','Anggaran','Pertanggungjawaban disetujui','Klaim dibayar','Realisasi','Sisa anggaran'],
+  rows:[...d.rows.map(r=>[r.code,r.name,...line(r)]),['TOTAL','',...line(d)]],
+  notes:['Anggaran '+rp(d.budget)+' · Realisasi '+rp(actual)+' · Sisa anggaran '+rp(d.budget-actual),
+   'Uang muka yang belum dipertanggungjawabkan tidak termasuk dalam realisasi.']};
 }
