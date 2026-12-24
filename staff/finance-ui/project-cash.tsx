@@ -2,7 +2,9 @@
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
-type Project={key:string;opening:number;incoming:number;outgoing:number;internal:number;closeout:number;balance:number;matched:boolean;rows:Entry[];fundingPosition?:{outstanding:number;net:number};managementBudget?:{budget:number;allocated:number;remaining:number}};
+type Project={key:string;
+ funds?:{activities:number;services:number;advance:number;review:boolean;pending:number};
+ fundHistory?:{date:string;stage:string;amount:number;source:string}[];opening:number;incoming:number;outgoing:number;internal:number;closeout:number;balance:number;matched:boolean;rows:Entry[];fundingPosition?:{outstanding:number;net:number};managementBudget?:{budget:number;allocated:number;remaining:number}};
 const projectBalance=(p:Project)=>p.fundingPosition?.net??p.balance;
 type Report={asOf:string;projects:Project[]};
 const format=new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -90,6 +92,9 @@ export function ProjectCash({state}:{state:State}){
  if(!p)return error?<p role="alert">Lembar Kas belum dapat dimuat. Periksa tanggal arsip. Informasi di bawah berasal dari arsip.</p>:!asOf?<p className="yg-cash-loading" role="status">Memuat saldo dari Lembar Kas…</p>:<p role="status">Arsip proyek · Saldo terkini tidak tersedia untuk periode ini.</p>;
  const difference=p.opening+p.incoming-p.outgoing+(p.internal||0)-(p.closeout||0)-p.balance;
  const incoming=p.rows.filter(r=>r.amount>0);
+ const support=Math.max(0,-p.balance,p.funds?.advance??0);
+ const outstanding=support+(p.fundingPosition?.outstanding??0);
+ const code=encodeURIComponent(p.key);
  const metrics:[string,number][]=[['Saldo awal',p.opening],['Dana masuk',p.incoming],['Dana keluar',-p.outgoing]];
  metrics.push(['Alokasi internal bersih',p.internal||0]);
  if(p.closeout)metrics.push(['Dipindahkan ke saving umum',-p.closeout]);
@@ -97,6 +102,24 @@ export function ProjectCash({state}:{state:State}){
   <div className="cash-title yg-balance"><div><h3>{name}{p.closeout>0&&p.balance===0&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>Saldo proyek</small><strong>{money(projectBalance(p))}</strong></div></div>
   {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
   <div className="cash-metrics yg-totals">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
+  <section aria-label="Posisi dana dan talangan" style={{borderBlock:'1px solid #ceded7',paddingBlock:12,marginBlock:12}}>
+   <h4>Kas tersedia dan talangan</h4>
+   <div className="cash-metrics yg-totals">
+    {p.funds&&<><div>Dana jasa<b>{money(p.funds.services)}</b></div><div>Dana kegiatan sebelum talangan<b>{money(p.funds.activities)}</b></div></>}
+    <div>Talangan Saving Umum YG<b>{money(outstanding)}</b></div>
+    <div>Kas tersedia setelah talangan<b>{money(p.balance+support)}</b></div>
+   </div>
+   {p.funds?.review&&<p role="alert">Periksa klasifikasi mutasi APRIL sebelum memakai saldo per dana.</p>}
+   {p.funds&&<p>Dana kegiatan tersedia {money(Math.max(0,p.funds.activities))}. Talangan internal tidak mengubah saldo bank. Dana jasa tetap terpisah.</p>}
+   {!!p.fundHistory?.length&&<details><summary>Riwayat talangan dan pengembalian</summary>
+    {p.fundHistory.map(e=><p key={e.source}>{date(e.date)} · {e.stage} · {money(e.amount)}</p>)}</details>}
+   <nav aria-label="Pembukuan proyek" style={{display:'flex',flexWrap:'wrap',gap:14}}>
+    <a href={'/finance/advances?project='+code}>UM dan PJUM</a>
+    <a href={'/finance/journal?view=jurnal&proyek='+code}>Jurnal proyek</a>
+    <a href={'/finance/journal?view=buku-besar&proyek='+code}>Buku besar</a>
+    <a href="/finance/closing-2026#rincian-general">Saving umum</a>
+   </nav>
+  </section>
   <ActivityPanel project={p} asOf={asOf}/>
   {p.fundingPosition&&<details><summary>Rincian saldo proyek dan talangan</summary>
    <div className="cash-metrics"><div>Saldo register<b>{money(p.balance)}</b></div>

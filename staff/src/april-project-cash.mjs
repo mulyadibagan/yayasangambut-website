@@ -1,3 +1,4 @@
+import {dayunFunds} from './fund-advance.mjs';
 import {reconcileApril} from './april-reconciliation.mjs';
 import {officialAdvanceNumber,lastOriginalAdvanceSequence} from './finance-integration.mjs';
 import {aprilCash, aprilFunding} from '../finance-ui/april-cash-policy.js';
@@ -33,6 +34,7 @@ export async function aprilProjectCashRoute(req, env, user) {
   ]);
   if (!register) fail(503,'Register kas proyek belum tersedia.');
   const history=JSON.parse(register.setting_value);
+  const funds=dayunFunds(history);
   const claim = await loadAprilClaim(env,budget);
   const claimed = claim?.items.reduce((sum,row)=>sum+row.amount,0)??0;
   const [requests,kpb,postings,cheque]=await env.DB.batch([
@@ -114,6 +116,11 @@ export async function aprilProjectCashRoute(req, env, user) {
     <div class="grid funds">${Object.entries(groups).filter(([key])=>key!=='pending'||rows.some(r=>r.funding===key)).map(([key,g])=>`
     <article class="panel"><h2>${labels[key]}</h2><strong>${money(g.balance)}</strong>
     <dl>${[['Pencairan donor',g.donor],['Pengembalian UM',g.refund],...(g.other?[['Masuk lainnya',g.other]]:[]),['Pengeluaran',g.out]].map(([l,v])=>'<div><dt>'+l+'</dt><dd>'+money(v)+'</dd></div>').join('')}</dl></article>`).join('')}</div>
+    <section class="panel"><h2>Talangan Saving Umum YG</h2>
+    <strong>${money(funds.advance/100)}</strong>
+    <p>Saldo proyek tetap mengikuti bank. Penerimaan pada dana yang defisit mengembalikan talangan secara otomatis.</p>
+    ${funds.review?'<p role="alert">Periksa mutasi yang belum terklasifikasi.</p>':''}
+    <a href="/finance/journal?view=buku-besar&amp;proyek=APRIL">Buku besar APRIL</a></section>
     <h2>Pelaporan dan penggantian biaya</h2>
     <div class="grid metrics">
     <article class="panel"><h3>UM belum dilaporkan</h3><strong>${money(sum(open,a=>a.total))}</strong><p>${open.length} UM termasuk draf dan revisi</p></article>

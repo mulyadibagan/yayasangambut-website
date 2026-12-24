@@ -649,10 +649,10 @@ export default function AprilCashflow(){
  const detail=metrics.find(metric=>metric.label===selected);
  return <>
  <p className="yg-meta">{s?'Periode kontrak '+date(s.contractStart)+' – '+date(s.contractEnd):'APRIL Dayun'}</p>
- <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Ringkasan kas proyek</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
+ <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Register dan bukti APRIL</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
  <section className="dossier-rollforward yg-funds">
  <p>Penerimaan donor {money(cash.rows.reduce((n:number,r:AprilBankRow)=>n+(aprilCreditKind(r,refundIds)==='donor'?r.credit:0),0)/100)} · Pengembalian UM {money(cash.rows.reduce((n:number,r:AprilBankRow)=>n+(aprilCreditKind(r,refundIds)==='refund'?r.credit:0),0)/100)}.</p>
- <div className="dossier-rollforward-head"><h3>Saldo dan mutasi per dana</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
+ <div className="dossier-rollforward-head"><h3>Rincian mutasi per dana</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
  <div key={metric.label}><dt>{metric.label}</dt><dd><button className="april-metric-value" type="button" aria-label={`Rincian ${metric.label}`} aria-expanded={selected===metric.label} onClick={()=>setSelected(selected===metric.label?null:metric.label)}>
  {money(metric.amount/100)}</button></dd></div>
  )}</dl>
