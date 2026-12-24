@@ -256,3 +256,20 @@ test('archive pair preserves both ink groups and rejects ambiguous segmentation'
  ink(890,56,2,2);assert.deepEqual(view(),pair);
  ink(884,9,10,20);assert.equal(view(),null);
 });
+
+test('paired OCR preserves original and separated views without modifying input',async()=>{
+ const {archivePair,pairedView}=await import('../src/pjum-evidence.mjs');
+ const width=800,height=1400,data=new Uint8Array(width*height*4).fill(255);
+ for(let y=8;y<26;y++)for(const x of [680,695])data.fill(0,(y*width+x)*4,(y*width+x+9)*4);
+ const src={width,height,data},copy=data.slice(),pair=archivePair(src),view=pairedView(src,pair);
+ assert.ok(view.height>pair.height);
+ const offset=(view.height-pair.height)*view.width*4;
+ assert.ok(view.data.subarray(0,offset).includes(0));
+ assert.ok(view.data.subarray(offset).includes(0));
+ assert.deepEqual(data,copy);
+});
+test('conflicting printed signature cannot replace the labelled beneficiary',async()=>{
+ const env={AI:{run:async()=>({response:{document_type:'receipt',paid_to:'Contoh A',signed_name:'Contoh B',amount:10000,currency:'IDR'}})}};
+ const r=await scanReceipt(env,new Uint8Array([255,216,255]),'image/jpeg',1);
+ assert.equal(r.recipient,'Contoh A');assert.equal(r.recipient_conflict,true);
+});
