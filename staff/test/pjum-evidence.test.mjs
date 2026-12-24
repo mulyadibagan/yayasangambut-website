@@ -231,3 +231,13 @@ test('number crop ignores detached scanner dust but keeps substantial lower ink'
  ink(737,54,8,8);
  assert.notDeepEqual(crop(),clean);
 });
+
+test('wide rental requires independent totals and rejects an unconfirmed tariff',async()=>{
+ const {parseReading}=await import('../src/pjum-evidence.mjs');
+ const v={document_type:'rental',currency:'IDR',unit_price:'125000',units:'3',jumlah:'375000',paid_total:'375000'};
+ assert.equal(parseReading(v,true).amount,375000);
+ assert.equal(parseReading({...v,paid_total:null,amount:'125000'},true).amount,null);
+ assert.equal(parseReading({...v,jumlah:'125000'},true).amount,null);
+ assert.equal(parseReading({...v,units:null,jumlah:'125000',paid_total:'125000'},true).amount,null);
+ assert.equal(parseReading({...v,units:'1',jumlah:'125000',paid_total:'125000'},true).amount,125000);
+});
