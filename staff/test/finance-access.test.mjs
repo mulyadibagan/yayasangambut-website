@@ -112,7 +112,12 @@ test('Zamharir and Rafi enter their UM and PJUM workflow with limited finance ac
   assert.equal(landing.headers.get('location'),origin+'/finance/advances');
   const page=await worker.fetch(request('/finance/advances'),e);
   assert.equal(page.status,200);
-  assert.match(await page.text(),/Proyek APRIL Dayun/);
+  const menu=await page.text();
+  assert.ok(menu.includes('href="/finance/projects">Arus Kas Proyek</a>'));
+  assert.ok(!menu.includes('/finance/projects/april/cash'));
+  const selection=await worker.fetch(request('/finance/projects'),e);
+  assert.equal(selection.status,200);
+  assert.ok((await selection.text()).includes('href="/finance/projects/april/cash">APRIL Dayun</a>'));
   const own=await worker.fetch(request('/finance/advances/api/me'),e);
   assert.equal(own.status,200);
   const access=await own.json();
