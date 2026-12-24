@@ -115,19 +115,20 @@ function PayrollCoverage({funds,general,staff,month}:{funds:number,general:numbe
     last=dateLabel(date);
     count++;
   }
-  return <section className="salary-planning-card" aria-label="Proyeksi penggajian">
+  return <section className="salary-planning-card yg-runway" aria-label="Proyeksi penggajian">
     <header><div><h3>Dana tersedia untuk gaji</h3></div>
     <strong>{valid?(count?"Cukup sampai "+last:"Belum cukup untuk "+dateLabel(start)):"Menunggu data gaji dan saldo"}</strong></header>
     <p>Kas umum minimum <b>Rp300.000.000</b> · Dapat digunakan untuk gaji <b>{idr(Math.max(0,general-300000000))}</b></p>
     {general<300000000&&<p role="alert">Kas umum di bawah batas sebesar {idr(300000000-general)}. Simulasi hanya memakai saving gaji.</p>}
     {valid&&<div className="salary-planning-grid">
-      <div><span>Periode terdanai</span><strong>{count} bulan penuh</strong></div>
+      <div><span>Periode terdanai</span><strong>{count} bulan penuh</strong>
+        <span className="yg-months" aria-hidden="true">{Array.from({length:12},(_,i)=><i key={i} data-funded={i<count}/>)}</span><small>12 bulan pertama</small></div>
       <div><span>Dana sebelum THR dan kewajiban</span><strong>{idr(funds)}</strong></div>
       <div><span>Cadangan THR berikutnya</span><strong>{idr(thrReserve)}</strong>{thrDates.length>0&&<small>{thrDates.map(formatDate).join(", ")}</small>}</div>
       <div><span>Sisa dana</span><strong>{idr(Math.max(0,remaining))}</strong></div>
-      {shortfall>0&&<div><span>Kekurangan bulan berikutnya</span><strong>{idr(shortfall)}</strong></div>}
+      {shortfall>0&&<div className="yg-shortfall"><span>Kekurangan bulan berikutnya</span><strong>{idr(shortfall)}</strong></div>}
     </div>}
-    <small>Proyeksi memakai saving gaji dan kelebihan kas umum di atas Rp300 juta. THR dan kewajiban lain dikurangi satu kali. Penerimaan yang masih ditunggu dan dana kegiatan proyek dikecualikan.</small>
+    <details><summary>Dasar simulasi</summary><small>Proyeksi memakai saving gaji dan kelebihan kas umum di atas Rp300 juta. THR dan kewajiban lain dikurangi satu kali. Penerimaan yang masih ditunggu dan dana kegiatan proyek dikecualikan.</small></details>
     {review&&<p>Cadangan sementara memakai satu bulan upah untuk staf dengan data THR yang perlu diperiksa.</p>}
     <details><summary>Asumsi penggajian dan rincian THR</summary>
       <p>Gaji dijadwalkan setiap tanggal 28. THR dijadwalkan pada tanggal 28 bulan sebelum hari raya atau lebih awal agar memenuhi tenggat H-7. Bila tersedia, bulan efektif gaji dipakai sebagai perkiraan awal masa kerja. Sesuaikan bila bulan efektif berasal dari perubahan gaji. Periksa tanggal mulai kerja berkelanjutan, hari raya masing-masing staf, dan ketentuan kontrak. Dasar THR memakai upah tanpa tunjangan atau upah pokok ditambah tunjangan tetap. Nilai di bawah merupakan THR sebelum pajak.</p>

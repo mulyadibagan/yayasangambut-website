@@ -98,3 +98,28 @@ table[data-salary-summary] :is(th,td):not(:first-child){text-align:right}
  body:has(.yg-finance-tools) :is(input:not([type=checkbox],[type=radio]),select,textarea){font-size:16px;max-width:100%;box-sizing:border-box}
  .yg-mutations .yg-proof-actions button{flex:1 1 130px}
 }
+
+/* Gaji Tim: balances, evidence and coverage */
+.yg-staff-ledger,.yg-runway{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
+.yg-staff-ledger{margin:12px 0;background:white;border:1px solid #d4dfe6;border-radius:10px;color:#182f46}
+.yg-staff-ledger summary,.yg-runway summary{cursor:pointer;font-weight:600}
+.yg-staff-ledger summary{padding:12px 16px}
+.yg-staff-ledger>summary span{font-size:12px;color:#52667a;margin-left:10px}
+.yg-staff-item{padding:0 16px 6px;border-top:1px solid #e2e8ee}
+.yg-staff-item summary{display:grid;grid-template-columns:1fr auto auto;gap:8px;padding:12px 0 6px}
+.yg-staff-item summary:after{content:'+'}
+.yg-staff-item[open] summary:after{content:'−'}
+.yg-staff-item summary small{grid-row:2;grid-column:1/-1;color:#983509}
+.yg-staff-item [data-deficit=true]{color:#a62132}
+.yg-staff-item dl,.yg-runway .salary-planning-grid{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))!important;gap:10px!important}
+.yg-staff-item dl>div,.yg-runway .salary-planning-grid>div{background:#f3f6fa;padding:12px;border-radius:8px;min-width:0}
+.yg-staff-item dt,.yg-runway .salary-planning-grid>div>span{font-size:12px;color:#42556b}
+.yg-staff-item dd,.yg-runway .salary-planning-grid strong{display:block;margin:6px 0 0;font-size:16px;color:#142d47;font-weight:700}
+.yg-runway .salary-planning-grid .yg-shortfall{background:#fff1e7}
+.yg-runway .yg-shortfall strong{color:#9a3616}
+.yg-runway .yg-months{display:flex;gap:3px;margin:8px 0 3px}
+.yg-months i{flex:1;height:8px;background:#c6d1db;border-radius:2px}
+.yg-months i[data-funded=true]{background:#205992}
+.yg-runway>details{margin-top:12px}
+.yg-runway>details>summary{padding:8px 0}
+@media(max-width:560px){.yg-staff-ledger>summary span{display:block;margin:4px 0 0}.yg-staff-item summary{grid-template-columns:1fr auto}.yg-staff-item summary b{grid-column:1;grid-row:2}.yg-staff-item summary small{grid-row:3}.yg-staff-item summary:after{grid-column:2;grid-row:1}}
