@@ -40,12 +40,17 @@ if(!/^[a-f0-9]{32}$/i.test(account||'')||!/^[-a-f0-9]{36}$/i.test(database||''))
 const base=`https://api.cloudflare.com/client/v4/accounts/${account}`;
 async function cf(path,init={}){const r=await fetch(base+path,{...init,headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,...init.headers}});const body=await r.json();if(!r.ok||!body.success)throw Error('Finance Cloudflare operation failed ('+r.status+'): '+JSON.stringify(body.errors));return body.result;}
 const db=await cf('/d1/database/'+database);if(db.name!=='yg-staff')throw Error('Wrong finance database.');
-const query=async(sql,params=[])=>cf(`/d1/database/${database}/query`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sql,params})});
-await query('CREATE TABLE IF NOT EXISTS yg_finance_migrations (id TEXT PRIMARY KEY, source_hash TEXT NOT NULL, completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+const routine=process.env.YG_ROUTINE==='1';
+const query=async(sql,params=[])=>{
+ if(routine&&!/^\s*SELECT\b/i.test(sql))throw Error('Routine release cannot write to D1');
+ return cf(`/d1/database/${database}/query`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sql,params})});
+};
+if(!routine)await query('CREATE TABLE IF NOT EXISTS yg_finance_migrations (id TEXT PRIMARY KEY, source_hash TEXT NOT NULL, completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
 const snapshot=await readFile(root+'/private/database.json');
 const tables=JSON.parse(snapshot),digest=createHash('sha256').update(snapshot).digest('hex');
 const old=await query('SELECT source_hash FROM yg_finance_migrations WHERE id=?',['finance-2026-10-15']);
 if(!old[0].results.length){
+ if(routine)throw Error('Approved initial migration required');
  const numeric=new Set(['amount','balance','advance_amount','actual_amount','size_bytes','line_item_no','email_ts','confidence']);
  const primary={finance_settings:'setting_key',finance_email_links:'source_message_id',finance_email_candidates:'message_id'};
  for(const [table,{columns,rows}] of Object.entries(tables)){
@@ -66,7 +71,7 @@ if(!old[0].results.length){
  await query('CREATE UNIQUE INDEX IF NOT EXISTS finance_ocr_file_unique ON finance_ocr_results(file_id)');
  console.log('Finance database tables verified; uploaded files will be verified through the private Worker binding.');
 }else if(old[0].results[0].source_hash!==digest)throw Error('Finance archive snapshot changed; review migration before proceeding.');
-await installAdvanceArchive(query);
+if(!routine)await installAdvanceArchive(query);
 const policyFiles=(await readdir(resolve(root,'app'))).filter(name=>/^donation-policy\.(?:[cm]?js|tsx?)$/.test(name));
 if(policyFiles.length!==1)throw Error('Donation policy module is missing or ambiguous.');
 const donationPolicy=await import(pathToFileURL(resolve(root,'app',policyFiles[0])).href);
@@ -194,7 +199,10 @@ await applyFinancePresentation(root);
 await (await import('./live-saving.mjs')).installLiveSaving(root);
 await applyDonationSalary(root);
 await writeFile(archiveFile,JSON.stringify(liveClosing));
-await applyLiveFinanceIntegration(root,query);
+await applyLiveFinanceIntegration(root,routine?async(sql,...args)=>{
+ if(/^INSERT INTO finance_settings\(/.test(sql))return;
+ return query(sql,...args);
+}:query);
 // Restore the as-of snapshot for the historical renderer only. The live
 // register includes later internal postings and is read by the dashboard.
 await writeFile(archiveFile,archiveAsOf);
@@ -256,8 +264,13 @@ for(const [index,file] of tables.finance_files.rows.entries()){
  await copyFile(root+'/private/uploads/'+file.id,root+'/dist/client/_migration/uploads/'+index);
  migrationFiles.push({key:file.object_key,size:file.size_bytes,mime:file.mime_type,path:'/_migration/uploads/'+index,sha:createHash('sha256').update(bytes).digest('hex')});
 }
-await query("CREATE TABLE IF NOT EXISTS yg_finance_upload_events (id TEXT PRIMARY KEY, result TEXT, detail TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)");
-await query('CREATE TABLE IF NOT EXISTS yg_finance_upload_migrations (id TEXT PRIMARY KEY, source_hash TEXT NOT NULL, file_count INTEGER NOT NULL, completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+if(!routine)await query("CREATE TABLE IF NOT EXISTS yg_finance_upload_events (id TEXT PRIMARY KEY, result TEXT, detail TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)");
+if(!routine)await query('CREATE TABLE IF NOT EXISTS yg_finance_upload_migrations (id TEXT PRIMARY KEY, source_hash TEXT NOT NULL, file_count INTEGER NOT NULL, completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+if(routine){
+ const result=await query('SELECT source_hash,file_count FROM yg_finance_upload_migrations WHERE id=?',['finance-2026-10-15']);
+ const row=result[0].results[0];
+ if(!row||row.source_hash!==digest||Number(row.file_count)!==migrationFiles.length)throw Error('Approved attachment migration required');
+}
 const bootstrap=`import app from './index.js';
 const files=${JSON.stringify(migrationFiles)};
 const migrationId='finance-2026-10-15';const sourceHash='${digest}';
@@ -311,6 +324,7 @@ Object.assign(built,{name:'yg-finance',main:'finance-bootstrap.js',account_id:ac
 if(built.assets){built.assets.run_worker_first=true;built.assets.binding='ASSETS';}
 await writeFile(root+'/dist/server/wrangler.json',JSON.stringify(built));
 run('./node_modules/.bin/wrangler',['deploy','--config','dist/server/wrangler.json']);
+if(!routine){
 const schedulePath='/workers/scripts/yg-finance/schedules';
 await query("INSERT OR REPLACE INTO yg_finance_upload_events(id,result,detail) VALUES(?,'waiting','')",['finance-2026-10-15']);
 await cf(schedulePath,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify([{cron:'* * * * *'}])});
@@ -328,4 +342,5 @@ try{
  await query('INSERT OR IGNORE INTO yg_finance_migrations(id,source_hash) VALUES(?,?)',['finance-2026-10-15',digest]);
  console.log('Finance migration complete: all table counts and uploaded file SHA256 checks verified.');
 }finally{await cf(schedulePath,{method:'PUT',headers:{'Content-Type':'application/json'},body:'[]'});}
+}
 console.log('Private finance service deployed; staff session remains the only entry.');

@@ -38,13 +38,14 @@ try {
   const checkpointConfig={base,token:process.env.CLOUDFLARE_API_TOKEN,database:process.env.STAFF_D1_DATABASE_ID};
   const agendasBefore=await agendaCheckpoint(checkpointConfig);
   const financeBefore=await financeCheckpoint(checkpointConfig);
-  wrangler(['d1', 'migrations', 'apply', 'DB', '--remote'], 'y\n');
+  const routine=process.env.YG_ROUTINE==='1';
+  if(!routine)wrangler(['d1', 'migrations', 'apply', 'DB', '--remote'], 'y\n');
   verifyAgendasUnchanged(agendasBefore,await agendaCheckpoint(checkpointConfig));
   verifyFinanceUnchanged(financeBefore,await financeCheckpoint(checkpointConfig));
-  await importApprovedArticles({base,token:process.env.CLOUDFLARE_API_TOKEN,database:process.env.STAFF_D1_DATABASE_ID,wrangler});
+  if(!routine)await importApprovedArticles({base,token:process.env.CLOUDFLARE_API_TOKEN,database:process.env.STAFF_D1_DATABASE_ID,wrangler});
   // Initial deployment fails closed until Google credentials are installed.
   wrangler(['deploy']);
-  wrangler(['secret', 'bulk', path]);
+  if(!routine)wrangler(['secret', 'bulk', path]);
 } finally {
   await rm(folder, {recursive: true, force: true});
   await rm('wrangler.deploy.jsonc', {force: true});

@@ -33,3 +33,27 @@ class ReleaseTest(unittest.TestCase):
             self.run_case(manual=True, reason="  ")
         self.assertTrue(self.run_case("2026-12-23T08:00:00Z", True, "urgent"))
         self.assertFalse(self.run_case(manual=True, reason="urgent", same=True))
+
+class RiskTest(unittest.TestCase):
+    def test_packages(self):
+        import base64
+        from staff_release_policy import route
+        ui = 'staff/finance-ui/project-cash.tsx'
+        ocr = 'staff/src/pjum-evidence.mjs'
+        def classify(paths, old, new):
+            def get(path):
+                if '/compare/' in path:
+                    return dict(status='ahead', files=[dict(filename=p, status='modified') for p in paths])
+                content = old if path.endswith('old') else new
+                return dict(type='file', encoding='base64', content=base64.b64encode(content.encode()))
+            return route(get, 'old', 'new')
+        a, b = 'a{padding:3px}', 'a{padding:5px}'
+        self.assertEqual(classify([ui], a, b), 'ui')
+        for path in ['staff/src/finance-journal.mjs','staff/migrations/a.sql','staff/src/finance-access.mjs','.github/workflows/staff-deploy.yml']:
+            self.assertEqual(classify([ui,path],a,b),'review')
+        self.assertEqual(classify([ui],a,b+';save()'),'review')
+        crop = 'export function datePanel(src){\n return src.width*.43;\n}'
+        self.assertEqual(classify([ocr],crop,crop.replace('.43','.52')),'ocr')
+        self.assertEqual(classify([ocr],crop,crop+'\nfetch(url)'),'review')
+        self.assertEqual(classify([ocr],'amount=10','amount=20'),'review')
+        self.assertEqual(classify([ui]*300,a,b),'review')

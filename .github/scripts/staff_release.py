@@ -1,4 +1,4 @@
-"""Read-only release checks. The production environment still owns approval."""
+"""Read-only release checks. Sensitive packages require a separate review."""
 import datetime as dt
 import json
 import os
@@ -56,10 +56,19 @@ if __name__ == "__main__":
     release, note = decide(api, os.environ["GITHUB_SHA"], dt.datetime.now(WIB).date(),
                            os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch",
                            os.environ.get("REASON", ""))
+    from staff_release_policy import route
+    mode = 'skip'
+    if release:
+        previous, _ = last_release(api)
+        mode = route(api, previous, os.environ["GITHUB_SHA"])
+        if os.environ.get("RECHECK") and mode != os.environ.get("EXPECTED_MODE"):
+            raise SystemExit("Release classification changed")
+        note += " · " + mode
     print(note)
     if os.environ.get("RECHECK") and not release:
         raise SystemExit("Stopped before publishing: " + note)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print("mode=" + mode, file=output)
         print("release=" + str(release).lower(), file=output)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print(note, file=summary)
