@@ -286,3 +286,16 @@ test('date-only retry cannot change recipient or paid total',async()=>{
  const r=await scanReceipt(env,new Uint8Array([255,216,255]),'image/jpeg',1,previous,null,true,true,{focused:true});
  assert.equal(r.date,'2026-11-12');assert.equal(r.amount,previous.amount);assert.equal(r.recipient,previous.recipient);assert.equal(r.amount_conflict,true);
 });
+
+test('date detail repeats the correct region, retains the full slip and caps memory',async()=>{
+ const {datePanel}=await import('../src/pjum-evidence.mjs');
+ const width=120,height=200,data=new Uint8Array(width*height*4).fill(255);
+ data[0]=12;data[4*(96*width+69)]=34;
+ const src={width,height,data},copy=data.slice();
+ const header=datePanel(src),rental=datePanel(src,true);
+ assert.equal(header.data[4*30],12);
+ assert.equal(header.data[4*224*180],12);
+ assert.equal(rental.data[4*224*180],34);
+ assert.deepEqual(data,copy);
+ assert.equal(datePanel({width:1800,height:2600,data}),null);
+});
