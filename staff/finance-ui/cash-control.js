@@ -38,6 +38,14 @@ export function cashCSV(p,asOf){
 }
 
 // Cumulative activity report. Never write back to the register.
+// Direct vendor payments already in GL. Never turn them into a claim or an advance.
+export function directAudit(d){
+ if(d.key!=='SPMCLS'||d.historical||d.unavailable||d.tieout?.audit!==1100000000)return 0;
+ const rows=d.rows.filter(r=>r.code==='2.1.3');
+ const row=rows[0];
+ return rows.length===1&&row.budget>=d.tieout.audit&&row.reported===0&&!row.kpb&&!row.pending&&!row.reserved?
+  d.tieout.audit:0;
+}
 export function activityProblem(p,asOf,d){
  if(!cashControl(p).ready||!asOf||asOf!==d.asOf||p.key!==d.key||p.balance!==d.balance)
   return 'Periksa tanggal, proyek dan saldo register.';
@@ -66,15 +74,17 @@ function activityTable(p,asOf,d){
  const reason=activityProblem(p,asOf,d);
  if(reason)throw Error(reason);
  const amount=n=>(n/100).toFixed(2).replace('.',',');
+ const audit=directAudit(d);
  const table=[['Draf kumulatif',p.key,'Per',asOf,'IDR'],
   ['Cakupan',d.historical?'Laporan historis tanpa penambahan PJUM':'PJUM dan KPB terpetakan. Nilai dalam pemeriksaan dipisahkan.'],
   ['Sumber',d.source||'YG Finance'],
   ...(d.claimed??[]).map(c=>['KPB '+c.number,c.source,amount(c.amount)]),
   ...d.warnings.map(w=>['Catatan',w]),
-  ['Kode','Kegiatan','Pagu',d.historical?'Realisasi historis':'PJUM disetujui','Menunggu persetujuan','UM dalam proses','UM cair belum PJUM','Sisa setelah seluruh komitmen','KPB dibayar','Realisasi tanpa nilai dalam pemeriksaan']];
+  ['Kode','Kegiatan','Pagu',d.historical?'Realisasi historis':'PJUM disetujui','Menunggu persetujuan','UM dalam proses','UM cair belum PJUM','Sisa setelah seluruh komitmen','KPB dibayar',...(audit?['Pembayaran langsung']:[]),'Realisasi tanpa nilai dalam pemeriksaan']];
  for(const r of [...d.rows,{...d,code:'TOTAL',name:''}]){
-  const remaining=r.budget-r.reported-r.pending-r.reserved-(r.kpb??0);
-  table.push([r.code,r.name,...[r.budget,r.reported-r.review,r.review,r.pending,r.reserved,remaining,r.kpb??0,r.reported-r.review+(r.kpb??0)].map(amount)]);
+  const direct=r.code==='2.1.3'||r.rows===d.rows?audit:0;
+  const remaining=r.budget-r.reported-r.pending-r.reserved-(r.kpb??0)-direct;
+  table.push([r.code,r.name,...[r.budget,r.reported-r.review,r.review,r.pending,r.reserved,remaining,r.kpb??0,...(audit?[direct]:[]),r.reported-r.review+(r.kpb??0)+direct].map(amount)]);
  }
  return table;
 }
@@ -195,13 +205,21 @@ export function statement(kind,p,asOf,d){
  if(problem)throw Error(problem);
  if(d.historical||d.review||d.warnings?.some(w=>w!=='Ada transaksi ambigu di antrean Finance. Periksa sebelum pencairan.')||d.rows.some(r=>r.reported+(r.kpb??0)>r.budget))throw Error('Tinjau laporan historis, PJUM atau peringatan kegiatan sebelum cetak donor.');
  const expense=/^5\d+\b/,actual=sum('debit',expense)-sum('credit',expense);
- if(actual!==d.reported+d.kpb)throw Error('Selisih realisasi dengan beban buku besar '+rp(d.reported+d.kpb-actual)+'.');
+ const audit=directAudit(d);
+ if(d.key==='SPMCLS'){
+  if(!audit||sum('debit',/^522\b/)-sum('credit',/^522\b/)!==audit)
+   throw Error('Periksa alokasi pembayaran langsung kode 2.1.3.');
+  if(d.tieout.advance||d.tieout.prepaid)throw Error('Periksa saldo UM dan biaya dibayar di muka sebelum cetak donor.');
+ }
+ const gap=d.reported+(d.kpb??0)+audit-actual;
+ if(gap)throw Error('Selisih realisasi dengan beban buku besar '+rp(gap)+'.');
  const line=r=>{
-  const paid=r.kpb??0,total=r.reported+paid;
-  return [amount(r.budget),amount(r.reported),amount(paid),amount(total),amount(r.budget-total)];
+  const direct=r===d||r.code==='2.1.3'?audit:0;
+  const paid=r.kpb??0,total=r.reported+paid+direct;
+  return [amount(r.budget),amount(r.reported),amount(paid),...(audit?[amount(direct)]:[]),amount(total),amount(r.budget-total)];
  };
  return {title:'Laporan realisasi anggaran · '+title,asOf:period,numbers:2,
-  header:['Kode','Kegiatan','Anggaran','Pertanggungjawaban disetujui','Klaim dibayar','Realisasi','Sisa anggaran'],
+  header:['Kode','Kegiatan','Anggaran','Pertanggungjawaban disetujui','Klaim dibayar',...(audit?['Pembayaran langsung']:[]),'Realisasi','Sisa anggaran'],
   rows:[...d.rows.map(r=>[r.code,r.name,...line(r)]),['TOTAL','',...line(d)]],
   notes:['Anggaran '+rp(d.budget)+' · Realisasi '+rp(actual)+' · Sisa anggaran '+rp(d.budget-actual),
    'Uang muka yang belum dipertanggungjawabkan tidak termasuk dalam realisasi.']};

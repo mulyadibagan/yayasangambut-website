@@ -1,5 +1,5 @@
 'use client';
-import {statement,renderReport,ledgerProjectCode,previewReport,cashControl,cashCSV,portfolioCSV,activityProblem,activityCSV} from './cash-control.js';
+import {directAudit,statement,renderReport,ledgerProjectCode,previewReport,cashControl,cashCSV,portfolioCSV,activityProblem,activityCSV} from './cash-control.js';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
@@ -280,10 +280,12 @@ function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:b
   setTimeout(()=>URL.revokeObjectURL(link.href),10000);
  };
  const label=d.historical?'Realisasi laporan':d.unavailable?'Belum ada laporan':'PJUM dilaporkan';
- const columns=['Kode dan kegiatan','Pagu',label,...(d.kpb?['KPB','Realisasi disetujui dan KPB']:[]),'Serapan termasuk pemeriksaan','Sisa pagu','UM dalam proses',...(d.reserved?['Sudah keluar · belum PJUM']:[]),'Sisa setelah UM'];
+ const audit=directAudit(d);
+ const columns=['Kode dan kegiatan','Pagu',label,...(audit?['Pembayaran langsung']:[]),...(d.kpb?['KPB','Realisasi disetujui']:[]),'Serapan termasuk pemeriksaan','Sisa pagu','UM dalam proses',...(d.reserved?['Sudah keluar · belum PJUM']:[]),'Sisa setelah UM'];
  function row(a:Activity){
-  const b=a.budget,used=a.reported+(a.kpb??0);
-  const values=[b===null?'—':money(b),d.unavailable?'—':money(a.reported),...(d.kpb?[money(a.kpb??0),money(used-a.review)]:[]),d.unavailable?'—':pct(used,b),d.unavailable||b===null?'—':money(b-used),money(a.pending),...(d.reserved?[money(a.reserved)]:[]),d.unavailable||b===null?'—':money(b-used-a.pending-a.reserved)];
+  const direct=a.code==="2.1.3"||a.code==="Total"?audit:0;
+  const b=a.budget,used=a.reported+(a.kpb??0)+direct;
+  const values=[b===null?'—':money(b),d.unavailable?'—':money(a.reported),...(audit?[money(direct)]:[]),...(d.kpb?[money(a.kpb??0),money(used-a.review)]:[]),d.unavailable?'—':pct(used,b),d.unavailable||b===null?'—':money(b-used),money(a.pending),...(d.reserved?[money(a.reserved)]:[]),d.unavailable||b===null?'—':money(b-used-a.pending-a.reserved)];
   return <tr key={a.code}><th scope="row">{a.code==='?'?'':a.code} {a.name}</th>
    {values.map((v,i)=><td key={i} data-title={columns[i+1]} style={{color:v.startsWith('−')?'#9e341b':undefined}}>{v}</td>)}</tr>;
  }
@@ -305,17 +307,18 @@ function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:b
    }
   `}</style>
   <div className="cash-metrics">
-   <div>{d.historical?label:'PJUM disetujui + KPB terpetakan'} · {d.unavailable?'—':pct(d.reported-d.review+(d.kpb??0),d.budget)}<b>{d.unavailable?'—':money(d.reported-d.review+(d.kpb??0))}</b></div>
+   <div>{d.historical?label:audit?'Realisasi termasuk pembayaran langsung':'PJUM disetujui + KPB terpetakan'} · {d.unavailable?'—':pct(d.reported-d.review+(d.kpb??0)+audit,d.budget)}<b>{d.unavailable?'—':money(d.reported-d.review+(d.kpb??0)+audit)}</b></div>
    <div>UM dalam proses ({d.documents.length})<b>{money(d.pending)}</b></div>
    <div>Proyeksi tambahan talangan<b>{money(d.extra)}</b></div>
   </div>
   {d.tieout===null&&<p role="status">Jurnal periode ini belum dapat dicocokkan.</p>}
   {d.tieout&&<details open={d.tieout.difference!==0}>
-   <summary>Kontrol buku besar · {d.tieout.difference===null?'Realisasi belum tersedia':'Dokumen dikurangi beban '+money(d.tieout.difference)}</summary>
+   <summary>Kontrol buku besar · {d.tieout.difference===null?'Realisasi belum tersedia':'PJUM dan KPB dikurangi beban '+money(d.tieout.difference)}</summary>
    <p>Pergerakan bersih tahun berjalan · Beban {money(d.tieout.expense)} · UM (117) {money(d.tieout.advance)} · Dibayar di muka (1141) {money(d.tieout.prepaid)}</p>
    {d.tieout.audit!==null&&<p>Kode 2.1.3 · Audit dan konsultansi {money(d.tieout.audit)} sudah termasuk dalam beban akun 522. Jangan tambahkan sebagai PJUM.</p>}
    {d.tieout.documents===null&&<p>Pencairan UM tidak dihitung sebagai realisasi. Periksa laporan dan bukti penggunaan dana.</p>}
-   {!!d.tieout.difference&&<p>Periksa jurnal PJUM, biaya dibayar di muka dan pembayaran langsung sebelum cetak donor. Selisih ini tidak mengubah kas.</p>}
+   {audit>0&&d.tieout.difference!==null&&<p>Selisih termasuk pembayaran langsung {money(d.tieout.difference+audit)} · Simulasi setelah dikurangi UM dan biaya dibayar di muka {money(d.tieout.difference+audit-d.tieout.advance-d.tieout.prepaid)}</p>}
+   {(d.tieout.difference!==null&&d.tieout.difference+audit!==0)&&<p>Periksa jurnal PJUM, biaya dibayar di muka dan pembayaran langsung sebelum cetak donor. Selisih ini tidak mengubah kas.</p>}
    {key==='MAEARTH'&&d.rows.filter(r=>r.budget!==null&&r.reported>r.budget).map(r=><p key={r.code}>Kode {r.code} melebihi pagu {money(r.reported-(r.budget??0))}. Periksa persetujuan revisi anggaran.</p>)}
   </details>}
   {!!d.reserved&&<p>UM yang sudah cair telah mengurangi kas sebesar {money(d.reserved)}. Menunggu PJUM. Pemeriksaan dokumen tetap terpisah.</p>}
