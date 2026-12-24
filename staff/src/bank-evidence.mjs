@@ -1,4 +1,4 @@
-import {checkSupport} from './support-review.mjs';
+import {checkSupport,linkKey} from './support-review.mjs';
 import {restoreTime,statementTime,originalRole} from './statement-clock.mjs';
 import {createHash} from 'node:crypto';
 import jpeg from 'jpeg-js';
@@ -629,6 +629,20 @@ export function decemberEvidence(rows,notes,balanced){
  }
  return {partial,reviewed};
 }
+// A superseded draft remains visible as a warning. Only the separately
+// reviewed final PKS can qualify, with a complete and unambiguous hit list.
+export function hasReviewedReplacement(row,result){
+ if(row.account!=='BTR'||row.id!=='2026:55'||result.errors?.length!==1||
+    result.errors[0]!=='Arsip tidak aktif'||!Array.isArray(result.hits)||
+    result.candidateCount!==result.hits.length||result.hits.length>5)return false;
+ const draft='ed1619e61dd3a0c31eac631abdaa5d4c062ed7dbb8be47c37898e8a3b61b2474';
+ const final='ebe69ab7b429b3bd498d19727ca2a07d0b9e0e6204f3d929ffe3cdf288004a95';
+ const hits=result.hits;
+ if(new Set(hits.map(h=>linkKey(h.url))).size!==hits.length||hits.some(h=>!linkKey(h.url)))return false;
+ const inactive=hits.filter(h=>h.name===archiveLabels.unavailable);
+ return inactive.length===1&&inactive[0].source==='Drive'&&linkKey(inactive[0].url)===draft&&
+   hits.some(h=>h.source==='Drive'&&h.name===archiveLabels.support&&linkKey(h.url)===final);
+}
 export async function attachReviews(env,report,owner,bankRows=new Map()){
  const months=reconciledMonths(report.rows);
  const notes=report.rows.some(r=>r.account==='BTR'&&/^2026:15[789]$/.test(r.id))?
@@ -650,7 +664,7 @@ export async function attachReviews(env,report,owner,bankRows=new Map()){
   // This review is read-only and separate from automatic confirmation and file import.
   const source=bankRows.get(r.id);
   const journals=source?.matched?[...new Set(source.matches.map(m=>m.source).filter(Boolean))]:undefined;
-  const support=t.checked&&ok&&!result.errors?.includes('Arsip tidak aktif')?
+  const support=t.checked&&ok&&(!result.errors?.includes('Arsip tidak aktif')||hasReviewedReplacement(r,result))?
    checkSupport(r,source,monthly||partial||!!reviewed,ok):undefined;
   const confirmed=!!((result.verified||receipt)&&ok&&!result.errors?.length);
   r.review={status:result.errors?.length?'Pencarian belum lengkap':(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
