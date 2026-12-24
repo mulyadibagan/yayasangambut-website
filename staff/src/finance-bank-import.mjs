@@ -2,6 +2,9 @@ import {dayunFunds} from './fund-advance.mjs';
 import {queueEvidence,ticket,attachReviews,inspectSources,clue} from './bank-evidence.mjs';
 import {unifiedBank} from './unified-bank.mjs';
 import {matchPayments,combinedAllocation} from './advance-payment-match.mjs';
+import {claimActivity} from './activity-claims.mjs';
+import {loadAprilClaim} from './april-activity-claims.mjs';
+import {loadBudget} from './project-budget.mjs';
 import {activitySummary} from './project-activity.mjs';
 import {projectSource} from './advance-projects.mjs';
 import {savingAudit} from './saving-audit.mjs';
@@ -200,7 +203,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    const [advances,claims]=await env.DB.batch([
     env.DB.prepare(analysis?'SELECT * FROM yg_advance_requests ORDER BY seq':'SELECT id,seq,payload,total,status,paid_date,payment_reference,created_at,creator_name FROM yg_advance_requests ORDER BY seq'),
-    env.DB.prepare('SELECT id,claim_number,amount,allocation,status,applicant_email,submitted_at,payment_date,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL')
+    env.DB.prepare('SELECT id,claim_number,amount,allocation,status,applicant_email,submitted_at,payment_date,payment_reference,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL')
    ]);
    const items=advancePaymentItems(advances.results);
    const bankRows=sheetReport(closing).rows;
@@ -238,7 +241,17 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const claimIds=new Set(claims.results.filter(r=>financeProject(String(r.allocation||'').split('·')[0].trim())===id).map(r=>r.id));
    const summary=activitySummary({project,activities,config,requests,records:docs.records,
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
-   return response({...summary,asOf:register.asOf});
+   const paid=claims.results.filter(r=>claimIds.has(r.id)&&r.status==='paid');
+   if(!paid.length)return response({...summary,asOf:register.asOf,kpb:0,unmappedClaims:0,claimed:[]});
+   const {entries}=await postedJournalSources(env);
+   let april;
+   if(id==='APRIL'){
+    const budget=await loadBudget(env);
+    const record=await loadAprilClaim(env,budget);
+    if(record)april={...record,start:budget.periodStart,end:budget.periodEnd};
+   }
+   const scoped=entries.map(e=>({...e,project:financeProject(e.project||'')}));
+   return response({...claimActivity(summary,{...project,key:id},paid,scoped,april,config.claims),asOf:register.asOf});
   }
   if(view==='bank-balances'||view==='unified'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');

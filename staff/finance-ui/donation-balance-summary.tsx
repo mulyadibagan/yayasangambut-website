@@ -12,15 +12,19 @@ export function BankBalances({bank}:{bank:Snapshot|null}){
  const money=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:2,maximumFractionDigits:2});
  const date=(iso:string)=>/^\d{4}-\d{2}-\d{2}$/.test(iso)?new Date(iso+'T00:00:00Z').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):iso;
  return <section aria-label="Saldo rekening yayasan" style={{margin:'12px 0 18px'}}>
- <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,245px),1fr))',gap:10}}>
+ <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,205px),1fr))',gap:10}}>
  {([
- ['Total dua rekening',combinedBank,'Rekonsiliasi dan buku besar ↗','/finance/closing-2026#temuan-rekonsiliasi'],
- ['Mandiri Bintaro · 8440',bankClosing,'Mutasi terakhir '+date(bank.asOf)+' · '+bank.transactionCount+' mutasi ↗','/finance/journal?view=rekonsiliasi-bank&mutasi=semua'],
- ['Mandiri Pekanbaru Nangka · 9894',pekanbaruBalance,'Mutasi terakhir '+date(pekanbaruDate)+' · '+bank.pekanbaruCount+' mutasi ↗','/finance/journal/pekanbaru']
- ] as const).map(([label,amount,note,href],i)=><a key={label} href={href} target="_blank" rel="noopener noreferrer" style={{display:'grid',gap:6,padding:18,borderRadius:14,background:i===0?'#104b40':'#edf6f3',color:i===0?'white':'#104b40',textDecoration:'none'}}>
+ ['Total dua rekening',combinedBank,'Periksa rekonsiliasi →','/finance/closing-2026#temuan-rekonsiliasi'],
+ ['Mandiri Bintaro · 8440',bankClosing,'Mutasi terakhir '+date(bank.asOf)+' · '+bank.transactionCount+' mutasi →','/finance/journal?view=rekonsiliasi-bank&mutasi=semua'],
+ ['Mandiri Pekanbaru Nangka · 9894',pekanbaruBalance,'Mutasi terakhir '+date(pekanbaruDate)+' · '+bank.pekanbaruCount+' mutasi →','/finance/journal/pekanbaru']
+ ] as const).map(([label,amount,note,href],i)=><a key={label} href={href}  style={{display:'grid',gap:6,padding:13,borderRadius:10,background:i===0?'#104b40':'#edf6f3',color:i===0?'white':'#104b40',textDecoration:'none'}}>
  <span>{label}</span><strong style={{fontSize:'clamp(17px,2vw,22px)',overflowWrap:'anywhere'}}>{money.format(amount)}</strong><small>{note}</small></a>)}
  </div>
- {pending>0&&<p>{pending} mutasi Pekanbaru sudah termasuk saldo register dan belum tertaut ke jurnal.</p>}
+ {pending>0&&<p role="alert"><a href="/finance/journal/pekanbaru">{pending} mutasi Pekanbaru perlu ditautkan ke jurnal</a> · sudah termasuk saldo.</p>}
+ <details style={{marginTop:8}}><summary>Rincian dan pelaporan</summary>
+ <nav aria-label="Kontrol keuangan" style={{display:'flex',gap:16,flexWrap:'wrap',paddingBlock:10}}>
+ <a href="/finance/#kas-proyek">Kas dan realisasi proyek</a><a href="/finance/reports">Penerimaan dan pengeluaran</a>
+ <a href="/finance/journal?view=buku-besar">Buku besar</a></nav></details>
  </section>;
 }
 export default function DonationBalanceSummary(){
@@ -37,3 +41,4 @@ export default function DonationBalanceSummary(){
  },[]);
  return null;
 }
+
