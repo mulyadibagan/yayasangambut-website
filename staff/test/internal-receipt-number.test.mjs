@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const source=readFileSync(new URL('../public/advances.js',import.meta.url),'utf8');
+const eligible=runInNewContext('('+source.match(/function internalReceiptNumber\([\s\S]*?\n\}/)[0]+')');
+const items=Array.from({length:20},(_,index)=>({receipt_no:String(index+1),file_id:'proof',page:index+1}));
+const r={read:true,index:0,issues:[],warnings:['Nomor kuitansi perlu diperiksa'],result:{},comparisons:['receipt_no','recipient','amount','date'].map((field,i)=>({field,status:i?'Cocok':'Belum terbaca'}))};
+items.forEach((item,index)=>assert.ok(eligible({...r,index},item,items)));
+for(const change of [{read:false},{manual:{status:'matched'}},{warnings:[...r.warnings,'kurs']},{issues:['missing']},{result:{receipt_no:'4'}},{result:{document_type:'spk'}},...r.comparisons.map((_,i)=>({comparisons:r.comparisons.map((c,j)=>i===j?{...c,status:'Berbeda'}:c)}))])assert.ok(!eligible({...r,...change},items[0],items));
+for(const change of [{page:2},{receipt_no:'3'},{file_id:''}])assert.ok(!eligible(r,{...items[0],...change},items));
+for(const extra of [{...items[0],page:21},{...items[0],receipt_no:'21'}])assert.ok(!eligible(r,items[0],[...items,extra]));
