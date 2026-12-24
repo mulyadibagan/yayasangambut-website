@@ -1,17 +1,40 @@
 name: Deploy staff dashboard
+run-name: ${{ github.event_name == 'schedule' && 'Paket harian YG Finance · 17.15 WIB' || format('Mendesak · {0}', inputs.reason) }}
 on:
-  push:
-    branches: [main]
-    paths: ["staff/**", ".github/workflows/staff-deploy.yml"]
+  schedule:
+    - cron: '15 10 * * *'
   workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Khusus perbaikan mendesak. Tuliskan alasan tanpa data pribadi.'
+        required: true
+        type: string
 permissions:
   contents: read
+  deployments: read
 concurrency:
   group: staff-production
   cancel-in-progress: false
 jobs:
-  deploy:
+  plan:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: check
+        name: Periksa paket dan batas harian WIB
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REASON: ${{ inputs.reason }}
+        run: python3 .github/scripts/staff_release.py
+  deploy:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: staff-production
     timeout-minutes: 25
@@ -22,6 +45,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Periksa ulang setelah persetujuan
+        working-directory: .
+        env:
+          RECHECK: '1'
+          GH_TOKEN: ${{ github.token }}
+          REASON: ${{ inputs.reason }}
+        run: python3 .github/scripts/staff_release.py
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
