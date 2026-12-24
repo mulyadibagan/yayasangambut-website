@@ -4,7 +4,9 @@ const december=new Map([
  ['PJUM-WORKFLOW-b4397146-3c90-42a0-993e-289c778374a7',['APRIL',143,157,2137870000,2497130000]],
  ['PJUM-WORKFLOW-3a225c65-206f-4082-9f85-0c5c73798c89',['YG',144,158,2922041300,12138000]]
 ]);
+const spm05='PJUM-WORKFLOW-a06763dc-b158-4942-a4cc-2f6ef64e30b1';
 const links=new Map([
+ [spm05,['SPMCLS',136]],
  ...december,
  ['PJUM-2026-EMAIL-017',['ARC3',21,24]],['PJUM-2026-EMAIL-010',['ARC3',40,48]],
  ['PJUM-2026-EMAIL-002',['ARC3',58,85]],['06/YG_ARC3/08/2026',['ARC3',73,94]],
@@ -221,6 +223,19 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
     e.amount===amount&&documents.get(e)?.size&&(!e.requestId||e.requestId===r.id)&&e;
   };
   const payment=check(paid,r.amount,account,bank);
+  // Closed, fully spent SPM advance. Only propose a non-cash realization.
+  if(report.id===spm05&&(
+    report.workflowStatus!=='closed'||r.id!=='MAIL-1A1D94484560204D'||
+    r.number!=='05/YG_SPMCLS/11/2026'||report.number!==r.number||
+    date!=='2026-12-22'||report.amount!==8616000000||r.refund!==0||
+    report.url!=='/finance/advances?id='+spm05.slice('PJUM-WORKFLOW-'.length)||
+    payment?.date!=='2026-11-16'||payment.source!=='JV-M-9427fc90-0dbc-4371-bd9d-1432b464f5d0'||
+    entries.some(e=>e!==payment&&(e.source===payment.source||e.requestId===r.id||
+      e.reports?.some(y=>y.id===report.id||y.url===report.url)||
+      (project(e.project)===fund&&e.amount===report.amount&&
+       (e.credit===account||e.debit==='5201 · Beban kegiatan program')))))){
+    item.reason='Periksa penutupan UM 05, bukti pencairan dan jurnal terkait';continue;
+  }
   const receipt=refund==null?r.refund===0:check(refund,r.refund,bank,account);
   if(workflow&&(payment?.date!=='2026-11-25'||receipt?.date!=='2026-12-20'||
     entries.some(e=>e.relatedMovements?.some(id=>refs.includes(id))||e.reports?.some(y=>y.id===report.id)))){
