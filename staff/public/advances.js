@@ -508,9 +508,8 @@ async function monitorJob(row,start=false,retry=false){
   if(current?.id===id&&!dirty){
    current=latest;
    render();
-   const missing=(latest.checks?.rows||[]).filter(r=>!r.result||r.result.error||r.warnings.length).length;
    showScanProgress(status.stopped?progressText(status):reportEditable()?
-    'Pemeriksaan selesai. '+(missing?missing+' kuitansi perlu ditinjau.':'Periksa ringkasan sebelum mengirim.'):'Tahap laporan berubah.');
+    'Pemeriksaan selesai. '+pjumReviewSummary(latest.checks,latest.report?.items?.length):'Tahap laporan berubah.');
   }
   return latest;
  }finally{monitoring.delete(id)}
@@ -724,7 +723,7 @@ function renderPairSummary(){
  if(document.body.classList.contains('pjum-mode')&&printDocument('pjum'))box.append(pjumPrintButton());
  const heading=el('div',undefined,{className:'pjum-outcome '+(ready.complete?'complete':'incomplete')});heading.append(el('strong',ready.complete?'Berkas kuitansi lengkap: '+ready.total+' dari '+ready.total:'Masih ada kuitansi yang perlu dilengkapi'),el('p',sent?'Penerima: Riena · Bagian Keuangan':'Draf tersimpan. Penerima laporan: Riena · Bagian Keuangan.'));box.append(heading,el('p',current.number+' · '+current.payload.activity));
  const summary=el('div',undefined,{className:'pair-summary'});for(const [label,value] of [['UM dicairkan',money(current.total)],['Realisasi PJUM',money(report.total)],['Sisa / selisih',money(current.total-report.total)],['Tanggal laporan',report.report_date]]){const d=el('div',label);d.append(el('strong',value));summary.append(d);}box.append(summary);
- const compare=el('section',undefined,{className:'pjum-comparison'});compare.append(el('h3','Kesesuaian Excel dan kuitansi'));const results=checks?.rows||[],all=results.flatMap(r=>r.comparisons||[]);compare.append(el('p',all.filter(x=>x.status==='Cocok').length+' cocok · '+all.filter(x=>x.status==='Berbeda').length+' berbeda · '+all.filter(x=>x.status==='Belum terbaca').length+' belum terbaca (pemeriksaan per kolom)'));
+ const compare=el('section',undefined,{className:'pjum-comparison'});compare.append(el('h3','Kesesuaian Excel dan kuitansi'));const results=checks?.rows||[],all=results.flatMap(r=>r.comparisons||[]);compare.append(el('strong',pjumReviewSummary(checks,report.items.length)));compare.append(el('p','Hasil pemindaian awal · '+all.filter(x=>x.status==='Cocok').length+' cocok · '+all.filter(x=>x.status==='Berbeda').length+' berbeda · '+all.filter(x=>x.status==='Belum terbaca').length+' belum terbaca (pemeriksaan per kolom)'));
  for(const r of results){const item=report.items[r.index],d=el('details');d.append(el('summary','Kuitansi '+r.receipt_no+' · '+(r.issues.length?'Belum lengkap':r.manual?.status==='needs_fix'?'Perlu diperbaiki':r.resolved?'Cocok · dikonfirmasi pelapor':r.warnings.length?'Perlu diperiksa':r.comparisons?.every(c=>c.status==='Cocok')?'Data cocok':'Perlu diperiksa')));const t=el('table'),h=el('tr');for(const label of ['Data','Excel PJUM','Terbaca pada kuitansi','Hasil'])h.append(el('th',label));t.append(h);for(const c of r.comparisons||[]){const tr=el('tr');for(const v of [c.label,c.field==='amount'?money(c.expected):c.expected,c.actual===null?'—':c.field==='amount'?money(c.actual):c.actual,c.status])tr.append(el('td',String(v??'—')));t.append(tr);}d.append(t);
  if(r.result?.vendor_reference)d.append(el('p','Referensi vendor · '+r.result.vendor_reference+' (terpisah dari nomor urut PJUM)'));
  if(r.result?.currency&&r.result.currency!=='IDR')d.append(el('p','Nominal asli · '+(r.result.original_amount??'—')+' · Mata uang · '+r.result.currency+'. Periksa bukti kurs dan nilai rupiah sebelum menyetujui.'));
@@ -744,7 +743,7 @@ function renderPairSummary(){
  }
  if(reportEditable()&&r.read&&(r.manual||r.warnings.length||r.comparisons?.some(c=>c.status!=='Cocok'))){
   const actions=el('div',undefined,{className:'receipt-manual-review'}),match=el('button','Saya sudah periksa dan semua data cocok',{type:'button',className:'secondary'}),fix=el('button','Ada data yang perlu diperbaiki',{type:'button',className:'secondary'});
-  const save=async(status,note='',fields=[])=>{if(dirty)throw Error('Simpan perubahan draf terlebih dahulu.');current=await request('/'+current.id+'/receipt_review','POST',{version:current.version,index:r.index,status,note,fields});await reload();render();notice(status==='matched'?'Kuitansi '+r.receipt_no+' dikonfirmasi cocok.':'Kuitansi '+r.receipt_no+' ditandai perlu diperbaiki.');};
+  const save=async(status,note='',fields=[])=>{if(dirty)throw Error('Simpan perubahan draf terlebih dahulu.');current=await request('/'+current.id+'/receipt_review','POST',{version:current.version,index:r.index,status,note,fields});await reload();render();showScanProgress(pjumReviewSummary(current.checks,current.report?.items?.length));notice(status==='matched'?'Kuitansi '+r.receipt_no+' dikonfirmasi cocok.':'Kuitansi '+r.receipt_no+' ditandai perlu diperbaiki.');};
   if(internalReceiptNumber(r,item,report.items)){
    const note='Bukti asli tanpa nomor tercetak. Nomor urut internal '+item.receipt_no+' sesuai baris rincian Excel dan halaman PDF '+item.page+'. Penerima, nominal dan tanggal telah diperiksa.';
    const internal=el('button','Konfirmasi nomor urut internal · halaman '+item.page,{type:'button',className:'secondary'});
@@ -848,4 +847,12 @@ function internalReceiptNumber(r,item,items){
   &&!!item.file_id&&String(item.receipt_no)===String(n)&&Number(item.page)===n
   &&items.filter(i=>Number(i.receipt_no)===n).length===1
   &&items.filter(i=>i.file_id===item.file_id&&Number(i.page)===n).length===1;
+}
+
+function pjumReviewSummary(checks,total){
+ const rows=checks?.rows||[];
+ if(!total||rows.length!==total)return 'Menunggu hasil pemeriksaan lengkap.';
+ const confirmed=rows.filter(r=>r.resolved&&r.manual?.status==='matched'&&!r.issues?.length).length;
+ const pending=rows.filter(r=>r.issues?.length||r.manual?.status==='needs_fix'||!(r.resolved&&r.manual?.status==='matched')&&(!r.read||r.result?.error||r.warnings?.length||!r.comparisons?.length||r.comparisons.some(c=>c.status!=='Cocok'))).length;
+ return Math.max(pending,checks.unresolved||0)+' kuitansi perlu ditinjau · '+confirmed+' dikonfirmasi pelapor dari '+total+' kuitansi.';
 }
