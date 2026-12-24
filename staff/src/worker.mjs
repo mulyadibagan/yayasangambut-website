@@ -59,7 +59,18 @@ async function readLimited(req,limit){
 async function payload(req){const text=new TextDecoder().decode(await readLimited(req,250000));try{return JSON.parse(text);}catch{fail(400,'Data tidak valid.');}}
 async function session(req,env){
   const raw=cookies(req)['__Host-yg-session'];if(!raw&&!env.financeParent)fail(401,'Silakan masuk dengan akun Google YG.');
-  const user=await query(env,'SELECT users.* FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.id=? AND sessions.expires>? AND users.disabled=0',env.financeParent??await sha(raw),Date.now()).first();
+  // Finance SSO: check the live account and its restriction in one read per request.
+  if(env.financeParent){
+    const user=await query(env,`SELECT users.*, EXISTS(
+      SELECT 1 FROM webgis_access WHERE email=users.email AND scope='kups-finance'
+    ) AS restrictedFinance FROM sessions JOIN users ON users.id=sessions.user_id
+    WHERE sessions.id=? AND sessions.expires>? AND users.disabled=0`,env.financeParent,Date.now()).first();
+    if(!user)fail(401,'Sesi berakhir. Silakan masuk kembali.');
+    const {restrictedFinance,...account}=user;
+    if(restrictedFinance!==0||!account.email?.endsWith('@'+env.GOOGLE_WORKSPACE_DOMAIN))fail(403,'Akses hanya untuk Keuangan KUPS.');
+    return account;
+  }
+  const user=await query(env,'SELECT users.* FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.id=? AND sessions.expires>? AND users.disabled=0',await sha(raw),Date.now()).first();
   if(!user)fail(401,'Sesi berakhir. Silakan masuk kembali.');if(!user.email.endsWith('@'+env.GOOGLE_WORKSPACE_DOMAIN)|| (await query(env,'SELECT scope FROM webgis_access WHERE email=?',user.email).first())?.scope==='kups-finance')fail(403,'Akses hanya untuk Keuangan KUPS.');return user;
 }
 async function authStart(env,external=false){
@@ -302,8 +313,11 @@ async function route(req,env,ctx){
     }
     if(url.pathname==='/finance/projects/april/cash')return aprilProjectCashRoute(req,env,u);
     if(url.pathname==='/finance/donations'||url.pathname.startsWith('/finance/donations/'))return donationsRoute(req,env,u,{readLimited,payload,ctx});
-    if(req.method==='POST'&&url.pathname.startsWith('/finance/advances/claims/'))await install(env.DB);
-    if(url.pathname==='/finance/advances/claims'||url.pathname.startsWith('/finance/advances/claims/'))return expenseClaimsRoute(req,env,u,readLimited,ctx);
+    if(url.pathname==='/finance/advances/claims'||url.pathname.startsWith('/finance/advances/claims/')){
+      if(!advanceAccess(u))fail(403,'Anda tidak memiliki akses ke penggantian biaya.');
+      if(req.method==='POST'&&url.pathname.startsWith('/finance/advances/claims/'))await install(env.DB);
+      return expenseClaimsRoute(req,env,u,readLimited,ctx);
+    }
     if(url.pathname==='/finance/advances'||url.pathname.startsWith('/finance/advances/'))return advancesRoute(req,env,u,ctx);
     if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&aprilCashAccess(u)&&advanceAccess(u)&&!financeDashboardAccess(u)&&!payrollAccess(u,env))return redirect(env.APP_ORIGIN+'/finance/advances');
     if(url.pathname==='/finance/signature'||url.pathname==='/finance/signature/api')return signatureRoute(req,env,u,readLimited);

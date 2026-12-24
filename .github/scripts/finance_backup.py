@@ -112,9 +112,66 @@ def main():
     manifest=json.dumps(dict(database=database,objects=objects,run=run,utc=time.strftime('%FT%TZ',time.gmtime())),sort_keys=True).encode()
     digest=archive('manifest.json.enc',manifest)
     print('BACKUP verified',run,len(objects),sum(int(x['size']) for x in before.values()),digest)
+def drill(day):
+    global stage
+    from datetime import date
+    stage='restore-manifest'
+    from datetime import timedelta
+    today=date.fromisoformat(run[6:])
+    days=[today,today-timedelta(days=1)] if day=='latest' else [date.fromisoformat(day)]
+    for candidate in days:
+        label='daily-'+candidate.isoformat()
+        prefix='/r2/buckets/'+dest+'/objects/'+label+'/'
+        try:
+            blob=request(prefix+'manifest.json.enc',binary=True)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code!=404:raise
+    else:raise ValueError('No recent snapshot')
+    manifest=json.loads(restore('manifest.json.enc',blob))
+    assert manifest['run']==label
+    def recover(meta,name):
+        blob=request(prefix+name,binary=True)
+        assert sha(blob)==meta['encrypted_sha256']
+        result=restore(name,blob)
+        if name=='database.sql.gz.enc':result=gzip.decompress(result)
+        assert sha(result)==meta['sha256']
+        return result
+    stage='restore-sql'
+    database=manifest['database']
+    sql=recover(database,'database.sql.gz.enc')
+    con=sqlite3.connect(':memory:')
+    try:
+        con.execute('PRAGMA trusted_schema=OFF')
+        con.set_authorizer(lambda op,*args: sqlite3.SQLITE_DENY if op in
+                           (sqlite3.SQLITE_ATTACH,sqlite3.SQLITE_DETACH) else sqlite3.SQLITE_OK)
+        con.executescript(sql.decode())
+        con.execute('PRAGMA query_only=ON')
+        assert con.execute('PRAGMA integrity_check').fetchall()==[('ok',)]
+        tables=con.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
+        assert tables==database['tables'] and tables>0
+        print('RESTORE SQL OK',label,tables,'tables',flush=True)
+    finally:
+        con.close()
+    stage='restore-media'
+    objects=manifest['objects']
+    assert objects and len({obj['metadata']['key'] for obj in objects})==len(objects)
+    def verify(pair):
+        i,obj=pair
+        name='object-%06d.enc'%i
+        assert obj['file']==name
+        size=len(recover(obj,name))
+        assert size==int(obj['metadata']['size'])
+        return size
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        sizes=list(pool.map(verify,enumerate(objects)))
+    print('RESTORE MEDIA OK',len(sizes),'objects',sum(sizes),'bytes',flush=True)
+
 stage='start'
 if not __debug__:raise RuntimeError('Integrity assertions must be enabled')
-try:main()
+try:
+    if env.get('RESTORE_DAY'):drill(env['RESTORE_DAY'])
+    else:main()
 except Exception as e:
     print('STEP',stage,type(e).__name__,getattr(e,'code',0),'line',__import__('traceback').extract_tb(e.__traceback__)[-1].lineno)
     sys.exit(1)

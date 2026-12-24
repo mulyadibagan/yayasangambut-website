@@ -6,6 +6,11 @@ on:
     branches: [main]
     paths: [.github/workflows/finance-backup.yml]
   workflow_dispatch:
+    inputs:
+      restore_day:
+        description: 'Uji pemulihan dalam memori (YYYY-MM-DD), kosong untuk backup'
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -26,6 +31,7 @@ jobs:
           sparse-checkout: .github/scripts
       - name: Verify encrypted D1 and R2 backup
         env:
+          RESTORE_DAY: ${{ github.event_name == 'push' && 'latest' || inputs.restore_day }}
           CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DATABASE: ${{ vars.STAFF_D1_DATABASE_ID }}
