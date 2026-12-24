@@ -43,13 +43,7 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   if(el.type==='select')return cloneElement(el,{value:active?'__APRIL':p.value,onChange:(e:any)=>{if(e.target.value==='__APRIL')setActive(true);else{setActive(false);p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>]));
   return p.children?cloneElement(el,{},controls(p.children)):el;
  });}
- function tabs(node:ReactNode):ReactNode{return Children.map(node,child=>{if(!isValidElement(child))return child;const el=child as ReactElement<any>;return cloneElement(el,el.props.role==='tab'?{'aria-selected':active?false:el.props['aria-selected'],onClick:(e:any)=>{setActive(false);el.props.onClick?.(e);}}:{},el.props.children);});}
  return <section ref={cashView.root} className="project-dossier yg-cash-view" data-project={cashView.key} data-period={cashView.year}><CashStyles/><style>{`.project-dossier.yg-cash-view{--ink:#153e36;--edge:#dbe7e3;--teal:#086551;font-variant-numeric:tabular-nums;min-width:0}
-.yg-cash-view>.dossier-project-rail{display:flex!important;flex-wrap:wrap!important;gap:5px!important;margin:6px 0 14px!important;padding:0!important;min-height:0!important}
-.yg-cash-view>.dossier-project-rail button[role=tab]{min-height:34px!important;width:auto!important;min-width:0!important;flex:0 1 auto!important;padding:7px 12px!important;border-radius:18px!important;line-height:1.3!important}
-.yg-cash-view>.dossier-project-rail button small{display:none}
-.yg-cash-view>.dossier-project-rail button b{font-size:12px!important}
-.yg-cash-view>.dossier-project-rail button[aria-selected=true]{background:#14594b!important;color:white!important}
 .project-dossier.yg-cash-view>:is(.arc-register,.cash-register){padding:0 18px 12px;border-radius:16px;border:1px solid var(--edge);margin:0 0 16px;background:#fff;overflow-wrap:anywhere;font-size:14px}
 .yg-cash-view :is(.arc-register,.cash-register)>.yg-balance{margin:0 -18px 12px;padding:21px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-radius:15px 15px 0 0;background:linear-gradient(115deg,#103d36,#126551);color:#e0f3ed;font-size:13px}
 .yg-cash-view .yg-balance h3{font-size:21px!important;color:white!important;margin:0 0 5px!important;line-height:1.25}
@@ -115,7 +109,7 @@ export function AprilProjectShell({children}:{children:ReactNode}){
 `}</style>{Children.map(children,child=>{
   if(!isValidElement(child))return active?null:child;const el=child as ReactElement<any>;
   if(el.props.className==='dossier-topbar')return controls(el);
-  if(el.props.className==='dossier-project-rail')return <Fragment>{cloneElement(el,{},orderedProjects([tabs(el.props.children),<button key="APRIL" type="button" role="tab" aria-selected={active} onClick={()=>setActive(true)}><b>APRIL Dayun</b><small>2026–2027</small></button>]))}<ProjectCash key={cashView.key} state={cashView}/>{active?<AprilCashflow />:<AramcoLive selection={children} shared={cashView.project?.key==='ARC3'}/>}</Fragment>;
+  if(el.props.className==='dossier-project-rail')return <Fragment><ProjectCash key={cashView.key} state={cashView}/>{active?<details className="yg-fold"><summary>Anggaran, UM, KPB dan dokumen APRIL</summary><AprilCashflow /></details>:<AramcoLive selection={children} shared={cashView.project?.key==='ARC3'}/>}</Fragment>;
   if(!active&&el.type==='nav'&&el.props['aria-label']==='Rincian proyek')return <Fragment>{el}<CurrentMovements state={cashView}/></Fragment>;
   if(el.type==='style')return el;
   return active?null:el;
@@ -650,7 +644,7 @@ export default function AprilCashflow(){
  return <>
  <p className="yg-meta">{s?'Periode kontrak '+date(s.contractStart)+' – '+date(s.contractEnd):'APRIL Dayun'}</p>
  <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Register dan bukti APRIL</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
- <section className="dossier-rollforward yg-funds">
+ <details className="yg-fold"><summary>Rincian per dana dan pertanggungjawaban</summary><section className="dossier-rollforward yg-funds">
  <p>Penerimaan donor {money(cash.rows.reduce((n:number,r:AprilBankRow)=>n+(aprilCreditKind(r,refundIds)==='donor'?r.credit:0),0)/100)} · Pengembalian UM {money(cash.rows.reduce((n:number,r:AprilBankRow)=>n+(aprilCreditKind(r,refundIds)==='refund'?r.credit:0),0)/100)}.</p>
  <div className="dossier-rollforward-head"><h3>Rincian mutasi per dana</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
  <div key={metric.label}><dt>{metric.label}</dt><dd><button className="april-metric-value" type="button" aria-label={`Rincian ${metric.label}`} aria-expanded={selected===metric.label} onClick={()=>setSelected(selected===metric.label?null:metric.label)}>
@@ -662,12 +656,12 @@ export default function AprilCashflow(){
  <p>UM kegiatan belum dilaporkan {money(summary.openActivities)} · Sudah mengurangi kas saat pencairan.</p>
  <p>PJUM dilaporkan {money(summary.reported)} · KPB belum dibayar {money(summary.due)} · KPB dibayar {money(summary.paid)}</p>
  {summary.settled&&<p>Pembayaran KPB 2 sudah masuk dana kegiatan keluar. PJUM dan KPB yang sudah dibayar tidak mengurangi kas lagi.</p>}
- <p>{summary.estimate?'Simulasi bila rekap diajukan sebagai KPB':'Proyeksi setelah KPB aktif'} <strong>{summary.projected===null?'Perlu verifikasi':summary.projected<0?'Kurang '+money(-summary.projected):money(summary.projected)}</strong></p>
+ {(summary.due>0||summary.estimate)&&<p>{summary.estimate?'Simulasi bila rekap diajukan sebagai KPB':'Proyeksi setelah KPB aktif'} <strong>{summary.projected===null?'Perlu verifikasi':summary.projected<0?'Kurang '+money(-summary.projected):money(summary.projected)}</strong></p>}
  {summary.warnings.map(w=><p role="alert" key={w}>{w}</p>)}
  </section>}
  {detail&&<section className="april-budget-detail"><h4>Rincian {detail.label.toLowerCase()}</h4>
  <AprilTransactionTable rows={detail.transactions}/></section>}
- <details className="dossier-note"><summary>Catatan perhitungan</summary><p>Anggaran merupakan rencana pembiayaan. Kas mengikuti alokasi mutasi bank. Pelaporan PJUM tidak dihitung sebagai transaksi kas kedua.</p></details></section>
+ <details className="dossier-note"><summary>Catatan perhitungan</summary><p>Anggaran merupakan rencana pembiayaan. Kas mengikuti alokasi mutasi bank. Pelaporan PJUM tidak dihitung sebagai transaksi kas kedua.</p></details></section></details>
  {error&&<p role="alert">{error}</p>}{!budget&&!error&&<p role="status">Memuat anggaran proyek…</p>}
  {s&&<section className="dossier-rollforward">
   <div className="dossier-rollforward-head"><h3>Anggaran</h3><small>Pagu proyek APRIL Dayun</small></div>
