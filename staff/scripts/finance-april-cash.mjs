@@ -16,9 +16,10 @@ export function aprilCashEntry(source){
  return source.slice(0,at)+(restoration?"\nimport {RestorationBankBalance} from './live-bank';\n":"")+"\nimport {AprilProjectShell} from './april-cashflow';\n"+source.slice(at)+'\n/* april-cash-entry */\n';
 }
 export async function prepareAprilCash(root,source){
- for(const file of ['april-cashflow.tsx','april-cash-policy.js','aramco-live.tsx','aramco-policy.js','project-cash.tsx'])await copyFile(new URL('../finance-ui/'+file,import.meta.url),resolve(root,'app',file));
+ for(const file of ['april-cashflow.tsx','april-cash-policy.js','aramco-live.tsx','aramco-policy.js','project-cash.tsx','cash-control.js'])await copyFile(new URL('../finance-ui/'+file,import.meta.url),resolve(root,'app',file));
  if(source.includes('<section className="project-dossier">')||source.includes('/* april-cash-entry */'))return aprilCashEntry(source);
  const candidates=[];for(const file of await readdir(resolve(root,'app'))){if(!file.endsWith('.tsx')||file==='april-cashflow.tsx')continue;const body=await readFile(resolve(root,'app',file),'utf8');if(body.includes('<section className="project-dossier">')||body.includes('/* april-cash-entry */'))candidates.push({file,body});}
  if(candidates.length!==1)throw Error('APRIL dossier anchor missing or ambiguous: '+candidates.map(x=>x.file).join(','));
  await writeFile(resolve(root,'app',candidates[0].file),aprilCashEntry(candidates[0].body));return source;
 }
+

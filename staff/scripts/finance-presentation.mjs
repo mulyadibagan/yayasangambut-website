@@ -149,8 +149,6 @@ export async function applyFinancePresentation(root){
  await mkdir(resolve(app,'project-income'),{recursive:true});
  await writeFile(resolve(app,'project-income/page.tsx'),"export {ProjectIncomeReport as default} from '../finance-history-report';\n");
  const navFile=resolve(app,'finance-staff-tools.tsx');
- let nav=await readFile(navFile,'utf8');
- nav=nav.replace('<div><a href="/finance/invoices">','<div><a href="/finance/project-income">Penerimaan Proyek</a><a href="/finance/reports">Penerimaan & pengeluaran</a><a href="/finance/invoices">');
- await writeFile(navFile,nav);
+ await copyFile(new URL('../finance-ui/finance-navigation.tsx',import.meta.url),navFile);
  console.log('Finance presentation prepared; source data fingerprints unchanged; full bank history report validated.');
 }

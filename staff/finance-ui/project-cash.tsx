@@ -1,4 +1,5 @@
 'use client';
+import {cashControl,cashCSV} from './cash-control.js';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
@@ -51,7 +52,7 @@ export function useProjectCash(selection:ReactNode,april:boolean){
 type State=ReturnType<typeof useProjectCash>;
 
 function Lines({rows}:{rows:Entry[]}){
- return <div className="cash-lines">{rows.map(r=><div key={r.id}>
+ return <div className="cash-lines">{rows.map((r,i)=><div key={r.id+":"+i}>
   <span>{date(r.date)} · {r.kind}<br/>{r.description}
    {r.links.map(link=><a key={link.url} href={link.url} target="_blank" rel="noreferrer"> {link.label} ↗</a>)}</span>
   <b>{money(r.amount)}</b>
@@ -90,7 +91,15 @@ export function ProjectCash({state}:{state:State}){
  const {project:p,asOf,name,error}=state;
  const [archive,setArchive]=useState(false);
  if(!p)return error?<p role="alert">Lembar Kas belum dapat dimuat. Periksa tanggal arsip. Informasi di bawah berasal dari arsip.</p>:!asOf?<p className="yg-cash-loading" role="status">Memuat saldo dari Lembar Kas…</p>:<p role="status">Arsip proyek · Saldo terkini tidak tersedia untuk periode ini.</p>;
- const difference=p.opening+p.incoming-p.outgoing+(p.internal||0)-(p.closeout||0)-p.balance;
+ const {difference,invalid,mismatch,repeated,ready}=cashControl(p);
+ const download=()=>{
+  const file=new Blob([cashCSV(p,asOf)],{type:'text/csv;charset=utf-8'});
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(file);
+  link.download='Mutasi-'+p.key+'-'+asOf+'.csv';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+ };
  const incoming=p.rows.filter(r=>r.amount>0);
  const support=Math.max(0,-p.balance,p.funds?.advance??0);
  const outstanding=support+(p.fundingPosition?.outstanding??0);
@@ -99,18 +108,18 @@ export function ProjectCash({state}:{state:State}){
  metrics.push(['Alokasi internal bersih',p.internal||0]);
  if(p.closeout)metrics.push(['Dipindahkan ke saving umum',-p.closeout]);
  return <section data-source="register" className={'cash-register '+(archive||p.key==='APRIL'?'':'cash-current')} aria-label={'Lembar Kas '+name} data-live-spm-management={p.managementBudget&&!archive?'true':undefined}>
-  <div className="cash-title yg-balance"><div><h3>{name}{p.closeout>0&&p.balance===0&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>Saldo proyek</small><strong>{money(projectBalance(p))}</strong></div></div>
+  <div className="cash-title yg-balance"><div><h3>{name}{p.closeout>0&&p.balance===0&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>{p.fundingPosition?'Posisi bersih setelah talangan':'Saldo proyek'}</small><strong>{money(projectBalance(p))}</strong></div></div>
   {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
   <div className="cash-metrics yg-totals">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div>
   <section aria-label="Posisi dana dan talangan" style={{borderBlock:'1px solid #ceded7',paddingBlock:12,marginBlock:12}}>
    <h4>Kas tersedia dan talangan</h4>
    <div className="cash-metrics yg-totals">
-    {p.funds&&<><div>Dana jasa<b>{money(p.funds.services)}</b></div><div>Dana kegiatan sebelum talangan<b>{money(p.funds.activities)}</b></div></>}
+    {p.funds&&<><div>Dana jasa<b>{money(p.funds.services)}</b></div><div>Dana kegiatan tersedia<b>{money(Math.max(0,p.funds.activities))}</b></div></>}
     <div>Talangan Saving Umum YG<b>{money(outstanding)}</b></div>
-    <div>Kas tersedia setelah talangan<b>{money(p.balance+support)}</b></div>
+    {!p.funds&&<div>Kas tersedia setelah talangan<b>{money(p.balance+support)}</b></div>}
    </div>
    {p.funds?.review&&<p role="alert">Periksa klasifikasi mutasi APRIL sebelum memakai saldo per dana.</p>}
-   {p.funds&&<p>Dana kegiatan tersedia {money(Math.max(0,p.funds.activities))}. Talangan internal tidak mengubah saldo bank. Dana jasa tetap terpisah.</p>}
+   {p.funds&&<p>Talangan internal tidak mengubah saldo bank. Dana jasa tetap terpisah.</p>}
    {!!p.fundHistory?.length&&<details><summary>Riwayat talangan dan pengembalian</summary>
     {p.fundHistory.map(e=><p key={e.source}>{date(e.date)} · {e.stage} · {money(e.amount)}</p>)}</details>}
    <nav aria-label="Pembukuan proyek" style={{display:'flex',flexWrap:'wrap',gap:14}}>
@@ -120,6 +129,12 @@ export function ProjectCash({state}:{state:State}){
     <a href="/finance/closing-2026#rincian-general">Saving umum</a>
    </nav>
   </section>
+  {invalid&&<p role="alert">Nominal atau referensi register belum valid.</p>}
+  {repeated.length>0&&<p role="alert">Periksa referensi berulang atau pembagian alokasi · {repeated.join(', ')}</p>}
+  {mismatch&&<p role="alert">Jumlah rincian masuk atau keluar berbeda dari total register.</p>}
+  {!!p.funds?.pending&&<p role="alert">Ada alokasi dana yang belum final.</p>}
+  {ready&&!error&&<p>Rincian mutasi dan saldo register cocok · Selisih Rp0</p>}
+  <button type="button" disabled={!ready||error} onClick={download}>Ekspor mutasi proyek (CSV)</button>
   <ActivityPanel project={p} asOf={asOf}/>
   {p.fundingPosition&&<details><summary>Rincian saldo proyek dan talangan</summary>
    <div className="cash-metrics"><div>Saldo register<b>{money(p.balance)}</b></div>
