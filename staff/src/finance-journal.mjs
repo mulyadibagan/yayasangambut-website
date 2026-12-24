@@ -1351,6 +1351,13 @@ export async function bankSummary(env,history,snapshot,collect){
   const year=history.coverage.at(-1)?.year;
   if(!year)throw Error('Periode Mandiri belum tersedia.');
   const opening=await repaymentSetting(env,'journal_opening_active:'+year);
+  // Match the reconciliation page's paid email evidence on the bank review path.
+  // Only attach files to allocations. Never add entries or alter the imported history.
+  if(typeof collect==='function'&&history.rows.some(r=>bankIdentity(r.id)===chequeId)){
+    const paid=await paidEmailAdvances(env);
+    const linked=attachEmailAdvanceEvidence(history.rows,paid);
+    history={...history,rows:history.rows.map((r,i)=>bankIdentity(r.id)===chequeId?linked[i]:r)};
+  }
   return bankReconciliation(history,opening?JSON.parse(opening):null,
     entries,[],new URL('https://finance.yayasangambut.org/finance/journal'),await readBankNotes(env).catch(()=>null),collect||true,false,[],await verifiedFiles(env,history).catch(()=>null));
 }
