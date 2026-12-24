@@ -133,7 +133,7 @@ export function ProjectCash({state}:{state:State}){
   {repeated.length>0&&<p role="alert">Periksa referensi berulang atau pembagian alokasi · {repeated.join(', ')}</p>}
   {mismatch&&<p role="alert">Jumlah rincian masuk atau keluar berbeda dari total register.</p>}
   {!!p.funds?.pending&&<p role="alert">Ada alokasi dana yang belum final.</p>}
-  {ready&&!error&&<p>Rincian mutasi dan saldo register cocok · Selisih Rp0</p>}
+  {ready&&!error&&<p>Total masuk dan keluar cocok dengan rincian register · Pemeriksaan buku besar terpisah</p>}
   <button type="button" disabled={!ready||error} onClick={download}>Ekspor mutasi proyek (CSV)</button>
   <ActivityPanel project={p} asOf={asOf}/>
   {p.fundingPosition&&<details><summary>Rincian saldo proyek dan talangan</summary>
