@@ -56,7 +56,7 @@ export async function applyDonationSalary(root){
  const file=resolve(root,'app/salary-balance-enhancer.tsx');const salary=protectSalary(withLiveProjects(liveDonationSalary(await readFile(file,'utf8'))));
  const blocked=(b)=>'!'+b+' || !'+b+'.allocationReady || !'+b+'.pekanbaruDate || !Array.isArray('+b+'.projects) || !Number.isFinite('+b+'.combinedBank) || Math.round('+b+'.combinedBank!*100)!==Math.round('+b+'.bankClosing*100)+Math.round('+b+'.pekanbaruBalance!*100)';
  const gate='year===Number(policyMonth.slice(0,4)) && ('+blocked('salaryBankSnapshot')+' || !liveDonationReport || liveDonationReport.issues?.length || salaryBankSnapshot.pekanbaruPending || salaryBankSnapshot.asOf!==liveDonationReport.sourceAsOf || salaryBankSnapshot.bankClosing!==liveDonationReport.bankBalance || salaryBankSnapshot.salaryReserve!==liveDonationReport.salaryReserve || salaryBankSnapshot.generalSaving!==liveDonationReport.generalSaving)';
- await writeFile(file,guardBalances(salary,'salaryBankSnapshot',gate));
+ await writeFile(file,staffBreakdown(guardBalances(salary,'salaryBankSnapshot',gate)));
  for(const [name,key] of [['closing-august-panel','liveBank'],['reconciliation-workspace','bankSnapshot']]){
   const path=resolve(root,'app',name+'.tsx');
   await writeFile(path,guardBalances(await readFile(path,'utf8'),key,blocked(key)));
@@ -103,4 +103,39 @@ export function protectSalary(source){
  .replace('.generalAvailable - targetGap,','.generalAvailable - 300000000) - targetGap,')
  .replace('Sisa / kekurangan jika seluruh saving umum digunakan','Sisa / kekurangan setelah menjaga kas umum Rp300 juta')
  .replace('Penggunaan seluruh saving umum hanya skenario; simulasi ini tidak mengubah saldo aktual.','Simulasi menjaga Rp300 juta di kas umum dan tidak mengubah saldo aktual.');
+}
+
+// Keep the reconciliation guard and existing panel. Read the original payroll
+// sources directly, never add their values to the computed balance again.
+export function staffBreakdown(source){
+ const ast=parse(source,{sourceType:'module',plugins:['typescript','jsx']});
+ const returns=[];
+ function visit(node){
+  if(!node||typeof node!=='object')return;
+  if(node.type==='BlockStatement'&&node.body.some(s=>s.type==='VariableDeclaration'&&s.declarations.some(d=>d.id.name==='salaryBankSnapshot'))){
+   returns.push(node.body.filter(s=>s.type==='ReturnStatement').at(-1)?.argument);
+  }
+  for(const v of Object.values(node))if(Array.isArray(v))v.forEach(visit);else if(v&&typeof v==='object')visit(v);
+ }
+ visit(ast.program);
+ if(returns.length!==1||!returns[0])throw Error('Missing staff savings panel');
+ const {start,end}=returns[0];
+ const details=`{liveDonationReport?.sourceAsOf?.slice(0,4)===String(year)&&!liveDonationReport.issues?.length&&
+ <section style={{marginBlock:16,overflowWrap:'anywhere',fontVariantNumeric:'tabular-nums'}}>
+ <h3>Rincian saving per staf</h3>
+ {liveDonationReport.staff.map((person:any)=>{
+ const money=(n:number)=>n==null?'—':'Rp '+Number(n).toLocaleString('id-ID');
+ const sources=person.sources??[];
+ const gap=Number(person.opening)+Number(person.allocation)-sources.reduce((n:number,s:any)=>n+Number(s.amount),0);
+ return <details key={person.id} style={{paddingBlock:10,borderBottom:'1px solid #cadbd5'}}>
+ <summary style={{cursor:'pointer'}}>{person.name} · Saldo {money(person.position)}</summary>
+ <p>Saldo awal {money(person.opening)} · Alokasi {money(person.allocation)} · Gaji dibayar {money(person.paid)} · Penggunaan lain {money(person.usage)}</p>
+ <strong>Sumber saldo awal dan alokasi</strong>
+ <ul>{sources.map((s:any,i:number)=><li key={s.id+':'+i} style={{marginBlock:6}}>
+ {[s.date,s.program,s.receiptNo||s.id].filter(Boolean).join(' · ')} · {money(s.amount)}{' '}
+ {s.id?.startsWith('donation:')&&s.url?.startsWith('/finance/donations/')&&<a href={s.url}>Kuitansi aktif</a>}
+ </li>)}</ul>
+ {Math.abs(gap)>=0.005&&<p>Selisih sumber yang perlu ditelusuri {money(gap)}</p>}
+ </details>})}</section>}`;
+ return source.slice(0,start)+'<>'+details+'{'+source.slice(start,end)+'}</>'+source.slice(end);
 }

@@ -13,9 +13,12 @@ export function donationReport(report,source,donations,reconciliation={staffAllo
  const out=structuredClone(report),staff=out.staff,issues=[],resolvedPendingIndexes=[];let added=0,pendingUsed=0,total=0;
  const before=staff.reduce((n,s)=>n+Math.max(0,Number(s.position)||0),0),claimed=new Set();
  out.donations=[];
+ const applied=new Set();
  for(const row of donations){
   const p=row.payload;if(!p)continue;
   if(p.date.slice(0,4)!==source.asOf.slice(0,4)){issues.push({donation_id:row.id,message:'Donasi lintas tahun memerlukan rekonsiliasi saldo awal.'});continue;}
+  if(row.id&&applied.has(row.id))continue;
+  if(row.id)applied.add(row.id);
   const candidates=p.businessAccount?[]:source.entries.filter(e=>String(e.date).startsWith(p.date)||dateIso(e.date)===p.date).filter(e=>cents(e.credit)===cents(p.amount)&&!e.debit);
   const exact=candidates.filter(e=>(p.bankId&&p.bankId===source.asOf.slice(0,4)+':'+e.index)||(norm(p.reference).length>=6&&norm(e.reference)===norm(p.reference)));
   const bank=exact.length===1?exact[0]:null;
@@ -34,7 +37,7 @@ export function donationReport(report,source,donations,reconciliation={staffAllo
    if(!s){s={id:'staff:'+name.toLowerCase().replace(/\s+/g,'-'),name:displayStaffName(name),active:false,monthlySalary:null,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]};staff.push(s);}
    s.allocation=(cents(s.allocation)+cents(a.amount))/100;s.position=(cents(s.position)+cents(a.amount))/100;
    s.donationAmount=(cents(s.donationAmount)+cents(a.amount))/100;
-   s.sources.push({id:'donation:'+row.id,program:a.cluster==='APRIL'?'Donasi Gaji APRIL':'Donasi',...(a.cluster==='APRIL'?{cluster:a.cluster,date:p.date}:{}),amount:a.amount,url:'/finance/donations/'+row.id+'/receipt'});
+   s.sources.push({id:'donation:'+row.id,date:p.date,receiptNo:row.seq?'DON/'+(row.created_at||p.date).slice(0,4)+'/'+String(row.seq).padStart(5,'0'):'',program:a.cluster==='APRIL'?'Donasi Gaji APRIL':'Donasi',...(a.cluster==='APRIL'?{cluster:a.cluster,date:p.date}:{}),amount:a.amount,url:'/finance/donations/'+row.id+'/receipt'});
   }
   if(!bank)added+=p.amount;
   else {

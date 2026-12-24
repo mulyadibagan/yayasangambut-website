@@ -35,7 +35,12 @@ test('upload, duplicate detection, edit history and PDF work against transaction
  await assert.rejects(()=>call('/'+saved.row.id,'PUT',JSON.stringify({...input(),version:0})),e=>e.status===409);
  const edited=await (await call('/'+saved.row.id,'PUT',JSON.stringify({...input(),version:1,allocations:[{kind:'general',amount:100}]}))).json();assert.equal(edited.row.seq,1);assert.equal(db.prepare('SELECT count(*) AS n FROM yg_donation_events').get().n,2);
  db.prepare("INSERT INTO yg_donation_files(id,request_id,version,purpose,filename,storage_key,mime,size) VALUES(?,?,1,'receipt','legacy.pdf','legacy-key','application/pdf',1)").run('legacy',saved.row.id);
- assert.equal((await call('/'+saved.row.id+'/receipt')).headers.get('Content-Type'),'application/pdf');assert.equal(db.prepare('SELECT count(*) AS n FROM yg_donation_files').get().n,4);assert.equal(db.prepare("SELECT storage_key FROM yg_donation_files WHERE id='legacy'").get().storage_key,'legacy-key');assert.equal(db.prepare('SELECT version FROM yg_donations WHERE id=?').get(saved.row.id).version,2);db.close();
+ assert.equal((await call('/'+saved.row.id+'/receipt')).headers.get('Content-Type'),'application/pdf');assert.equal(db.prepare('SELECT count(*) AS n FROM yg_donation_files').get().n,3);assert.equal(db.prepare("SELECT storage_key FROM yg_donation_files WHERE id='legacy'").get().storage_key,'legacy-key');assert.equal(db.prepare('SELECT version FROM yg_donations WHERE id=?').get(saved.row.id).version,2);
+ assert.equal((await (await call('/api')).json()).rows[0].activeReceipt,1);
+ await call('/'+saved.row.id,'PUT',JSON.stringify({...input(),version:2,donor:'Corrected donor'}));
+ assert.equal((await (await call('/api')).json()).rows[0].activeReceipt,3);
+ assert.equal(db.prepare("SELECT count(*) AS n FROM yg_donation_files WHERE purpose='receipt-public-v2'").get().n,2);
+ db.close();
 });
 
 test('public receipt omits allocation and operator data and embeds the YG letterhead',async()=>{

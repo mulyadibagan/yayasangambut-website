@@ -1,10 +1,11 @@
+import {matchingReceipt} from './receipt-match.mjs';
 import {donationPdf,RECEIPT_PURPOSE} from './donation-receipt.mjs';
 const q=(e,s,...a)=>e.DB.prepare(s).bind(...a);
 export async function ensureDonationFiles(env,id=null){
  const where=id?'d.id=? AND ':'';const args=id?[id]:[];
  const proofs=(await q(env,"SELECT d.* FROM yg_donations d WHERE "+where+"NOT EXISTS(SELECT 1 FROM yg_donation_files f WHERE f.request_id=d.id AND f.purpose='proof') ORDER BY d.seq LIMIT 3",...args).all()).results;
- const receipts=(await q(env,"SELECT d.*,e.version AS version,e.payload AS payload FROM yg_donation_events e JOIN yg_donations d ON d.id=e.donation_id WHERE "+where+"NOT EXISTS(SELECT 1 FROM yg_donation_files f WHERE f.request_id=d.id AND f.purpose='receipt-public-v2' AND f.version=e.version) ORDER BY e.created_at,e.version LIMIT 3",...args).all()).results;
- const rows=[...proofs,...receipts];
+ const receipts=(await q(env,`SELECT d.* FROM yg_donations d WHERE ${where}d.payload IS NOT NULL AND NOT EXISTS(${matchingReceipt}) ORDER BY d.seq LIMIT 3`,...args).all()).results;
+ const rows=[...proofs.map(r=>({...r,payload:null})),...receipts];
  for(const r of rows){
   const proof=await q(env,"SELECT id FROM yg_donation_files WHERE request_id=? AND purpose='proof'",r.id).first();
   if(!proof){const obj=await env.MEDIA.get(r.object_key);if(!obj)continue;const bytes=new Uint8Array(await new Response(obj.body).arrayBuffer());const ext={'image/jpeg':'jpeg','image/png':'png','image/webp':'webp','application/pdf':'pdf'}[r.mime];

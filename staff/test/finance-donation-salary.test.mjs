@@ -45,3 +45,11 @@ test('salary uses reconciled projects without deducting an already booked advanc
  assert.equal(patched.split('linked?.salaryProjects').length,3);
  transformSync(patched,{loader:'tsx'});
 });
+
+import {staffBreakdown} from '../scripts/finance-donation-salary.mjs';
+test('staff detail uses payroll sources after the existing balance guard',()=>{
+ const code=staffBreakdown('function Panel(){const salaryBankSnapshot=useBank();if(!salaryBankSnapshot)return null;return (<section/>);}');
+ assert.ok(code.indexOf('return null')<code.indexOf('Rincian saving'));
+ assert.match(code,/person.sources/);
+ transformSync(code,{loader:'tsx'});
+});
