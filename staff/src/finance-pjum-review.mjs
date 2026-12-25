@@ -5,7 +5,9 @@ const december=new Map([
  ['PJUM-WORKFLOW-3a225c65-206f-4082-9f85-0c5c73798c89',['YG',144,158,2922041300,12138000]]
 ]);
 const spm05='PJUM-WORKFLOW-a06763dc-b158-4942-a4cc-2f6ef64e30b1';
+const dayun03='PJUM-WORKFLOW-0438be4b-74b2-4aa8-8a65-1b36a6772840';
 const links=new Map([
+ [dayun03,['APRIL',151]],
  [spm05,['SPMCLS',136]],
  ...december,
  ['PJUM-2026-EMAIL-017',['ARC3',21,24]],['PJUM-2026-EMAIL-010',['ARC3',40,48]],
@@ -223,6 +225,19 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
     e.amount===amount&&documents.get(e)?.size&&(!e.requestId||e.requestId===r.id)&&e;
   };
   const payment=check(paid,r.amount,account,bank);
+  // Only release the noncash realization against the verified Dayun cheque.
+  if(report.id===dayun03&&(
+   report.workflowStatus!=='closed'||r.status!=='closed'||r.number!=='03/YG-APRDYN/12/2026'||
+   report.number!==r.number||report.url!=='/finance/advances?id='+dayun03.slice('PJUM-WORKFLOW-'.length)||
+   r.url!==report.url||date!=='2026-12-22'||report.amount!==16268000000||r.refund!==0||
+   !/jasa tim/i.test(r.title)||!/(?:^|\D)0*699041(?:\D|$)/.test(r.paymentReference||'')||
+   payment?.source!=='JV-2026-UM-151'||payment.date!=='2026-12-09'||
+   entries.some(e=>e!==payment&&(e.source===payment.source||e.requestId===r.id||
+    e.reports?.some(y=>y.id===report.id||y.url===report.url)||
+    (project(e.project)===fund&&e.amount===report.amount&&
+     (e.credit===account||e.debit?.startsWith('5'))))))){
+   item.reason='Periksa PJUM jasa Dayun, cek 00699041 dan jurnal terkait';continue;
+  }
   // Closed, fully spent SPM advance. Only propose a non-cash realization.
   if(report.id===spm05&&(
     report.workflowStatus!=='closed'||r.id!=='MAIL-1A1D94484560204D'||
