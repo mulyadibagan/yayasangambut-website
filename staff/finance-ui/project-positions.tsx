@@ -69,12 +69,13 @@ export default function ProjectPositions({children}:{children:ReactNode}){
   {error?<p role="alert">Register belum dapat diverifikasi. Periksa Arus Kas Proyek.</p>:!data?<p role="status">Memuat posisi proyek…</p>:
    <table><thead><tr>{['Proyek','Status','Penerimaan','Pengeluaran','Saldo register','Dokumen'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
     <tbody>{activeProjectsFirst(data.projects).map((p:Row)=>{
-     const key=projectKey(p.key),doc=docs.get(key),closed=isProjectClosed(p);
-     const count=p.movements&&p.linked!=null?p.linked+' / '+p.movements:null;
+     const key=projectKey(p.key),archive=docs.get(key),closed=isProjectClosed(p);
+     const doc=archive&&p.movements!=null&&p.linked!=null
+      ?{...archive,label:p.movements?p.linked+' / '+p.movements:'—'}:archive;
      return <tr key={key} data-closed={closed}><th scope="row">{titles[key]||key}</th>
       <td><span className="yg-tag">{closed?'Ditutup':'Terbuka'}</span></td><td data-label="Penerimaan">{amount(p.incoming)}</td><td data-label="Pengeluaran">{amount(p.outgoing)}</td>
       <td data-label="Saldo register"><strong>{money.format(p.balance/100)}</strong></td>
-      <td><a title="Mutasi dengan tautan dokumen / jumlah mutasi" href={doc?.href||'/finance/#kas-proyek'}>{count??(p.movements===0?'—':doc?.label||'Arus kas')}</a></td></tr>;
+      <td>{doc?<a href={doc.href}>{doc.label}</a>:<a href="/finance/#kas-proyek">Arus kas</a>}</td></tr>;
     })}</tbody>
    </table>}
  </div>;
