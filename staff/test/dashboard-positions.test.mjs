@@ -19,6 +19,7 @@ test('Position summary replaces the dashboard list once and keeps its document l
 test('One active APRIL ahead of settled projects, with reopening and advances respected',()=>{
  const rows=[{key:'PPCF',balance:0},{key:'ARC3',balance:0,closeout:5},{key:'APRIL',balance:0},{key:'PENABULU',balance:-1}];
  assert.deepEqual(activeProjectsFirst(rows,'2026-12-25').map(p=>p.key),['PENABULU','APRIL','PPCF','ARC3']);
+ assert.deepEqual(activeProjectsFirst([...rows].reverse(),'2026-12-25').map(p=>p.key),['PENABULU','APRIL','PPCF','ARC3']);
  assert.equal(projectKey('__APRIL'),'APRIL');
  for(const extra of [{balance:1},{status:'active'},{fundingPosition:{outstanding:5}}])assert.equal(isProjectClosed({...rows[0],...extra}),false);
 });
