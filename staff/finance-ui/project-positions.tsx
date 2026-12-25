@@ -71,8 +71,8 @@ export default function ProjectPositions({children}:{children:ReactNode}){
     <tbody>{activeProjectsFirst(data.projects).map((p:Row)=>{
      const key=projectKey(p.key),doc=docs.get(key),closed=isProjectClosed(p);
      return <tr key={key} data-closed={closed}><th scope="row">{titles[key]||key}</th>
-      <td><span className="yg-tag">{closed?'Ditutup':'Terbuka'}</span></td><td>{amount(p.incoming)}</td><td>{amount(p.outgoing)}</td>
-      <td><strong>{money.format(p.balance/100)}</strong></td>
+      <td><span className="yg-tag">{closed?'Ditutup':'Terbuka'}</span></td><td data-label="Penerimaan">{amount(p.incoming)}</td><td data-label="Pengeluaran">{amount(p.outgoing)}</td>
+      <td data-label="Saldo register"><strong>{money.format(p.balance/100)}</strong></td>
       <td>{doc?<a href={doc.href}>{doc.label}</a>:<a href="/finance/#kas-proyek">Arus kas</a>}</td></tr>;
     })}</tbody>
    </table>}

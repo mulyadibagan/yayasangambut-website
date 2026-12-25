@@ -155,7 +155,7 @@ table[data-salary-summary] :is(th,td):not(:first-child){text-align:right}
  nav.yg-rail .yg-finance-portal small{grid-column:2;color:#bbcee4;font:500 11px/1.4 system-ui}
  nav.yg-rail #yg-nav-toggle,nav.yg-rail label[for=yg-nav-toggle]{display:none}
  body:has(.yg-rail) .archive-app:has(.archive-sidebar>nav[data-unified=true]){grid-template-columns:minmax(0,1fr)!important;max-width:100%!important}
- .archive-app .archive-sidebar:has(>nav[data-unified=true]):not(:has(.archive-side-note a)){display:none!important}
+ .archive-app .archive-sidebar:has(>nav[data-unified=true]){grid-column:1/-1!important;width:100%!important}
  body:has(.yg-rail) .archive-workspace{min-width:0;max-width:100%;grid-column:1/-1!important}
  body[data-yg-screen] main,body:has(.yg-rail) .archive-workspace{box-sizing:border-box;width:100%;max-width:1440px;margin-inline:auto;padding-inline:clamp(14px,2.1vw,34px)}
  body[data-yg-screen]>header,body[data-yg-screen] .topbar{background:#fff;color:var(--ink);border-bottom:1px solid var(--line);box-shadow:none;flex-wrap:wrap;gap:12px}
@@ -232,7 +232,15 @@ table[data-salary-summary] :is(th,td):not(:first-child){text-align:right}
  body[data-yg-screen] main :is(.summary,.metrics,.bank-metrics):not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
  body[data-yg-screen] main :is(.summary,.metrics,.bank-metrics)>*{min-width:0;overflow-wrap:anywhere}
  body:has(.yg-rail) .yg-positions{padding:12px}
- .yg-positions table :is(th,td):first-child{position:sticky;left:0;background:#fff;white-space:normal;min-width:108px;max-width:135px}
+ .yg-positions table,.yg-positions tbody{display:block;min-width:0!important}
+ .yg-positions thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .yg-positions tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 8px;border-top:1px solid #d7e1ec;padding:12px 4px}
+ .yg-positions tbody tr :is(th,td){white-space:normal!important;overflow-wrap:anywhere;border:none!important;padding:0!important;text-align:left!important;font-size:13px}
+ .yg-positions tbody tr th{font-size:15px}
+ .yg-positions tbody td:nth-child(2),.yg-positions tbody td:last-child{justify-self:end}
+ .yg-positions tbody td[data-label]:before{content:attr(data-label);display:block;font-size:11px;font-weight:500;color:#56687e}
+ .yg-positions tbody td:nth-child(5){font-size:15px}
+ .yg-positions tbody td:last-child{align-self:center}
 }
 @media print{nav.yg-rail{display:none!important}.yg-mini-bar{display:none}}
 
