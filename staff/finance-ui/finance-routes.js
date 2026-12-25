@@ -1,3 +1,4 @@
+import {aprilRoute} from './project-order.js';
 // Preserve the archive's own selection handlers and state.
 const routes=new Map([
  ['#ringkasan','Ringkasan'],['#kas-proyek','Arus Kas Proyek'],
@@ -22,7 +23,7 @@ export function connectArchive(doc,win){
   }
  }
  function show(hash){
-  const b=targets.get(hash);
+  const b=targets.get(hash===aprilRoute?'#kas-proyek':hash);
   if(!b)return;
   if(b.getAttribute('aria-current')!=='page')b.click();
   win.requestAnimationFrame(()=>{

@@ -279,3 +279,33 @@ table[data-salary-summary] :is(th,td):not(:first-child){text-align:right}
  body[data-yg-screen] .pjum-flow{gap:4px;padding:8px}
  body[data-yg-screen] .pjum-flow li{gap:4px}
 }
+
+@media screen and (max-width:1000px){
+.yg-entry>div{max-height:68vh!important}
+.yg-entry table,.yg-entry tbody{display:block}
+.yg-entry thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.yg-entry tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;background:#f5faf8;border:1px solid #bfd7cd;border-radius:12px;padding:12px;margin-bottom:12px;color:#184d40;font:600 14px system-ui}
+.yg-entry tbody td{min-width:0;border:0!important}
+.yg-entry td:first-child{align-self:center}
+.yg-entry td:first-child:before{content:"Transaksi "}
+.yg-entry td:last-child{grid-area:1/2;text-align:right}
+.yg-entry td[data-field]:before{content:attr(data-field);display:block;margin-bottom:5px}
+.yg-entry td input{min-width:0!important;min-height:44px;font-size:16px;border:1px solid #9cbab0!important;border-radius:6px!important;font-variant-numeric:tabular-nums}
+.yg-entry button{min-height:44px;min-width:44px}
+.yg-entry td button:before{content:"Hapus baris "}
+}
+@media screen and (max-width:600px){.yg-entry td[data-field]{grid-column:1/-1}}
+@media screen and (max-width:700px){
+table.yg-mobile-records,table.yg-mobile-records :is(tbody,tr,tfoot,td,th){display:block;min-width:0!important;width:100%!important;max-width:100%;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere;text-align:left}
+table.yg-mobile-records thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+table.yg-mobile-records tr{border:1px solid #c6dcd4;border-radius:12px;background:white;margin:0 0 12px;padding:6px 14px}
+table.yg-mobile-records :is(td,th){padding:8px 0;border:0;border-bottom:1px solid #e4eee9;font-variant-numeric:tabular-nums}
+table.yg-mobile-records :is(td,th):last-child{border:0}
+table.yg-mobile-records [data-caption]:before{display:block;content:attr(data-caption);font:600 12px/1.6 system-ui;color:#45695f}
+table.yg-mobile-records tfoot tr{background:#edf7f1}
+table.yg-mobile-records a{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+}
+@media screen and (min-width:701px) and (max-width:900px){
+main table.report-table.yg-mobile-records{min-width:0!important;width:100%!important}
+main table.report-table.yg-mobile-records :is(th,td){min-width:0!important;overflow-wrap:anywhere;padding:8px 4px;font-size:13px;white-space:normal}
+}

@@ -20,10 +20,10 @@ export function EntryGrid({onChange,disabled}:{onChange:(s:string)=>void;disable
   cells.forEach((r,n)=>{next[i+n]??=blank();r.forEach((v,k)=>next[i+n][j+k]=v);});
   commit(next);
  }
- return <fieldset disabled={disabled} style={{border:0,padding:0,minWidth:0}}>
+ return <fieldset className="yg-entry" disabled={disabled} style={{border:0,padding:0,minWidth:0}}>
  <p>Tempel enam kolom dari Excel mulai di sel pertama. Format tanggal <b>12 Dec 2026 18:37:46</b>. Gunakan Tab untuk berpindah sel.</p>
  <div style={{overflowX:'auto',maxHeight:420}}><table style={{borderCollapse:'collapse',width:'100%'}}><thead><tr><th>No.</th>{columns.map(c=><th key={c} style={{textAlign:'left',padding:8,background:'#e8f3ee'}}>{c}</th>)}<th/></tr></thead>
- <tbody>{rows.map((r,i)=><tr key={i}><td>{i+1}</td>{r.map((v,j)=><td key={j} style={{padding:0,border:'1px solid #d1e3db'}}><input aria-label={columns[j]+' baris '+(i+1)} style={{minWidth:j===0?190:j===1?225:125,width:'100%',boxSizing:'border-box',border:0,borderRadius:0,padding:9,textAlign:j>2?'right':'left'}} value={v} onChange={e=>{const next=rows.map(a=>a.slice());next[i][j]=e.target.value;commit(next);}} onPaste={e=>{const s=e.clipboardData.getData('text');if(/[\t\n]/.test(s)){e.preventDefault();paste(i,j,s);}}}/></td>)}<td><button type="button" aria-label={'Hapus baris draf '+(i+1)} onClick={()=>commit(rows.length>1?rows.filter((_,k)=>k!==i):[blank()])}>×</button></td></tr>)}</tbody></table></div>
+ <tbody>{rows.map((r,i)=><tr key={i}><td>{i+1}</td>{r.map((v,j)=><td key={j} data-field={columns[j]} style={{padding:0,border:'1px solid #d1e3db'}}><input aria-label={columns[j]+' baris '+(i+1)} style={{minWidth:j===0?190:j===1?225:125,width:'100%',boxSizing:'border-box',border:0,borderRadius:0,padding:9,textAlign:j>2?'right':'left'}} value={v} onChange={e=>{const next=rows.map(a=>a.slice());next[i][j]=e.target.value;commit(next);}} onPaste={e=>{const s=e.clipboardData.getData('text');if(/[\t\n]/.test(s)){e.preventDefault();paste(i,j,s);}}}/></td>)}<td><button type="button" aria-label={'Hapus baris draf '+(i+1)} onClick={()=>commit(rows.length>1?rows.filter((_,k)=>k!==i):[blank()])}>×</button></td></tr>)}</tbody></table></div>
  <button type="button" disabled={rows.length>=250} onClick={()=>commit([...rows,blank()])}>+ Baris</button>
  <p role="status">{error}</p></fieldset>;
 }

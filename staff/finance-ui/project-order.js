@@ -16,9 +16,9 @@ export function isProjectClosed(p){
   !p.fundingPosition?.outstanding && !p.funds?.advance && !p.fundAdvance;
 }
 export function projectRank(p,today){
- if(isProjectClosed(p))return '2';
+ const key=projectKey(p?.key); const tie=':'+String(Object.keys(titles).indexOf(key)+1).padStart(3,'0')+':'+key; if(isProjectClosed(p))return '2'+tie;
  const end=p?.contract?.end || ends.get(projectKey(p?.key));
- return end && end>=today?'0'+end:'1';
+ return (end && end>=today?'0'+end:'1')+tie;
 }
 export function jakartaDay(){
  return new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
@@ -27,3 +27,7 @@ export function jakartaDay(){
 export function activeProjectsFirst(rows,today=jakartaDay()){
  return [...rows].sort((a,b)=>projectRank(a,today).localeCompare(projectRank(b,today)));
 }
+
+/** @type {Record<string,string>} */
+export const titles={ARC3:'Aramco Phase 3',SPM25:'SPM 2025',SPMCLS:'SPM-CLS Riau',PENABULU:'Penabulu',APRIL:'APRIL Dayun',PPCF:'PPCF Pematang Duku',BPDPKS:'BPDPKS · Bengkalis & Siak',CORE25:'Core Fund 2025',CORE26:'Core Fund 2026',RESTO:'Restorasi Imbo Putui',MAEARTH:'Ma Earth'};
+export const aprilRoute='#kas-proyek-april';

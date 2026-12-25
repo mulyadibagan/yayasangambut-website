@@ -36,3 +36,14 @@ test('leave restricted or unfamiliar menus available',()=>{
   assert.equal(nav.hasAttribute('data-unified'),false);
  }
 });
+
+
+test('APRIL opens the existing cash menu once',()=>{
+ const {win,document,clicks,window}=fixture();
+ win.location.hash='#kas-proyek-april';
+ const cleanup=connectArchive(document,win);
+ window.dispatchEvent(new window.Event('hashchange'));
+ assert.deepEqual(clicks,[1]);
+ assert.equal(document.querySelector('.yg-finance-tools [aria-current]')?.getAttribute('href'),'/finance/#kas-proyek');
+ cleanup();
+});
