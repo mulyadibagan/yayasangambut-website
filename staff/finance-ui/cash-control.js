@@ -224,3 +224,12 @@ export function statement(kind,p,asOf,d){
   notes:['Anggaran '+rp(d.budget)+' · Realisasi '+rp(actual)+' · Sisa anggaran '+rp(d.budget-actual),
    'Uang muka yang belum dipertanggungjawabkan tidak termasuk dalam realisasi.']};
 }
+
+// Legacy summaries render inside a separate component, not as direct React children.
+export function retireSpmCards(root,reset=false){
+ const stale=new Set(['Realisasi PJUM','Realisasi + klaim manajemen','UM belum dipertanggungjawabkan']);
+ for(const card of root.querySelectorAll(':scope > .aramco-review-summary > article, :scope > .aramco-review-flags > span')){
+  const label=card.querySelector('small')?.textContent?.trim();
+  card.toggleAttribute('data-legacy-spm',!reset&&stale.has(label));
+ }
+}
