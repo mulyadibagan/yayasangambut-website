@@ -725,6 +725,7 @@ function DayunServices({service,annual,asOf}:{service:DayunService;annual?:numbe
  <div className="dyn-grid"><div>PJUM dilaporkan<b>{money(reported)}</b></div><div>Draf PJUM<b>{money(draft)}</b></div></div>
  <div className="dyn-grid"><div>Donasi ke saving gaji<b>{saving?money(saving.total):'—'}</b></div>
  <div className={gap?'dyn-warn':''}>Selisih pencairan dan donasi<b>{gap===null?'—':money(gap)}</b></div></div>
+ {annual!=null&&annual>0&&<div><div className="dyn-line"><strong>Jasa dilaporkan / pagu tahunan</strong><b>{percent(reported,annual)}</b></div><progress aria-label="Jasa dilaporkan terhadap pagu tahunan" style={{width:'100%',accentColor:'#325f88'}} max={annual} value={Math.max(0,reported)}/></div>}
  <div className="dyn-line dyn-rule"><span>Pagu jasa 12 bulan <b>{annual!=null?money(annual):'—'}</b></span><span>Pengembalian UM {money(g.refund)}</span></div>
  {g.other!==0&&<p>Penerimaan lain {money(g.other)}</p>}
  {saving?<><details><summary>Telusuri {saving.lines.length} donasi gaji APRIL</summary>
@@ -827,6 +828,19 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  const funds=summary?.activityFunds;
  const register=view?.project?.key==='APRIL'?view.project.funds:null;
  return <>
+ {view&&summary&&!summaryError&&<section className="april-budget-detail" aria-label="Pencairan donor APRIL">
+ <h3>Pencairan donor</h3>
+ <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(210px,100%),1fr))',gap:10}}>
+ {fundingGroups.map(g=>{
+ const credits=(g.transactions as AprilBankRow[]).filter(r=>r.credit>0&&aprilCreditKind(r,refundIds)==='donor');
+ if(!credits.length)return null;
+ return <div key={g.key} style={{padding:14,background:'#edf6f3',borderRadius:14,minWidth:0}}>
+ <strong>{g.label} · {money(credits.reduce((n,r)=>n+r.credit,0)/100)}</strong>
+ {credits.map(r=><details key={r.id}><summary>{r.date&&!r.dateIssue?date(r.date):'Periksa tanggal'} · {money(r.credit/100)}</summary>
+ <small style={{overflowWrap:'anywhere'}}>{r.reference||r.description}</small>
+ {aprilEvidence(r).map(([url,label])=><div key={url}><a href={url} target="_blank" rel="noreferrer">{label} ↗</a></div>)}</details>)}</div>
+ })}</div></section>}
+ {view&&s&&!error&&summary?.expenses&&!summaryError&&s.periodStart<='2026-11-18'&&s.periodEnd>='2026-11-19'&&<TermOne rows={activities} lines={summary.expenses} claims={claimByActivity} timeline={budget.timeline}/>}
  {view&&!summaryError&&summary?.expenses&&<DayunExpenses lines={summary.expenses}/>}
  {view&&(!summaryError&&summary&&funds&&register&&!register.review&&!view.error&&Math.round(funds.balance*100)===register.activities?
  <div className="dyn-pair">
@@ -887,3 +901,25 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  </>;
 }
 
+
+function TermOne({rows,lines,claims,timeline}:{rows:ActivityBudget[];lines:DayunLine[];claims:Map<string,number>;timeline:TimelineActivity[]|null}){
+ const [mode,change]=useState(0);
+ const planned=rows.filter(r=>r.periodBudget>0&&r.code!=='APRIL-JASA-UM');
+ const traced=new Set(lines.filter(l=>!l.service&&l.code).map(l=>l.code));
+ const untouched=(r:ActivityBudget)=>!traced.has(r.code)&&![r.legacyUm,r.disbursed,r.pending,r.reported,r.reportDraft,claims.get(r.code)].some(Boolean);
+ const pending=planned.filter(untouched);
+ const groups=[pending,planned.filter(r=>!untouched(r)),planned];
+ if(!planned.length)return null;
+ return <section className="april-budget-detail" aria-label="Kegiatan termin pertama">
+ <h3>Termin 1 · Status keuangan kegiatan</h3>
+ <div style={{display:'flex',flexWrap:'wrap',gap:8}}>{['Belum ada catatan','Ada transaksi atau pengajuan','Semua'].map((name,i)=>
+ <button type="button" key={name} aria-pressed={mode===i} onClick={()=>change(i)} style={{padding:'10px 14px',background:mode===i?'#125c55':'#edf6f3',color:mode===i?'white':'#125c55',borderRadius:16,border:0}}>{name} · {groups[i].length}</button>)}</div>
+ <progress aria-label="Pos dengan catatan keuangan" max={planned.length} value={planned.length-pending.length} style={{width:'100%',accentColor:'#138276'}}/>
+ {mode===0&&<div className="dyn-line"><span>Pagu tanpa catatan tertaut</span><b>{money(pending.reduce((n,r)=>n+r.periodBudget,0))}</b></div>}
+ {groups[mode].map(r=><details key={r.code}><summary>{r.code} · {r.name} · {money(r.periodBudget)}</summary>
+ {timeline?.filter(t=>t.budgetCode===r.code).map((t,i)=><div key={i}>{t.title} · {t.months}</div>)}
+ {lines.filter(l=>!l.service&&l.code===r.code).map(l=><div key={l.key}>{l.number} · {l.activity}</div>)}
+ <a href="/finance/advances?project=APRIL">Telusuri UM dan PJUM ↗</a></details>)}
+ {mode===0&&<small>Periksa pelaksanaan di lapangan jika biaya belum tercatat.</small>}
+ </section>
+}

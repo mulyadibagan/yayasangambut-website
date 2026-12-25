@@ -62,7 +62,11 @@ export function claimActivity(summary,project,paid,entries,april,links={}){
    hold('Verifikasi rincian kode, jumlah atau kemungkinan tumpang tindih PJUM.');continue;
   }
   used.add(e.source);
-  for(const x of parts)codes.get(norm(x.code)).kpb+=x.amount*100;
+  for(const x of parts){
+   const row=codes.get(norm(x.code));
+   row.kpb+=x.amount*100;
+   row.proofs=[...(row.proofs||[]),{label:'KPB '+c.claim_number,url:'/finance/advances/claims/'+c.id+'#rincian',amount:x.amount*100}];
+  }
   claimed.push({id:c.id,number:c.claim_number,source:e.source,amount});
  }
  return {...summary,rows,warnings,claimed,kpb:sum(claimed),unmappedClaims:pending.length};
