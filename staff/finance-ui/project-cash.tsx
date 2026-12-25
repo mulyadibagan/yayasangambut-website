@@ -307,15 +307,7 @@ function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:b
     .yg-by-code td::before{content:attr(data-title);white-space:normal;text-align:left}
    }
   `}</style>
-  <div className="cash-metrics">
-   <div>{d.historical?label:audit?'Realisasi termasuk pembayaran langsung':'PJUM disetujui + KPB terpetakan'} · {d.unavailable?'—':pct(d.reported-d.review+(d.kpb??0)+audit,d.budget)}<b>{d.unavailable?'—':money(d.reported-d.review+(d.kpb??0)+audit)}</b></div>
-   {key==='SPMCLS'&&asOf.startsWith('2026')&&!d.historical&&<>
-    <div>Realisasi PJUM disetujui<b>{d.unavailable?'—':money(d.reported-d.review)}</b></div>
-    <div>Saldo UM kegiatan (117)<b>{d.tieout?money(d.tieout.advance):'—'}</b></div>
-   </>}
-   <div>UM dalam proses ({d.documents.length})<b>{money(d.pending)}</b></div>
-   <div>Proyeksi tambahan talangan<b>{money(d.extra)}</b></div>
-  </div>
+  <CashVisual d={d} audit={audit} net={net} stale={stale}/>
   {d.tieout===null&&<p role="status">Jurnal periode ini belum dapat dicocokkan.</p>}
   {d.tieout&&<details open={d.tieout.difference!==0}>
    <summary>Kontrol buku besar {d.pjumAsOf&&d.pjumAsOf>asOf&&<>· PJUM sampai {date(d.pjumAsOf)} </>}· {d.tieout.difference===null?'Realisasi belum tersedia':'PJUM dan KPB dikurangi beban '+money(d.tieout.difference)}</summary>
@@ -351,4 +343,71 @@ function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:b
   </details>
   {d.warnings.map(w=><p key={w} role="alert">{w}</p>)}
  </div>;
+}
+
+function CashVisual({d,net,audit,stale}:{d:Analysis;net:number;audit:number;stale:boolean}){
+ const [filter,choose]=useState('Semua');
+ const approved=d.reported-d.review+(d.kpb??0)+audit;
+ const available=!d.unavailable;
+ const percent=(v:number,b:number|null)=>available&&b!==null&&b>0?Math.min(100,Math.max(0,v/b*100)):0;
+ const value=(n:number|null)=>n===null?'—':money(n);
+ const projection=net-d.pending-d.claims;
+ const rows=d.rows.map(a=>{
+  const used=a.reported-a.review+(a.kpb??0)+(a.code==='2.1.3'?audit:0);
+  const over=available&&a.budget!==null&&used>a.budget;
+  return {a,used,over};
+ });
+ const metrics:[string,number|null][]=[['Saldo bersih',net],['UM dalam proses',d.pending],['KPB dalam proyeksi',d.claims],['Setelah pencairan',projection],['Talangan berjalan',d.debt],['Tambahan talangan',d.extra]];
+ if(d.key==='SPMCLS'&&d.asOf.startsWith('2026')&&!d.historical)metrics.push(['PJUM disetujui',available?d.reported-d.review:null],['Saldo UM (117)',d.tieout?.advance??null]);
+ const cols=['Semua','Lebih pagu','Diperiksa','Tanpa pagu'];
+ const groups=[rows,rows.filter(r=>r.over),rows.filter(r=>available&&r.a.review>0),rows.filter(r=>r.a.budget===null)];
+ const list=groups[cols.indexOf(filter)];
+ return <section className="ygcv" aria-label="Kontrol kas dan serapan">
+ <style>{`
+ .ygcv{container-type:inline-size;color:#143a39;font:14px/1.45 system-ui;margin:16px 0;font-variant-numeric:tabular-nums}
+ .ygcv *{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+ .ygcv .cvtop,.ygcv .cvgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+ .ygcv .cvtop{grid-template-columns:148px 1fr;align-items:center;background:#103b40;color:white;padding:20px;border-radius:18px}
+ .ygcv .cvtop small{color:#d4ebe8;font-size:13px}
+ .ygcv .cvpair{display:flex;flex-wrap:wrap;gap:5px 14px;justify-content:space-between;padding:5px 0}
+ .ygcv .cvpair b{color:inherit}
+ .ygcv .cvgrid{margin:10px 0}
+ .ygcv .cvgrid>div,.ygcv .cvline{border:1px solid #d7e4e2;border-radius:12px;padding:14px;background:white}
+ .ygcv .cvgrid strong{display:block;font-size:clamp(14px,2cqi,19px);color:#125d52;margin-top:6px}
+ .ygcv .cvgrid .warn,.ygcv .warn{color:#ab361e}
+ .ygcv .cvfilters{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 10px}
+ .ygcv .cvfilters button{background:#eff5f4;color:#154c48;border:0;border-radius:18px;padding:9px 12px;font:600 13px system-ui;cursor:pointer;min-height:42px}
+ .ygcv .cvfilters button[aria-pressed=true]{background:#125c55;color:white}
+ .ygcv .cvline{margin:8px 0}
+ .ygcv .cvline summary{display:list-item;cursor:pointer;color:#173d40;white-space:normal}
+ .ygcv .cvline summary span{font-weight:700}
+ .ygcv .cvbar{display:flex;border-radius:8px;height:10px;background:#e2eceb;overflow:hidden;margin:10px 0}
+ .ygcv .cvbar i{display:block;background:#108677}
+ .ygcv .cvbar i+i{background:#edaa3e}
+ .ygcv .cvdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+ .ygcv .cvtop .cvpair{border-bottom:1px solid #ffffff26}
+ @container(max-width:690px){.ygcv .cvgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ @container(max-width:510px){.ygcv .cvtop,.ygcv .cvgrid{grid-template-columns:1fr}.ygcv .cvtop svg{margin:auto}.ygcv .cvgrid>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px}.ygcv .cvgrid strong{margin:0}}
+ `}</style>
+ {stale&&<strong role="alert">Data terakhir · pembaruan tertunda</strong>}
+ <div className="cvtop">
+ <svg width="142" height="142" viewBox="0 0 140 140" role="img" aria-label={'Serapan '+(available?pct(approved,d.budget):'belum tersedia')}>
+ {[{n:100,c:'#365b60'},{n:percent(approved+d.review,d.budget),c:'#f9bd52'},{n:percent(approved,d.budget),c:'#52dfc1'}].map(t=><circle key={t.c} cx="70" cy="70" r="58" fill="none" stroke={t.c} strokeWidth="12" transform="rotate(-90 70 70)" pathLength="100" strokeDasharray={t.n+' 100'}/>)}
+ <text x="70" y="69" textAnchor="middle" fontSize="19" fill="white" fontWeight="700">{available?pct(approved,d.budget):'—'}</text>
+ <text x="70" y="88" textAnchor="middle" fontSize="11" fill="#cbe8e6">SERAPAN</text></svg>
+ <div>{([['Pagu',d.budget,'#9fbdbe'],[d.historical?'Realisasi historis':'Realisasi disetujui',available?approved:null,'#52dfc1'],['Dalam pemeriksaan',available?d.review:null,'#f9bd52'],['Sisa setelah realisasi',available&&d.budget!==null?d.budget-approved:null,'#c3d7de']] as [string,number|null,string][]).map(([l,n,c])=><div className="cvpair" key={l}><small><i className="cvdot" style={{background:c}}/>{l}</small><b>{value(n)}</b></div>)}</div></div>
+ <div className="cvgrid">{metrics.map(([l,n])=><div key={l}>{l}<strong className={n!==null&&(n<0||l.includes('talangan')&&n>0)?'warn':''}>{value(n)}</strong></div>)}</div>
+ <div className="cvfilters" role="group" aria-label="Filter serapan">{cols.map((c,i)=><button type="button" key={c} aria-pressed={filter===c} onClick={()=>choose(c)}>{c} · {groups[i].length}</button>)}</div>
+ {!available&&<div role="status">Realisasi belum tersedia</div>}
+ {!list.length&&<div role="status">Tidak ada kegiatan pada filter ini</div>}
+ {list.map(({a,used,over},i)=>{
+ const w=percent(used,a.budget);
+ return <details className="cvline" key={a.code+i}><summary><span>{a.code} · {a.name}</span>
+ <span className="cvbar" aria-hidden="true"><i style={{width:w+'%',background:over?'#ba4328':undefined}}/><i style={{width:Math.max(0,percent(used+a.review,a.budget)-w)+'%'}}/></span>
+ <span className="cvpair"><span>{available?value(used):'—'} / {a.budget===null?'Tanpa pagu':value(a.budget)}</span><span className={over?'warn':''}>{over?'Lebih pagu · ':''}{available?pct(used,a.budget):'—'}</span></span></summary>
+ <div className="cvpair">Diperiksa<b>{available?value(a.review):'—'}</b></div>
+ <div className="cvpair">Sisa setelah realisasi<b>{available&&a.budget!==null?value(a.budget-used):'—'}</b></div>
+ <div className="cvpair">UM dalam proses<b>{value(a.pending)}</b></div>
+ </details>})}
+ </section>;
 }
