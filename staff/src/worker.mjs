@@ -1,6 +1,6 @@
 import {financeScreen} from './finance-screen.mjs';
 import {scanEvidence} from './bank-evidence.mjs';
-import {financeEntry,financeOrigin} from './finance-sso.mjs';
+import {financeEntry,financeOrigin,financeReferrerPolicy} from './finance-sso.mjs';
 import {runDeadlines} from './pjum-deadlines.mjs';
 import {resumeReceiptJobs} from './receipt-queue.mjs';
 import {controls,install} from './finance-controls.mjs';
@@ -467,7 +467,7 @@ export default {async scheduled(event,env,ctx){
   if(new URL(req.url).origin===financeOrigin){
     out.headers.set('Strict-Transport-Security','max-age=31536000');
     out.headers.set('Permissions-Policy','geolocation=(), microphone=(), payment=()');
-    out.headers.set('Referrer-Policy','no-referrer');
+    out.headers.set('Referrer-Policy',financeReferrerPolicy(new URL(req.url).pathname,out.status));
     out.headers.set('Cache-Control','private, no-store');
     return out;
   }
