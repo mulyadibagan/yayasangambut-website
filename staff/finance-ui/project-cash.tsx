@@ -111,6 +111,8 @@ export function ProjectCash({state}:{state:State}){
   setTimeout(()=>URL.revokeObjectURL(link.href),10000);
  };
  const incoming=p.rows.filter(r=>r.amount>0);
+ const receipts=incoming.filter(r=>r.kind==='Penerimaan proyek').sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+ const received=receipts.reduce((sum,r)=>sum+r.amount,0);
  const support=Math.max(0,-p.balance,p.funds?.advance??0);
  const outstanding=support+(p.fundingPosition?.outstanding??0);
  const code=ledgerProjectCode(p.key);
@@ -152,14 +154,15 @@ export function ProjectCash({state}:{state:State}){
    <button type="button" disabled={!ready||error} onClick={download}>Ekspor CSV</button>
    <button type="button" disabled={!ready||error} onClick={()=>previewReport('cash',p,asOf)}>Cetak / PDF</button>
   </details>
-  <ActivityPanel project={p} asOf={asOf} stale={error}/>
+
   {p.fundingPosition&&<details><summary>Rincian saldo proyek dan talangan</summary>
    <div className="cash-metrics"><div>Saldo register<b>{money(p.balance)}</b></div>
    <div>Talangan Saving Umum belum kembali<b>{money(p.fundingPosition.outstanding)}</b></div>
    <div>Posisi bersih setelah talangan<b>{money(p.fundingPosition.net)}</b></div>
   </div></details>}
-  {p.managementBudget&&<details aria-label="Pagu manajemen SPM-CLS terkini">
-   <summary>Pagu manajemen SPM-CLS</summary>
+  {p.managementBudget&&<details open aria-label="Pagu manajemen SPM-CLS terkini">
+   <summary>Alokasi manajemen · {pct(p.managementBudget.allocated,p.managementBudget.budget)}</summary>
+   {p.managementBudget.budget>0&&<progress style={{width:'100%',accentColor:'#087965'}} aria-label="Alokasi manajemen" max={p.managementBudget.budget} value={Math.max(0,p.managementBudget.allocated)}/>} 
    <div className="cash-metrics">
     <div>Pagu manajemen<b>{money(p.managementBudget.budget)}</b></div>
     <div>Total alokasi manajemen<b>{money(p.managementBudget.allocated)}</b></div>
@@ -168,16 +171,25 @@ export function ProjectCash({state}:{state:State}){
   </details>}
   {difference!==0&&<p role="alert">Selisih antara perhitungan mutasi dan saldo register {money(difference)}. Periksa Lembar Kas.</p>}
   {!p.matched&&<p role="alert">Total alokasi transaksi berbeda dari register. Periksa pembagian mutasi di Lembar Kas.</p>}
-  <details><summary>Rincian dana masuk · {incoming.length} transaksi</summary>
+  {p.key!=='APRIL'&&receipts.length>0&&<details open>
+   <summary>Penerimaan proyek · {receipts.length} · {money(received)}</summary>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(210px,100%),1fr))',gap:10}}>
+   {receipts.map((r,i)=><details key={r.id+i} style={{padding:12,borderRadius:12,background:'#edf6f3',minWidth:0}}>
+    <summary>{r.date?date(r.date):'Cek tanggal'}<strong style={{display:'block'}}>{money(r.amount)}</strong>
+    <progress aria-label="Porsi penerimaan" max={received} value={r.amount} style={{width:'100%',accentColor:'#107967'}}/></summary>
+    {r.description}{r.links.map(l=><div key={l.url}><a href={l.url} target="_blank" rel="noreferrer">{l.label} ↗</a></div>)}
+   </details>)}</div></details>}
+  <ActivityPanel project={p} asOf={asOf} stale={error}/>
+  {(p.key==='APRIL'||incoming.length>receipts.length)&&<details><summary>{p.key==='APRIL'?'Rincian dana masuk':'Pengembalian dan kredit lain'} · {p.key==='APRIL'?incoming.length:incoming.length-receipts.length} transaksi</summary>
   {!incoming.length&&<p>Belum ada dana masuk pada periode ini.</p>}
-  {['Penerimaan proyek','Pengembalian UM','Kredit lain'].map(kind=>{
+  {Array.from(new Set(incoming.map(r=>r.kind))).filter(kind=>p.key==='APRIL'||kind!=='Penerimaan proyek').map(kind=>{
    const group=incoming.filter(r=>r.kind===kind);
    return group.length?<details key={kind}>
     <summary>{kind} · {group.length} transaksi · {money(group.reduce((n,r)=>n+r.amount,0))}</summary>
     <Lines rows={group}/>
    </details>:null;
   })}
-  </details>
+  </details>}
   {!state.mutations&&<details><summary>Seluruh mutasi · {p.rows.length} transaksi</summary><Lines rows={p.rows}/></details>}
   <div className="cash-links"><a href="/finance/bank">Lembar Kas ↗</a>
    {p.key!=='APRIL'&&p.key!=='ARC3'&&<button type="button" aria-expanded={archive} onClick={()=>setArchive(!archive)}>{archive?'Tutup arsip':'Arsip dan rencana kerja'}</button>}
@@ -216,7 +228,7 @@ export function CashStyles(){
  `}</style>;
 }
 
-type Activity={kpb?:number;code:string;name:string;budget:number|null;reported:number;pending:number;reserved:number;review:number};
+type Activity={proofs?:{label:string;url:string;amount:number}[];kpb?:number;code:string;name:string;budget:number|null;reported:number;pending:number;reserved:number;review:number};
 type Analysis={pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
  claims:number;review:number;projected:number;extra:number;debt:number;after:number;warnings:string[];source:string|null;url:string|null;
  documents:{step:'director'|'review'|'ready';id:string;number:string;amount:number}[]};
@@ -318,7 +330,7 @@ function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:b
    {(d.tieout.difference!==null&&d.tieout.difference+audit!==0)&&<p>Periksa jurnal PJUM, biaya dibayar di muka dan pembayaran langsung sebelum cetak donor. Selisih ini tidak mengubah kas.</p>}
    {key==='MAEARTH'&&d.rows.filter(r=>r.budget!==null&&r.reported>r.budget).map(r=><p key={r.code}>Kode {r.code} melebihi pagu {money(r.reported-(r.budget??0))}. Periksa persetujuan revisi anggaran.</p>)}
   </details>}
-  {!!d.reserved&&<p>UM yang sudah cair telah mengurangi kas sebesar {money(d.reserved)}. Menunggu PJUM. Pemeriksaan dokumen tetap terpisah.</p>}
+
   <div>
    <button type="button" disabled={printing||stale} onClick={()=>printProject('donor')}>Cetak laporan donor</button>{' '}
    <button type="button" disabled={printing||stale} onClick={()=>printProject('financial')}>Cetak laporan keuangan</button>
@@ -337,9 +349,7 @@ function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:b
   </details>
   <details><summary>UM dalam proses dan proyeksi saldo proyek · {money(net-d.pending-d.claims)}</summary>
    {d.documents.map(r=><p key={r.id}><a href={'/finance/advances?view=um&id='+encodeURIComponent(r.id)}>{r.number}</a> · {stage[r.step]} · {money(r.amount)}</p>)}
-   <p>Saldo proyek {money(net)} − UM {money(d.pending)} − KPB proyek {money(d.claims)} = {money(net-d.pending-d.claims)}.</p>
-   <p>Talangan berjalan {money(d.debt)} · Tambahan {money(d.extra)} · Total setelah pencairan {money(d.after)}.</p>
-   <small>Simulasi jika seluruh pengajuan aktif dibayar. Saldo dan jurnal tidak berubah.</small>
+   <div className="cash-metrics"><div>Proyeksi total talangan<b>{money(d.after)}</b></div></div>
   </details>
   {d.warnings.map(w=><p key={w} role="alert">{w}</p>)}
  </div>;
@@ -358,9 +368,13 @@ function CashVisual({d,net,audit,stale}:{d:Analysis;net:number;audit:number;stal
   return {a,used,over};
  });
  const metrics:[string,number|null][]=[['Saldo bersih',net],['UM dalam proses',d.pending],['KPB dalam proyeksi',d.claims],['Setelah pencairan',projection],['Talangan berjalan',d.debt],['Tambahan talangan',d.extra]];
+ if(d.reserved)metrics.push(['UM cair · menunggu PJUM',d.reserved]);
  if(d.key==='SPMCLS'&&d.asOf.startsWith('2026')&&!d.historical)metrics.push(['PJUM disetujui',available?d.reported-d.review:null],['Saldo UM (117)',d.tieout?.advance??null]);
- const cols=['Semua','Lebih pagu','Diperiksa','Tanpa pagu'];
- const groups=[rows,rows.filter(r=>r.over),rows.filter(r=>available&&r.a.review>0),rows.filter(r=>r.a.budget===null)];
+ const management=rows.filter(r=>/\b(manajemen|management|overhead)\b/i.test(r.a.name)&&r.a.code!=='?');
+ const managed=management.reduce((n,r)=>n+r.used,0);
+ const cap=management.every(r=>r.a.budget!==null)?management.reduce((n,r)=>n+(r.a.budget??0),0):null;
+ const cols=['Semua','Lebih pagu','Diperiksa','Tanpa pagu','Belum terealisasi'];
+ const groups=[rows,rows.filter(r=>r.over),rows.filter(r=>available&&r.a.review>0),rows.filter(r=>r.a.budget===null),rows.filter(r=>available&&(r.a.budget??0)>0&&r.used===0&&!r.a.review)];
  const list=groups[cols.indexOf(filter)];
  return <section className="ygcv" aria-label="Kontrol kas dan serapan">
  <style>{`
@@ -397,6 +411,11 @@ function CashVisual({d,net,audit,stale}:{d:Analysis;net:number;audit:number;stal
  <text x="70" y="88" textAnchor="middle" fontSize="11" fill="#cbe8e6">SERAPAN</text></svg>
  <div>{([['Pagu',d.budget,'#9fbdbe'],[d.historical?'Realisasi historis':'Realisasi disetujui',available?approved:null,'#52dfc1'],['Dalam pemeriksaan',available?d.review:null,'#f9bd52'],['Sisa setelah realisasi',available&&d.budget!==null?d.budget-approved:null,'#c3d7de']] as [string,number|null,string][]).map(([l,n,c])=><div className="cvpair" key={l}><small><i className="cvdot" style={{background:c}}/>{l}</small><b>{value(n)}</b></div>)}</div></div>
  <div className="cvgrid">{metrics.map(([l,n])=><div key={l}>{l}<strong className={n!==null&&(n<0||l.includes('talangan')&&n>0)?'warn':''}>{value(n)}</strong></div>)}</div>
+ {!!management.length&&<details className="cvline" open><summary>Pos berlabel manajemen · {available?pct(managed,cap):'—'}
+ <span className="cvbar"><i style={{width:percent(managed,cap)+'%'}}/></span>
+ <span className="cvpair">{available?value(managed):'—'} / {value(cap)}</span></summary>
+ {management.map(r=><div className="cvpair" key={r.a.code}>{r.a.code} · {r.a.name}<b>{available?value(r.used):'—'}</b></div>)}</details>}
+ <h3>Pengeluaran per kegiatan</h3>
  <div className="cvfilters" role="group" aria-label="Filter serapan">{cols.map((c,i)=><button type="button" key={c} aria-pressed={filter===c} onClick={()=>choose(c)}>{c} · {groups[i].length}</button>)}</div>
  {!available&&<div role="status">Realisasi belum tersedia</div>}
  {!list.length&&<div role="status">Tidak ada kegiatan pada filter ini</div>}
@@ -408,6 +427,9 @@ function CashVisual({d,net,audit,stale}:{d:Analysis;net:number;audit:number;stal
  <div className="cvpair">Diperiksa<b>{available?value(a.review):'—'}</b></div>
  <div className="cvpair">Sisa setelah realisasi<b>{available&&a.budget!==null?value(a.budget-used):'—'}</b></div>
  <div className="cvpair">UM dalam proses<b>{value(a.pending)}</b></div>
+ {!!a.reserved&&<div className="cvpair">UM cair menunggu laporan<b>{value(a.reserved)}</b></div>}
+ {a.proofs?.map((f,j)=><div className="cvpair" key={j}>{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:<span>{f.label} · cek arsip</span>}<b>{value(f.amount)}</b></div>)}
+ {!a.proofs?.length&&used>0&&<small>Dokumen per kode belum tertaut</small>}
  </details>})}
  </section>;
 }

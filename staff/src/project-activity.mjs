@@ -28,7 +28,13 @@ export function activitySummary({project,activities,config={},requests,records,w
  const byId=new Map(workflows.map(r=>[r.id,r]));
  const byParent=new Map(workflows.map(r=>[r.legacy_id||'UM-WORKFLOW-'+r.id,r]));
  const paid=new Set(),seen=new Set();
- function distribute(kind,amount,parts,review=false){
+ function proof(src,parent){
+  const wf=byParent.get(parent);
+  const link=src?.documentUrl||src?.document_url;
+  const url=typeof link==='string'&&/^(?:https:\/\/(?:drive|docs)\.google\.com\/|\/finance\/)/.test(link)?link:wf?'/finance/advances?view=um&id='+encodeURIComponent(wf.id):'';
+  return {label:src?.documentNumber||src?.document_number||'PJUM',url};
+ }
+ function distribute(kind,amount,parts,review=false,ref=null){
   if(!parts.length||parts.some(p=>p.amount==null||p.amount<0)||total(parts,'amount')!==amount){
    warnings.add('Rincian tidak cocok dengan nominal dokumen.');
    parts=[{code:unknown,amount}];
@@ -39,6 +45,11 @@ export function activitySummary({project,activities,config={},requests,records,w
    const target=config.aliases?.[key];
    const r=line(target&&map.has(target)?target:key,p.name);
    r[kind]+=p.amount;
+   if(ref){
+    const docs=r.proofs??=[];
+    const prior=docs.find(x=>x.url===ref.url&&x.label===ref.label);
+    if(prior)prior.amount+=p.amount;else docs.push({...ref,amount:p.amount});
+   }
    if(review)r.review+=p.amount;
   }
  }
@@ -57,7 +68,7 @@ export function activitySummary({project,activities,config={},requests,records,w
   if(!amount||amount<0||!map.has(code))continue;
   const approved=['Disetujui','Selesai','Ditutup'].includes(src.status);
   if(!approved&&!src.verifiedProjectSubmission)continue;
-  distribute('reported',amount,[{code,amount}],!approved);
+  distribute('reported',amount,[{code,amount}],!approved,proof(src,parent));
   seen.add(id);
  }
  for(const um of requests){
@@ -81,7 +92,7 @@ export function activitySummary({project,activities,config={},requests,records,w
    if(!evidence&&parts.length&&parts.every(p=>!clean(p.code)||p.code===unknown)){
     parts=documentedParts(projectId,um,r,map)??parts;
    }
-   distribute('reported',r.amount,parts,!r.approved);
+   distribute('reported',r.amount,parts,!r.approved,proof(source,um.id));
   }
  }
  let historical=false;
@@ -109,7 +120,7 @@ export function activitySummary({project,activities,config={},requests,records,w
    if(!data||![projectId,project.key].includes(data.project_id))continue;
    const rule=config.pending?.[wf.legacy_id];
    const parts=data.allocations?.length?data.allocations.map(a=>({code:a.code,name:a.name,amount:sen(a.amount)})):split(data.items||[],rule);
-   distribute('pending',sen(item.amount),parts);
+   distribute('pending',sen(item.amount),parts,false,{label:item.number||'UM',url:'/finance/advances?view=um&id='+encodeURIComponent(wf.id)});
    documents.push({id:wf.id,step,number:item.number||item.title,amount:sen(item.amount)});
   }
  }
@@ -122,7 +133,7 @@ export function activitySummary({project,activities,config={},requests,records,w
   if(requests.some(u=>u.id===parent&&u.reports.some(r=>r.submitted&&r.amount>0)))continue;
   const data=parse(wf.payload);
   const parts=data.allocations?.length?data.allocations.map(a=>({code:a.code,amount:sen(a.amount)})):split(data.items||[],config.pending?.[wf.legacy_id]);
-  distribute('reserved',sen(item.amount),parts);
+  distribute('reserved',sen(item.amount),parts,false,{label:item.number||'UM',url:'/finance/advances?view=um&id='+encodeURIComponent(wf.id)});
  }
  const rows=[...map.values()];
  const pending=total(rows,'pending'),reported=total(rows,'reported'),review=total(rows,'review');
