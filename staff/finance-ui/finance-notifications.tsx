@@ -26,18 +26,27 @@ export default function FinanceNotifications(){
   return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);};
  },[]);
  if(error)return <p role="status" className="yg-finance-notifications">Daftar tugas belum dapat dimuat. Sistem akan mencoba lagi otomatis.</p>;
- if(director)return <section aria-label="Tugas Direktur" aria-live="polite" className="yg-finance-notifications" style={{overflowWrap:'anywhere'}}>
-  <h2>Tugas Direktur ({items.length})</h2>
-  {!items.length?<p>Tidak ada pengajuan yang perlu ditindaklanjuti.</p>:<ul>
-   {items.map(item=><li key={item.id} style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8,paddingBlock:10}}>
-    <div style={{minWidth:0,flex:'1 1 260px'}}><strong>{item.title}</strong>
-     <p>{item.applicant} · <b>Rp {Number(item.total).toLocaleString('id-ID')}</b></p>
-     {item.note&&<small>Catatan Finance · {item.note}</small>}
-    </div>
-    <a style={{background:'#164637',color:'white',padding:'10px 14px',borderRadius:7,textDecoration:'none'}} href={item.href}>{item.actionLabel}</a>
-   </li>)}
-  </ul>}
- </section>;
+ if(director){
+  if(!items.length)return null;
+  const rupiah=(value:number)=>'Rp '+Number(value).toLocaleString('id-ID');
+  return <section aria-label="Tugas Direktur" className="yg-finance-notifications"
+   style={{margin:'5px auto',padding:'6px 12px',maxWidth:1200,fontSize:13,overflowWrap:'anywhere'}}>
+   <details>
+    <summary style={{cursor:'pointer',lineHeight:'28px'}}>
+     <strong>Tugas Direktur ({items.length})</strong> · {items[0].title?.split(' · ')[0]} · {rupiah(items[0].total)}
+     {items.length>1?' · +'+(items.length-1)+' lainnya':''}
+    </summary>
+    <ul style={{maxHeight:'40vh',overflowY:'auto'}}>
+     {items.map(item=><li key={item.id} style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:6,paddingBlock:6,margin:0}}>
+      <div style={{flex:'1 1 240px',minWidth:0}}><strong>{item.title}</strong><br/>
+       {item.applicant} · {rupiah(item.total)}{item.note?' · '+item.note:''}
+      </div>
+      <a style={{padding:'9px 6px'}} href={item.href}>{item.actionLabel}</a>
+     </li>)}
+    </ul>
+   </details>
+  </section>;
+ }
  if(!items.length)return null;
  return <section className="yg-finance-notifications" aria-label="Notifikasi Finance" aria-live="polite">
   <details>
