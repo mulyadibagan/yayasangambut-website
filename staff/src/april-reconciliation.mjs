@@ -17,7 +17,7 @@ export function reconcileApril(history,advances,claims,refunds,planned,postings=
  const reported=submitted.reduce((n,a)=>n+(a.actual??0),0);
  const active=claims.filter(c=>['submitted','reviewed','approved','paid'].includes(c.status));
  let due=0,paid=0;
- const refs=new Set();
+ const refs=new Set(),claimLines=[];
  // A single statement debit covers three projects. Only accept the posted
  // APRIL leg when all parts reconcile and the paid request is unique.
  const parts=postings.filter(p=>p.bankId==='2026:159');
@@ -51,6 +51,9 @@ export function reconcileApril(history,advances,claims,refunds,planned,postings=
   const {row:match,ambiguous}=links.get(c);
   if(ambiguous)warnings.add('Satu debit cocok dengan lebih dari satu KPB atau satu KPB cocok dengan beberapa debit.');
   if(!match&&rows.some(r=>r.funding==='activities'&&r.debit===100*c.amount&&!/\bUM\b/i.test(r.description||'')))warnings.add('Periksa debit senilai KPB tanpa referensi yang cocok.');
+  const paidOut=c.status==='paid'||!!match;
+  claimLines.push({key:'kpb:'+c.id,kind:'KPB',number:'KPB '+(Number(c.claim_number)||'arsip'),activity:c.title||'Penggantian biaya',service:false,
+   date:c.payment_date||match?.date||null,ref:c.payment_reference||null,status:c.status,cash:paidOut?c.amount:0,realized:paidOut?c.amount:null,due:paidOut?0:c.amount});
   if(c.status==='paid'||match){
    paid+=c.amount;
    if(c.status!=='paid'||!match)warnings.add('Cocokkan pembayaran KPB dengan referensi mutasi bank.');
@@ -62,5 +65,5 @@ export function reconcileApril(history,advances,claims,refunds,planned,postings=
  if(um.some(a=>a.actual!=null&&a.total>a.actual&&['pjum_submitted','pjum_checked','closed','settlement'].includes(a.status)&&rows.some(r=>r.kind==='other'&&r.credit===(a.total-a.actual)*100)))warnings.add('Periksa pengembalian UM yang belum terhubung ke jurnal.');
  const estimate=!claims.length&&planned>0;
  const projected=warnings.size?null:g.balance-(estimate?planned:due);
- return {settled,groups,rows:rows.reverse(),um,reported,active,due,paid,estimate,projected,warnings:[...warnings]};
+ return {claimLines,settled,groups,rows:rows.reverse(),um,reported,active,due,paid,estimate,projected,warnings:[...warnings]};
 }

@@ -616,6 +616,60 @@ function FirstTermAllocation({receipts,activities,claim,start,end}:{receipts:Apr
  </>}
  </section>;
 }
+type DayunLine={key:string;code?:string;number:string;activity:string;service:boolean;status:string;date:string|null;ref:string|null;cash:number;realized:number|null;due:number;kind:'UM'|'KPB'};
+function DayunExpenses({lines}:{lines:DayunLine[]}){
+ const [filter,setFilter]=useState('Semua'),[fund,setFund]=useState('Semua dana'),[query,setQuery]=useState('');
+ const categories=['Semua','Belum dilaporkan','Sudah dilaporkan','KPB dibayar','KPB menunggu'];
+ const category=(r:DayunLine)=>r.kind==='KPB'?(r.due?4:3):['disbursed','pjum_draft','pjum_returned'].includes(r.status)?1:2;
+ const base=lines.filter(r=>(fund==='Semua dana'||r.service===(fund==='Jasa'))&&
+  [r.code,r.activity,r.number,r.ref,r.date,r.kind,advanceStatus[r.status]].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+ const visible=base.filter(r=>filter==='Semua'||categories[category(r)]===filter).sort((a,b)=>category(a)-category(b)||(b.date||'').localeCompare(a.date||''));
+ const sum=(key:'cash'|'realized'|'due')=>visible.reduce((n,r)=>n+(r[key]??0),0);
+ const cell=(label:string,value:ReactNode)=><td data-label={label}>{value}</td>;
+ return <section className="dy-exp" aria-label="Pengeluaran per kegiatan">
+ <style>{`
+ .dy-exp{min-width:0;background:#fff;color:#18384b;border:1px solid #d6e2e7;border-radius:14px;padding:16px;margin:12px 0;font-size:14px}
+ .dy-exp .dy-tools,.dy-exp .dy-tabs{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+ .dy-exp h3{margin:0 auto 0 0;font-size:18px}
+ .dy-exp .dy-tools :is(select,input),.dy-exp .dy-tabs button{width:auto;max-width:100%;min-width:0;min-height:40px;padding:8px 12px;font:inherit;border:1px solid #cedde5;color:#25445b;background:white;border-radius:8px}
+ .dy-exp .dy-tabs button[aria-pressed=true]{color:white;background:#173f59;border-color:#173f59}
+ .dy-exp .dy-tabs button{cursor:pointer;font-size:13px}
+ .dy-exp .dy-table{width:100%;min-width:0;border-collapse:collapse;font-size:13px;table-layout:fixed}
+ .dy-exp .dy-table :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:12px 8px;text-align:left;border-bottom:1px solid #e2e9ed;vertical-align:top}
+ .dy-exp .dy-table :is(th,td):nth-last-child(-n+2){text-align:right;font-variant-numeric:tabular-nums}
+ .dy-exp .dy-table thead th:first-child{width:27%}
+ .dy-exp .dy-table :is(thead,tfoot){background:#f1f6f9;font-weight:700}
+ .dy-exp small{display:block;margin-top:5px;color:#526a7a;font-size:12px}
+ .dy-exp .dy-tag{display:inline-block;background:#e1f4eb;color:#145942;padding:4px 7px;border-radius:6px;font-weight:600}
+ .dy-exp .dy-tag[data-pending=true]{color:#854609;background:#fff1d6}
+ .dy-exp a{color:#125887;text-decoration:underline}
+ .dy-exp{container-type:inline-size}
+ @container(max-width:790px){
+ .dy-exp .dy-table,.dy-exp .dy-table :is(tbody,tfoot){display:block;width:100%}
+ .dy-exp .dy-table thead{position:absolute;clip-path:inset(100%);height:1px;overflow:hidden}
+ .dy-exp .dy-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:2px solid #d7e4eb}
+ .dy-exp .dy-table tr th{grid-column:1/-1;text-align:left!important}
+ .dy-exp .dy-table tr td{text-align:left!important;padding:8px 4px}
+ .dy-exp .dy-table td:before{content:attr(data-label);display:block;font-size:12px;color:#526a7a;margin-bottom:4px}
+ .dy-exp .dy-tools input{flex:1 1 180px}
+ }`}</style>
+ <div className="dy-tools"><h3>Pengeluaran per kegiatan</h3>
+ <input type="search" placeholder="Cari kegiatan, UM, cek…" aria-label="Cari pengeluaran" value={query} onChange={e=>setQuery(e.target.value)}/>
+ <select aria-label="Jenis dana" value={fund} onChange={e=>setFund(e.target.value)}>{['Semua dana','Kegiatan','Jasa'].map(x=><option key={x}>{x}</option>)}</select></div>
+ <div className="dy-tabs">{categories.map((name,i)=><button key={name} type="button" aria-pressed={filter===name} onClick={()=>setFilter(name)}>{name} · {base.filter(r=>!i||category(r)===i).length}</button>)}</div>
+ {!visible.length?<p role="status">Tidak ada transaksi yang sesuai.</p>:<table className="dy-table"><thead><tr>{['Kegiatan','Dokumen','Status','Kas keluar','Realisasi'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+ <tbody>{visible.map(r=><tr key={r.key+':'+(r.code||'')}>
+ <th scope="row">{r.code&&!r.activity.startsWith(r.code)?r.code+' · ':''}{r.activity}<small>{r.service?'Dana jasa':'Dana kegiatan'} · {r.date?date(r.date):'Tanggal belum tersedia'}</small></th>
+ {cell('Dokumen',<><a href={r.kind==='UM'?'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(r.key.slice(3)):'/finance/advances/claims'}>{r.kind==='UM'?'UM ':''}{r.number}</a>{category(r)===2&&<small><a href={'/finance/advances?id='+encodeURIComponent(r.key.slice(3))+'&view=review'}>Lihat PJUM</a></small>}{r.ref&&<small>Ref. {r.ref}</small>}</>)}
+ {cell('Status',<><span className="dy-tag" data-pending={[1,4].includes(category(r))}>{categories[category(r)]}</span><small>{r.kind==='UM'?advanceStatus[r.status]:r.due?'Tagihan '+money(r.due):'Tanpa PJUM'}</small></>)}
+ {cell('Kas keluar',r.due?'—':money(r.cash))}
+ {cell('Realisasi',<>{r.realized==null?'—':money(r.realized)}{category(r)===2&&r.realized!=null&&r.cash>r.realized&&<small>Selisih UM {money(r.cash-r.realized)}</small>}</>)}
+ </tr>)}</tbody>
+ <tfoot><tr><th colSpan={3}>Total {new Set(visible.map(r=>r.key)).size} dokumen</th>{cell('Kas keluar',money(sum('cash')))}{cell('Realisasi',money(sum('realized')))}</tr></tfoot></table>}
+ <small aria-live="polite">Kas keluar sebelum pengembalian UM · Realisasi = PJUM dilaporkan + KPB dibayar</small>
+ </section>
+}
+
 type ActivityFunds={donor:number;refund:number;other:number;out:number;balance:number};
 function advancePosition(g:ActivityFunds,reported:number,paid:number,open:number){
  if(![g.donor,g.refund,g.other,g.out,g.balance,reported,paid,open].every(Number.isFinite)||g.donor<=0||Math.min(reported,paid,open,g.out,g.refund)<0)return null;
@@ -636,7 +690,7 @@ function DayunServices({service,annual,asOf}:{service:DayunService;annual?:numbe
  </div>
  <div className="dyn-line"><b>Pencairan · {percent(net,g.donor)}</b><span>Serapan dilaporkan · {percent(reported,g.donor)}</span></div>
  <div className="dyn-track" aria-hidden="true"><span style={{width:g.donor>0?Math.min(100,Math.max(0,net/g.donor*100))+'%':'0%',background:'#325f88'}}/></div>
- <div className="dyn-line"><span>PJUM dilaporkan {money(reported)}</span><span>Draf PJUM {money(draft)}</span></div>
+ <div className="dyn-grid"><div>PJUM dilaporkan<b>{money(reported)}</b></div><div>Draf PJUM<b>{money(draft)}</b></div></div>
  <div className="dyn-grid"><div>Donasi ke saving gaji<b>{saving?money(saving.total):'—'}</b></div>
  <div className={gap?'dyn-warn':''}>Selisih pencairan dan donasi<b>{gap===null?'—':money(gap)}</b></div></div>
  <div className="dyn-line dyn-rule"><span>Pagu jasa 12 bulan <b>{annual!=null?money(annual):'—'}</b></span><span>Pengembalian UM {money(g.refund)}</span></div>
@@ -684,7 +738,7 @@ function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{fu
  </div>
  <div className="dyn-line"><b>Serapan advance · {percent(used,funds.donor)}</b><span>Kas terpakai bersih {money(net)} · {percent(net,funds.donor)}</span></div>
  <div className="dyn-track" aria-hidden="true"><span style={bar(used,'#087260')}/><span style={bar(open,'#d58b25')}/></div>
- <div className="dyn-line"><span><i className="dyn-key" style={{background:'#087260'}}/>PJUM {money(reported)} + KPB dibayar {money(paid)}</span><span><i className="dyn-key" style={{background:'#d58b25'}}/>UM belum dilaporkan {money(open)}</span></div>
+ <div className="dyn-grid"><div>PJUM dilaporkan<b>{money(reported)}</b></div><div>KPB dibayar<b>{money(paid)}</b></div><div className={open?'dyn-warn':''}>UM belum dilaporkan<b>{money(open)}</b></div></div>
  <div className="dyn-grid"><div>Kas kegiatan tersedia<b>{money(available)}</b></div><div className={support?'dyn-warn':''}>Talangan Saving Umum<b>{money(support)}</b></div></div>
  {check&&<div role="alert">Periksa rekonsiliasi dana kegiatan sebelum pencairan. {gap!==0&&<>Selisih kas keluar bersih terhadap realisasi dan UM terbuka {money(gap)}. </>}{warnings.join(' ')}</div>}
  <div className="dyn-line dyn-rule"><span>Pagu kegiatan termin berjalan <b>{period!=null?money(period):'—'}</b></span><span>Pagu kegiatan 12 bulan <b>{annual!=null?money(annual):'—'}</b></span></div>
@@ -694,7 +748,7 @@ function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{fu
  </section>;
 }
 export default function AprilCashflow({view,children}:{view?:ReturnType<typeof useProjectCash>;children?:ReactNode}={}){
- const [summary,,summaryError]=useAprilData<{service?:DayunService;activityFunds?:ActivityFunds;settled:boolean;openActivities:number;reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
+ const [summary,,summaryError]=useAprilData<{expenses?:DayunLine[];service?:DayunService;activityFunds?:ActivityFunds;settled:boolean;openActivities:number;reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
  const refundIds=new Map(summary?.refunds??[]);
  const [budget,setBudget,error]=useAprilData<any>('/finance/advances/api/project?id=APRIL&timeline=1','Pembaruan anggaran dan klaim belum berhasil. Periksa data sebelum menggunakan proyeksi.');
  const history=useLiveBankHistory(baselineHistory);
@@ -741,6 +795,7 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  const funds=summary?.activityFunds;
  const register=view?.project?.key==='APRIL'?view.project.funds:null;
  return <>
+ {view&&!summaryError&&summary?.expenses&&<DayunExpenses lines={summary.expenses}/>}
  {view&&(!summaryError&&summary&&funds&&register&&!register.review&&!view.error&&Math.round(funds.balance*100)===register.activities?
  <div className="dyn-pair">
  <DayunControl funds={funds} reported={summary.reported} paid={summary.paid} open={summary.openActivities} period={error?undefined:s?.periodTotal} annual={error?undefined:s?.annualActivitiesTotal} asOf={view.asOf} warnings={summary.warnings}/>
