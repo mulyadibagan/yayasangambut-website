@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {financeEntry,financeOrigin as f} from '../src/finance-sso.mjs';
+import {financeEntry,financeReferrerPolicy,financeOrigin as f} from '../src/finance-sso.mjs';
 const staff='https://staff.yayasangambut.org';
 const token=()=>crypto.randomUUID()+crypto.randomUUID();
 const sha=async x=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x))).toString('hex');
@@ -86,4 +86,17 @@ test('Finance mail templates use the Finance host for all workflow links',()=>{
   assert.ok(source.includes('https://finance.yayasangambut.org/finance/'),name);
   assert.ok(!source.includes('https://staff.yayasangambut.org/finance'),name);
  }
+});
+
+test('Finance form pages retain same-origin POSTs and isolate SSO redirects',async()=>{
+  const src=readFileSync(new URL('../src/worker.mjs',import.meta.url),'utf8');
+  assert.ok(src.includes("out.headers.set('Referrer-Policy',financeReferrerPolicy(new URL(req.url).pathname,out.status))"));
+  for(const [path,status,policy] of [
+    ['/finance/controls',200,'same-origin'],['/finance/journal',200,'same-origin'],
+    ['/sso/callback?code=test',303,'no-referrer'],['/finance/controls',303,'no-referrer'],
+    ['/finance/sso',200,'no-referrer']
+  ]){
+    assert.equal(financeReferrerPolicy(new URL(f+path).pathname,status),policy);
+  }
+  assert.ok(src.includes("req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Permintaan lintas situs ditolak.')"));
 });
