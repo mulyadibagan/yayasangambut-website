@@ -1,3 +1,4 @@
+import {isDayunNotice} from './project-document-count.mjs';
 import {applyCorrections,revisionFor} from './penabulu-revision.mjs';
 import {archiveView} from './finance-archive-gl.mjs';
 import {attachEmailEvidence} from './um-email-evidence.mjs';
@@ -107,6 +108,7 @@ function applyVerifiedPjumArchiveLinks(records){
  // Imported mail may reuse the original UM envelope when the reminder subject contains the same number.
  // Only identify the verified correspondence; never change the workflow, bank or journal.
  for(const [mail,reminder,workflow,advance,actual] of [
+  ['1a255b0daea0414f','1a2abdd95d957312','0438be4b-74b2-4aa8-8a65-1b36a6772840',162680000,162680000],
   ['1a20baddb66d2e8b','1a29d5fbf5260624',savingGatheringAdvanceId,29341793,29220413],
   ['1a29d5fbf5260624','1a29d5fbf5260624',savingGatheringAdvanceId,29341793,29220413],
   ['1a29d5fb46a86703','1a29d5fb46a86703','b4397146-3c90-42a0-993e-289c778374a7',46350000,21378700]
@@ -116,6 +118,10 @@ function applyVerifiedPjumArchiveLinks(records){
      !target?.submissionVerified||target.actualAmount!==actual||target.advanceAmount!==advance)continue;
   const source=copy.sourceEmailId||copy.documentUrl?.split('#all/')[1];
   if(source!==reminder&&source!==mail)continue;
+  if(mail==='1a255b0daea0414f'){
+   const um=records.get(target.parentUmId);
+   if(!isDayunNotice(copy,um,target,financeProject))continue;
+  }
   copy.archiveCopyOf=target.id;
  }
 
