@@ -909,18 +909,35 @@ function TermOne({rows,lines,claims,timeline}:{rows:ActivityBudget[];lines:Dayun
  const traced=new Set(lines.filter(l=>!l.service&&l.code).map(l=>l.code));
  const untouched=(r:ActivityBudget)=>!traced.has(r.code)&&![r.legacyUm,r.disbursed,r.pending,r.reported,r.reportDraft,claims.get(r.code)].some(Boolean);
  const pending=planned.filter(untouched);
- const groups=[pending,planned.filter(r=>!untouched(r)),planned];
+ const reported=(r:ActivityBudget)=>r.reported>0;
+ const groups=[pending,planned.filter(r=>!untouched(r)&&!reported(r)),planned.filter(reported),planned];
  if(!planned.length)return null;
  return <section className="april-budget-detail" aria-label="Kegiatan termin pertama">
  <h3>Termin 1 · Status keuangan kegiatan</h3>
- <div style={{display:'flex',flexWrap:'wrap',gap:8}}>{['Belum ada catatan','Ada transaksi atau pengajuan','Semua'].map((name,i)=>
- <button type="button" key={name} aria-pressed={mode===i} onClick={()=>change(i)} style={{padding:'10px 14px',background:mode===i?'#125c55':'#edf6f3',color:mode===i?'white':'#125c55',borderRadius:16,border:0}}>{name} · {groups[i].length}</button>)}</div>
+ <div style={{display:'flex',flexWrap:'wrap',gap:8}}>{['Belum ada catatan','Tercatat · tanpa nilai PJUM','PJUM dilaporkan','Semua'].map((name,i)=>
+ <button type="button" key={name} aria-pressed={mode===i} onClick={()=>change(i)} style={{padding:'10px 14px',background:mode===i?'#125c55':'#edf6f3',color:mode===i?'white':'#125c55',borderRadius:16,border:0,maxWidth:'100%',whiteSpace:'normal'}}>{name} · {groups[i].length}</button>)}</div>
  <progress aria-label="Pos dengan catatan keuangan" max={planned.length} value={planned.length-pending.length} style={{width:'100%',accentColor:'#138276'}}/>
  {mode===0&&<div className="dyn-line"><span>Pagu tanpa catatan tertaut</span><b>{money(pending.reduce((n,r)=>n+r.periodBudget,0))}</b></div>}
- {groups[mode].map(r=><details key={r.code}><summary>{r.code} · {r.name} · {money(r.periodBudget)}</summary>
+ {!groups[mode].length&&<small>Tidak ada kegiatan pada filter ini.</small>}
+ {groups[mode].map(r=>{
+ const docs=lines.filter(l=>!l.service&&l.code===r.code);
+ const excess=r.reported>r.periodBudget;
+ const facts:[string,number][]=[['UM diproses',r.pending],['UM cair',r.legacyUm+r.disbursed],['Draf PJUM',r.reportDraft],['Klaim ke donor',claims.get(r.code)??0]];
+ return <details key={r.code} style={{padding:'12px 0',borderTop:'1px solid #dbe7e3',overflowWrap:'anywhere'}}>
+ <summary style={{cursor:'pointer'}}>{r.code} · {r.name}
+ <span style={{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:6,marginTop:6}}>
+ <b>Pagu {money(r.periodBudget)}</b>
+ {reported(r)&&<span style={{color:excess?'#a33620':'#125c55'}}>PJUM {money(r.reported)} · {percent(r.reported,r.periodBudget)}</span>}</span>
+ {reported(r)&&<progress aria-label={'Serapan PJUM '+r.code} max={r.periodBudget} value={Math.min(r.reported,r.periodBudget)} style={{width:'100%',accentColor:excess?'#a33620':'#138276'}}/>}
+ </summary>
+ {excess&&<strong role="alert">PJUM melebihi pagu {money(r.reported-r.periodBudget)}</strong>}
+ {facts.filter(([,n])=>n>0).map(([label,n])=><div className="dyn-line" key={label}><span>{label}</span><b>{money(n)}</b></div>)}
  {timeline?.filter(t=>t.budgetCode===r.code).map((t,i)=><div key={i}>{t.title} · {t.months}</div>)}
- {lines.filter(l=>!l.service&&l.code===r.code).map(l=><div key={l.key}>{l.number} · {l.activity}</div>)}
- <a href="/finance/advances?project=APRIL">Telusuri UM dan PJUM ↗</a></details>)}
- {mode===0&&<small>Periksa pelaksanaan di lapangan jika biaya belum tercatat.</small>}
+ {docs.map(l=><div key={l.key} style={{display:'flex',flexWrap:'wrap',gap:12,paddingBlock:6}}>
+ <a href={l.kind==='UM'?'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(l.key.slice(3)):'/finance/advances/claims'}>{l.kind==='UM'?'UM ':''}{l.number}</a>
+ {l.kind==='UM'&&!['disbursed','pjum_draft','pjum_returned'].includes(l.status)&&<a href={'/finance/advances?id='+encodeURIComponent(l.key.slice(3))+'&view=review'}>Lihat PJUM</a>}
+ {l.date&&<span>{date(l.date)}</span>}</div>)}
+ {!docs.length&&<a href="/finance/advances?project=APRIL">Telusuri UM dan PJUM ↗</a>}</details>})}
+ {mode===0&&pending.length>0&&<small>Periksa pelaksanaan di lapangan jika biaya belum tercatat.</small>}
  </section>
 }
