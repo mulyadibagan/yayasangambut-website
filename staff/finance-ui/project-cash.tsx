@@ -441,6 +441,25 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  .ygcv .budget-scroll tfoot tr>*{background:#e1f2ed;font-weight:700}
  .ygcv .budget-scroll summary{cursor:pointer;color:#125d52;font-weight:600}
  .ygcv .budget-scroll progress{display:block;width:76px;margin:5px 0 0 auto;accent-color:#108677}
+ @media screen {
+ @container (max-width:761px){
+ .ygcv .budget-scroll{overflow:visible;border:0}
+ .ygcv .budget-scroll :is(table,tbody,tfoot){display:block;min-width:0;width:100%}
+ .ygcv .budget-scroll thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .ygcv .budget-scroll :is(tbody,tfoot) tr{display:block;margin:12px 0;border:1px solid #bad8d3;border-radius:12px;background:white;overflow:hidden}
+ .ygcv .budget-scroll tr.warn{border:2px solid #ab361e}
+ .ygcv .budget-scroll tr>:first-child{display:block;position:static;min-width:0;padding:12px;background:#edf7f5}
+ .ygcv .budget-scroll tr.warn>td:first-child{background:#fff1eb}
+ .ygcv .budget-scroll tfoot tr>th:first-child{background:#103b40;color:white}
+ .ygcv .budget-scroll summary{padding:11px 0;min-height:44px}
+ .ygcv .budget-scroll td[data-label]{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:4px 8px;white-space:normal;padding:10px 12px;font-variant-numeric:tabular-nums}
+ .ygcv .budget-scroll td[data-label]::before{content:attr(data-label);text-align:left;color:#355754;font-weight:600}
+ .ygcv .budget-scroll td:last-child{border-bottom:0}
+ .ygcv .budget-scroll progress{grid-column:2;width:100%;margin:0}
+ .ygcv .budget-scroll tr.warn progress{accent-color:#ab361e}
+ .ygcv .budget-scroll .cvpair b{margin-left:auto}
+ }
+ }
  .ygcv .cvtop,.ygcv .cvgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
  .ygcv .cvtop{grid-template-columns:148px 1fr;align-items:center;background:#103b40;color:white;padding:20px;border-radius:18px}
  .ygcv .cvtop small{color:#d4ebe8;font-size:13px}
@@ -502,18 +521,18 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  {a.proofs?.map((f,j)=><div className="cvpair" key={j}>{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:<span>{f.label} · cek arsip</span>}<b>{value(f.amount)}</b></div>)}
  {!a.proofs?.length&&used>0&&<small>Dokumen per kode belum tertaut</small>}
  </details></td>
- <td>{value(a.budget)}</td><td>{available?value(total):'—'}</td>
- <td>{available&&a.budget!==null?value(a.budget-total):'—'}</td>
- <td>{over?'Lebih pagu · ':''}{available?pct(total,a.budget):'—'}
+ <td data-label="Anggaran">{value(a.budget)}</td><td data-label="Penggunaan">{available?value(total):'—'}</td>
+ <td data-label="Sisa">{available&&a.budget!==null?value(a.budget-total):'—'}</td>
+ <td data-label="Serapan">{over?'Lebih pagu · ':''}{available?pct(total,a.budget):'—'}
  {available&&a.budget!==null&&a.budget>0&&<progress aria-label={a.code} max={100} value={percent(total,a.budget)}/>}</td>
- <td>{value(a.pending+(a.reserved??0))}</td></tr>})}</tbody>
+ <td data-label="UM berjalan">{value(a.pending+(a.reserved??0))}</td></tr>})}</tbody>
  <tfoot>{[...(allocationOnly&&filter==='Semua'?[list.filter(r=>r.a.code!=='MGT')]:[]),list].map((part,i)=>{
  const total=part.reduce((sum,r)=>sum+usage(r),0);
  const full=filter==='Semua'&&part===list;
  const budget=full?d.budget:part.some(r=>r.a.budget===null)?null:part.reduce((sum,r)=>sum+(r.a.budget??0),0);
  return <tr key={i}><th>{full?'Total proyek':part===list?'Total filter':'Subtotal kegiatan'}</th>
- <td>{value(budget)}</td><td>{available?value(total):'—'}</td><td>{available&&budget!==null?value(budget-total):'—'}</td>
- <td>{available?pct(total,budget):'—'}</td><td>{value(part.reduce((sum,r)=>sum+r.a.pending+(r.a.reserved??0),0))}</td></tr>})}</tfoot>
+ <td data-label="Anggaran">{value(budget)}</td><td data-label="Penggunaan">{available?value(total):'—'}</td><td data-label="Sisa">{available&&budget!==null?value(budget-total):'—'}</td>
+ <td data-label="Serapan">{available?pct(total,budget):'—'}</td><td data-label="UM berjalan">{value(part.reduce((sum,r)=>sum+r.a.pending+(r.a.reserved??0),0))}</td></tr>})}</tfoot>
  </table></div>}
 
  </section>;
