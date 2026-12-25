@@ -14,9 +14,9 @@ test('Dayun 03 ties only one noncash realization to cheque 00699041',()=>{
  assert.equal(line?.amount,amount);
  assert.equal(line.bankId,undefined);
  assert.equal(line.credit,payment.debit);
- assert.equal(line.debit,'5201 · Beban kegiatan program');
+ assert.equal(line.debit,'522 · Beban jasa profesional');
  assert.deepEqual(line.relatedMovements,['2026:151']);
- for(const extra of [line,{...payment},{relatedMovements:['2026:151']},{project:'APRIL',amount,credit:payment.debit}])assert.equal(run([extra]).line,undefined);
+ for(const extra of [line,{...line,debit:'5201 · Beban kegiatan program'},{...payment},{relatedMovements:['2026:151']},{project:'APRIL',amount,credit:payment.debit}])assert.equal(run([extra]).line,undefined);
  for(const [row,field,value] of [[report,'workflowStatus','pjum_checked'],[request,'paymentReference','699042'],[payment,'amount',1],[payment,'date','2026-12-08'],[request,'refund',1]]){
   const original=row[field];row[field]=value;assert.equal(run().line,undefined);row[field]=original;
  }
