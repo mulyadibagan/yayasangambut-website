@@ -127,7 +127,7 @@ export async function aprilProjectCashRoute(req, env, user) {
       refunds:rows.filter(r=>r.kind==='refund'&&r.id).map(r=>[r.id,r.credit])},
       {headers:{'Cache-Control':'private, no-store'}});
   }
-  const status={disbursed:'Belum dilaporkan',pjum_draft:'Draf',pjum_submitted:'Pemeriksaan',pjum_checked:'Persetujuan',pjum_returned:'Revisi',settlement:'Penyelesaian',closed:'Selesai',submitted:'Pemeriksaan',reviewed:'Persetujuan',approved:'Menunggu pembayaran',paid:'Dibayar',returned:'Revisi',withdrawn:'Ditarik'};
+  const status={disbursed:'Belum dilaporkan',pjum_draft:'Draf',pjum_submitted:'Pemeriksaan',pjum_checked:'Menunggu Persetujuan',pjum_returned:'Revisi',settlement:'Penyelesaian',closed:'Selesai',submitted:'Pemeriksaan',reviewed:'Persetujuan',approved:'Menunggu pembayaran',paid:'Dibayar',returned:'Revisi',withdrawn:'Ditarik'};
   const kind={refund:'Pengembalian UM',donor:'Pencairan donor',other:'Masuk lainnya · cek sumber',out:'Pengeluaran'};
   const escape=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const codes = new Set(claim?.items.map(row=>row.code));
