@@ -76,3 +76,22 @@ test('posted PJUM after bank cutoff settles UM once without moving cash',()=>{
  }
  assert.equal(projectPostingWindow(entries,id,date,date).asOf,date);
 });
+
+import {retireSpmCards} from '../finance-ui/cash-control.js';
+test('SPM archive cards superseded only for stale totals, reversible on switch',()=>{
+ const cards=['Total budget proyek','Realisasi PJUM','Realisasi + klaim manajemen','UM belum dipertanggungjawabkan','Pengembalian sisa UM','Klaim/saving manajemen Mei–Agustus'].map(textContent=>({querySelector:()=>({textContent}),toggleAttribute(name,on){this.hidden=on}}));
+ const root={querySelectorAll:()=>cards};
+ retireSpmCards(root);retireSpmCards(root);
+ assert.deepEqual(cards.map(c=>c.hidden),[false,true,true,true,false,false]);
+ retireSpmCards(root,true);assert.ok(cards.every(c=>!c.hidden));
+});
+test('annual hosting only clears prepaid when posted after bank cutoff',()=>{
+ const id='SPMCLS',amount=327000000;
+ const original={date:'2026-02-01',project:id,amount,source:'JV-PJUM-H',debit:'1141',credit:'117',posted:true};
+ const close={...original,date:'2026-12-31',source:'JV-ANNUAL-HOSTING-2026-2026',debit:'5201',credit:'1141',annualParent:original.source};
+ const lines=[original,close,{...close,posted:false},{...close,credit:'1102'}];
+ const run=day=>{const w=projectPostingWindow(lines,id,'2026-12-21',day);return projectTieout(w.selected,id,w.asOf,{reported:amount,review:0})};
+ assert.equal(run('2026-12-25').prepaid,amount);
+ assert.equal(run('2027-01-01').prepaid,0);
+ assert.equal(run('2027-01-01').expense,amount);
+});

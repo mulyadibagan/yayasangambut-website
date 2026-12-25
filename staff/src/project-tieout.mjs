@@ -36,8 +36,10 @@ export function projectPostingWindow(entries,id,bankDate,today){
  let asOf=bankDate;
  const selected=entries.filter(e=>{
   if(e.date<=bankDate)return true;
-  if(e.project!==id||e.posted!==true||!/^JV-PJUM-/.test(e.source)||
-     !/^117\b/.test(e.credit)||! /^(5\d+|1141)\b/.test(e.debit)||
+  const pjum=/^JV-PJUM-/.test(e.source)&&/^117\b/.test(e.credit)&&/^(5\d+|1141)\b/.test(e.debit);
+  const annual=id==='SPMCLS'&&e.source==='JV-ANNUAL-HOSTING-2026-2026'&&
+    e.date==='2026-12-31'&&!!e.annualParent&&/^1141\b/.test(e.credit)&&/^5201\b/.test(e.debit);
+  if(e.project!==id||e.posted!==true||(!pjum&&!annual)||
      !/^\d{4}-\d{2}-\d{2}$/.test(e.date)||e.date.slice(0,4)!==bankDate.slice(0,4)||e.date>through)return false;
   if(e.date>asOf)asOf=e.date;
   return true;
