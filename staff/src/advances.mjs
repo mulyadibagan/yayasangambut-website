@@ -184,7 +184,20 @@ async function postedAdvanceRefund(env,record,files,drive){
  return refund;
 }
 
-async function detail(env,row){const record=await numberedAdvance(env,row);const files=(await q(env,'SELECT id,purpose,filename,mime,size,pages,actor_email,created_at FROM yg_advance_files WHERE request_id=? AND storage_key NOT LIKE \'advance-print/%\' ORDER BY created_at',row.id).all()).results,ocr=(await q(env,'SELECT file_id,page,result,created_at FROM yg_advance_ocr WHERE request_id=?',row.id).all()).results.map(r=>({...r,result:JSON.parse(r.result)}));const drive=await advanceDriveStatus(env,row.id);return {...record,drive,postedRefund:await postedAdvanceRefund(env,record,files,drive),files,ocr,checks:row.report?receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date):null,events:(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}))};}
+// Only the verified import copy aliases the original. Keep the upload and audit log intact.
+function primaryWorkbook(url){
+ return /^https:\/\/docs\.google\.com\/spreadsheets\/d\/1bmn8ajcZ8BRgmELlB8JA6UzBFQElHXJq(?:\/|$)/.test(url||'')
+  ?'https://docs.google.com/spreadsheets/d/1cog9vxyqPuqdA87e_rKstW2AiKLmclYA/edit':url;
+}
+async function detail(env,row){const record=await numberedAdvance(env,row);const files=(await q(env,'SELECT id,purpose,filename,mime,size,pages,actor_email,created_at FROM yg_advance_files WHERE request_id=? AND storage_key NOT LIKE \'advance-print/%\' ORDER BY created_at',row.id).all()).results,ocr=(await q(env,'SELECT file_id,page,result,created_at FROM yg_advance_ocr WHERE request_id=?',row.id).all()).results.map(r=>({...r,result:JSON.parse(r.result)}));const drive=await advanceDriveStatus(env,row.id);
+ for(const entry of drive?.files||[]){
+  const file=files.find(f=>f.id===entry.file_id&&f.purpose==='pjum');
+  if(file&&primaryWorkbook(entry.web_url)!==entry.web_url){
+   entry.web_url=primaryWorkbook(entry.web_url);
+   file.archive_name='PJUM_03_APRIL_Dayun_Sep-Des_2026.xlsx';
+  }
+ }
+ return {...record,drive,postedRefund:await postedAdvanceRefund(env,record,files,drive),files,ocr,checks:row.report?receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date):null,events:(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}))};}
 async function input(req){let size=0;const chunks=[];const reader=req.body?.getReader();if(!reader)fail(400,'Data kosong.');while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>150000){await reader.cancel();fail(413,'Data terlalu besar.');}chunks.push(r.value);}try{const out=new Uint8Array(size);let n=0;for(const c of chunks){out.set(c,n);n+=c.length;}return JSON.parse(new TextDecoder().decode(out));}catch{fail(400,'Data tidak valid.');}}
 export function advanceTransition(u,row,action){
  const state=row.status;
@@ -493,7 +506,7 @@ export async function advancesRoute(req,env,u,ctx){
     record.workbooks={};
     for(const purpose of ['um','pjum']){
      const file=attachments.find(f=>f.request_id===row.id&&f.purpose===purpose);
-     if(file)record.workbooks[purpose]={url:file.web_url||prefix+'/api/'+row.id+'/files/'+file.id,download:!file.web_url};
+     if(file)record.workbooks[purpose]={url:(purpose==='pjum'?primaryWorkbook(file.web_url):file.web_url)||prefix+'/api/'+row.id+'/files/'+file.id,download:!file.web_url};
     }
     if(row.id===dayunRequestId)record.workbooks.um={url:'https://drive.google.com/file/d/'+dayunWorkbookId+'/view'};
     return record;
