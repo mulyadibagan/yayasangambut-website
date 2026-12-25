@@ -142,7 +142,7 @@ test('historical closed PJUM is recognized and reporting status is distinct from
 test('native UM, draft, checked and approved PJUM update the same project without changing bank cash',()=>{
  const before=JSON.stringify({row,bank});
  for(const [status,approved,underReview,outstanding]of [['pjum_draft',0,0,10000],['pjum_submitted',0,8000,10000],['pjum_checked',0,8000,10000],['settlement',8000,0,2000],['closed',8000,0,0]]){
-  const r=integrateFinance([],[{...row,status}],bank);assert.equal(r.records.length,2);assert.equal(r.totals.umPaid,10000);assert.equal(r.totals.pjumApproved,approved);assert.equal(r.totals.pjumUnderReview,underReview);assert.equal(r.totals.outstanding,outstanding);assert.equal(r.totals.cashIn,102000);assert.equal(r.totals.cashOut,10000);assert.equal(r.bankClosing,92000);
+  const r=integrateFinance([],[{...row,status}],bank);if(status==='pjum_checked')assert.equal(r.projects.flatMap(p=>p.requests)[0].reportingStatus,'Menunggu Persetujuan');assert.equal(r.records.length,2);assert.equal(r.totals.umPaid,10000);assert.equal(r.totals.pjumApproved,approved);assert.equal(r.totals.pjumUnderReview,underReview);assert.equal(r.totals.outstanding,outstanding);assert.equal(r.totals.cashIn,102000);assert.equal(r.totals.cashOut,10000);assert.equal(r.bankClosing,92000);
  }
  assert.equal(JSON.stringify({row,bank}),before);
 });

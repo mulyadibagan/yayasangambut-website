@@ -19,3 +19,16 @@ test('only approved and settled archives are complete; unresolved archives remai
  assert.deepEqual(pairedFinanceView(data,{status:'review'}).rows.map(r=>r.id),['pending','revision','laptop','checked']);
 });
 
+
+test('checked PJUM is awaiting approval without posting or double-counting',()=>{
+ const checked={...row,id:'checked',reports:[{submitted:true,approved:false,workflowStatus:'pjum_checked'}]};
+ const mixed={...row,id:'mixed',reports:[...checked.reports,{submitted:true,workflowStatus:'pjum_submitted'}]};
+ const data={projects:[{id:'APRIL',requests:[checked,mixed]}]};
+ const view=status=>pairedFinanceView(data,{status});
+ assert.deepEqual(view('approval').rows.map(r=>r.reportingStatus),['Menunggu Persetujuan']);
+ assert.deepEqual(view('processing').rows.map(r=>r.id),['mixed']);
+ assert.equal(view('approval').totals.approved,0);
+ assert.equal(view('approval').totals.underReview,8000);
+ assert.equal(view('complete').rows.length,0);
+ assert.equal(view('approval').totals.amount+view('processing').totals.amount,view('review').totals.amount);
+});
