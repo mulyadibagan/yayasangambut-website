@@ -85,3 +85,10 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
       if(env.FINANCE_SSO==='pilot')el.prepend('<aside style="background:#fff4cd;color:#302600;padding:10px;text-align:center;font:14px system-ui">Uji coba baca saja · <a style="color:#134936;text-decoration:underline" href="https://staff.yayasangambut.org/finance/">Buka YG Finance untuk transaksi</a></aside>',{html:true});
     }}).transform(response);
 }
+
+// Native form POSTs under no-referrer can send Origin: null. Keep SSO
+// and redirects private without weakening the worker's exact Origin check.
+export function financeReferrerPolicy(path,status){
+  return path.startsWith('/finance/') && path!=='/finance/sso' && status===200
+    ? 'same-origin' : 'no-referrer';
+}
