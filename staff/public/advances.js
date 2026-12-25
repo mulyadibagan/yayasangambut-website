@@ -23,7 +23,7 @@ function renderUmSummary(){
  const pending=groups.flatMap(group=>group.rows);
  const summary=$('#summary');
  const processButton=$('#view-pjum-process');
- if(processButton)processButton.textContent='PJUM dalam proses ('+scoped.filter(row=>pjumProcessStatuses.has(row.status)).length+')';
+ if(processButton)processButton.textContent=pjumQueueLabel(scoped,linkedPjumEmails());
  const combined=el('article','Total UM dalam proses');
  combined.append(el('strong',money(sum(pending))),el('small',pending.length+' UM · '+(project.value?project.selectedOptions[0].textContent:'Semua proyek')));
  summary.replaceChildren(combined);
@@ -41,6 +41,17 @@ function renderUmSummary(){
   card.append(el('strong',money(sum(group.rows))),button);
   summary.append(card);
  }
+}
+function pjumQueueLabel(records,mailLinked){
+ const active=records.filter(row=>pjumProcessStatuses.has(row.status));
+ const waiting=active.filter(row=>row.status==='disbursed'&&!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id)).length;
+ const other=active.length-waiting;
+ if(!waiting)return other?'PJUM dalam proses ('+other+')':'Antrean PJUM (0)';
+ if(!other)return 'Menunggu laporan PJUM ('+waiting+')';
+ return 'PJUM · Belum dilaporkan ('+waiting+') · Dalam proses ('+other+')';
+}
+function linkedPjumEmails(){
+ return new Set(integratedAdvances.filter(x=>x.request.emailEvidence).map(x=>x.request.id));
 }
 const pjumProcessStatuses=new Set(['disbursed','pjum_draft','pjum_returned','pjum_submitted','pjum_checked','settlement']);
 const umListStatuses=new Set([...Object.keys(labels),'archive','unreported']);
@@ -123,20 +134,22 @@ function list(){
  }
  for(const option of filter.options)option.hidden=!!option.value&&!allowed.has(option.value);
  const term=$('#search').value.toLowerCase(),status=filter.value,project=$('#overview-project').value,out=$('#requests');
- $('#request-list-title').textContent=inUm?'Daftar pengajuan UM':'PJUM dalam proses';
+ const visibleQueue=[];
+ $('#request-list-title').textContent=inUm?'Daftar pengajuan UM':'Antrean PJUM';
  out.replaceChildren();
  const numberKey=value=>String(value??'').trim().toLowerCase().replace(/\s+/g,'');
  const key=(projectId,number)=>projectId+'|'+numberKey(number);
  const native=new Set(rows.filter(row=>row.number).map(row=>key(row.payload.project_id,row.number)));
  const matches=(projectId,fields)=> (!project||project===projectId)&&fields.join(' ').toLowerCase().includes(term);
- const mailLinked=new Set(integratedAdvances.filter(x=>x.request.emailEvidence).map(x=>x.request.id));
+ const mailLinked=linkedPjumEmails();
  const needsReport=row=>['disbursed','pjum_draft'].includes(row.status)&&!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id);
  const unreported=request=>request.paid&&!request.emailEvidence&&!request.reports.some(report=>report.submitted||report.approved);
  for(const row of rows){
   const missing=needsReport(row);
   if(!allowed.has(row.status)||status&&(status==='unreported'?!missing:row.status!==status)||!matches(row.payload.project_id,[row.number,row.payload.activity,row.payload.project,row.creator_name]))continue;
+  if(!inUm)visibleQueue.push(row);
   const b=el('button',row.payload.activity,{className:'record'+(current?.id===row.id?' active':'')});
-  b.append(el('small',row.number+' · '+row.creator_name),el('small',(missing?'Sudah cair · PJUM belum dilaporkan':labels[row.status])+' · '+money(row.total)));
+  b.append(el('small',row.number+' · '+row.creator_name),el('small',(missing&&row.status==='disbursed'?'Sudah cair · PJUM belum dilaporkan':labels[row.status])+' · '+money(row.total)));
   b.onclick=()=>run(async()=>{if(dirty&&!confirm('Ada perubahan yang belum disimpan. Buka pengajuan lain?'))return;current=await request('/'+row.id);dirty=false;render();});
   out.append(b);
   appendWorkbookLinks(out,row);
@@ -151,6 +164,7 @@ function list(){
    }
   }
  }
+ if(!inUm)$('#request-list-title').textContent=pjumQueueLabel(visibleQueue,mailLinked);
  if(inUm)for(const {projectId,request:um} of integratedAdvances){
   if(native.has(key(projectId,um.number))||rows.some(row=>row.legacy_id===um.id||um.url==='/finance/advances?id='+row.id))continue;
   const missing=unreported(um),completed=um.paid&&um.outstanding===0&&um.reports.some(report=>report.approved)&&um.approved<=um.amount+um.reimbursement;
