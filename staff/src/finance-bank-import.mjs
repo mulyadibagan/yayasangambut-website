@@ -1,4 +1,4 @@
-import {projectTieout} from './project-tieout.mjs';
+import {projectTieout,projectPostingWindow} from './project-tieout.mjs';
 import {dayunFunds} from './fund-advance.mjs';
 import {queueEvidence,ticket,attachReviews,inspectSources,clue} from './bank-evidence.mjs';
 import {unifiedBank} from './unified-bank.mjs';
@@ -261,8 +261,9 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const scoped=entries.map(e=>({...e,project:financeProject(e.project||'')}));
    const activity=paid.length?claimActivity(summary,{...project,key:id},paid,scoped,april,config.claims):
     {...summary,kpb:0,unmappedClaims:0,claimed:[]};
-   return response({...activity,asOf:register.asOf,tieout:check?projectTieout(scoped,id,register.asOf,activity):undefined,...(print?{
-    position:[project.opening,project.internal??0,project.closeout??0,project.fundingPosition?.outstanding??0],ledger:printLedger(scoped,id,register.asOf,accountLedger,bankIdentity)
+   const window=projectPostingWindow(scoped,id,register.asOf);
+   return response({...activity,asOf:register.asOf,pjumAsOf:window.asOf,tieout:check?projectTieout(window.selected,id,window.asOf,activity):undefined,...(print?{
+    position:[project.opening,project.internal??0,project.closeout??0,project.fundingPosition?.outstanding??0],ledger:printLedger(window.selected,id,window.asOf,accountLedger,bankIdentity)
    }:{})});
   }
   if(view==='bank-balances'||view==='unified'){
