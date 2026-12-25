@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {evidenceReady,phase,plan,remind,commit,runDeadlines} from '../src/pjum-deadlines.mjs';
+import {buildPlan,insertApproved,evidenceReady,phase,plan,remind,commit,runDeadlines} from '../src/pjum-deadlines.mjs';
 import {schema} from '../src/finance-controls.mjs';
 import {receiptChecks,receiptReviewKey} from '../src/pjum-evidence.mjs';
 const start='2026-12-20T06:30:00.000Z',now=Date.parse(start),hr=3600000;
@@ -158,4 +158,42 @@ test('unverified supporting pages cannot clear the 48h evidence gate',async()=>{
   await mapSupportingPages(env,row,data);
   assert.equal(reads,1);assert.equal(data.supportingPages,undefined);
  }
+});
+
+test('closed director report requires matching proof and stops after posting',()=>{
+ const {row,data,input,rows}=fixture();
+ const u=input.register.projects[0].requests[0];
+ Object.assign(row,{status:'closed',settlement_reference:'42'});
+ Object.assign(u,{underReview:0,approved:row.actual*100});
+ Object.assign(u.reports[0],{approved:true,workflowStatus:'closed',number:'01'});
+ const run=()=>buildPlan(row,data,[row],{rows},input,'2026-12-25',()=>{},true);
+ const {line}=run();
+ assert.equal(line.credit,'117 · Uang muka kegiatan');
+ assert.equal(line.amount,row.actual*100);
+ assert.equal(line.bankId,undefined);
+ data.report.items[0].activity_code='APRIL-JASA-UM';
+ assert.equal(run().line.debit,'522 · Beban jasa profesional');
+ input.entries.push(line);
+ assert.equal(run(),undefined);
+ input.entries.pop();
+ data.drive.files=[];
+ assert.equal(run(),undefined);
+});
+test('director insert guards concurrent retries, stale version and closed period',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec(`CREATE TABLE yg_advance_requests(id,version,status,actual,total,legacy_id);
+ CREATE TABLE yg_advance_events(id,request_id,action,actor_email,version);
+ CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY,setting_value);
+ CREATE TABLE yg_close(month);
+ CREATE TABLE yg_book_log(seq INTEGER);
+ INSERT INTO yg_advance_requests VALUES('a',4,'closed',100,100,NULL);
+ INSERT INTO yg_advance_events VALUES('e','a','report_approve','mulyadi@yayasangambut.org',4);
+ INSERT INTO yg_close VALUES('2026-12');`);
+ const run=(v=4)=>db.prepare(insertApproved).run('journal_pjum_posting:UM-WORKFLOW-a','[]','a',v,'e',0,null,'2026-12').changes;
+ assert.equal(run(),0);
+ db.exec('DELETE FROM yg_close');
+ assert.equal(run(3),0);
+ assert.equal(run(),1);
+ assert.equal(run(),0);
+ db.close();
 });
