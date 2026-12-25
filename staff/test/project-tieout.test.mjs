@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {activitySummary} from '../src/project-activity.mjs';
-import {projectTieout} from '../src/project-tieout.mjs';
+import {projectTieout,projectPostingWindow} from '../src/project-tieout.mjs';
 const number='05/YG_SPMCLS/11/2026';
 const request=(id,rid,amount,number)=>({id,amount,number,paid:true,reports:[{id:rid,number,submitted:true,approved:true,amount}]});
 const input={project:{key:'SPMCLS',balance:0},requests:[request('UM-2026-BANK-001','PJUM-2026-EMAIL-021',327000000),request('UM05','PJUM05',8616000000,number)],
@@ -57,4 +57,22 @@ test('SPMCLS direct audit appears once in draft and final, no signoff with open 
  assert.deepEqual(statement('donor',p,asOf,d).rows.at(-1).slice(-3),['11000000,00','11000000,00','3000000,00']);
  d.rows[0].reported=audit;
  assert.equal(directAudit(d),0);
+});
+
+test('posted PJUM after bank cutoff settles UM once without moving cash',()=>{
+ const id='SPMCLS',date='2026-12-21',amount=8616000000;
+ const um={project:id,date,posted:true,amount,source:'JV-M-1',debit:'117',credit:'1102'};
+ const pj={...um,source:'JV-PJUM-1',date:'2026-12-22',debit:'5201',credit:'117'};
+ const entries=[um,pj,{...pj,posted:false},{...pj,project:'other'},{...pj,credit:'1102'},
+  {...pj,date:'2026-12-31'},{...pj,date:'2027-01-01'},{...um,date:pj.date}];
+ for(let i=0;i<2;i++){
+  const w=projectPostingWindow(entries,id,date,'2026-12-25');
+  assert.equal(w.asOf,pj.date);
+  assert.deepEqual(w.selected,[um,pj]);
+  const result=projectTieout(w.selected,id,w.asOf,{reported:amount,review:0});
+  assert.equal(result.advance,0);
+  assert.equal(result.expense,amount);
+  assert.equal(result.difference,0);
+ }
+ assert.equal(projectPostingWindow(entries,id,date,date).asOf,date);
 });
