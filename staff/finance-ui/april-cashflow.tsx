@@ -131,6 +131,17 @@ export function AprilProjectShell({children}:{children:ReactNode}){
    return active?<AprilCashflow view={cashView}>{register}</AprilCashflow>:<Fragment>{register}<AramcoLive selection={children} shared={cashView.project?.key==='ARC3'}/></Fragment>;
   }
   if(!active&&el.type==='nav'&&el.props['aria-label']==='Rincian proyek')return <Fragment>{el}<CurrentMovements state={cashView}/></Fragment>;
+  // The archived SPM cards do not see workflow PJUMs. ActivityPanel now
+  // renders the approved amount and outstanding UM from live sources.
+  if(!active&&cashView.key==='SPMCLS'&&cashView.year==='2026'&&
+     ['aramco-review-summary','aramco-review-flags'].includes(el.props.className)){
+   const cards=Children.toArray(el.props.children).filter(card=>{
+    if(!isValidElement<any>(card))return true;
+    const heading=Children.toArray(card.props.children).find(x=>isValidElement(x)&&x.type==='small') as ReactElement<any>|undefined;
+    return !['Realisasi PJUM','Realisasi + klaim manajemen','UM belum dipertanggungjawabkan'].includes(heading?.props.children);
+   });
+   return cloneElement(el,{},cards);
+  }
   if(el.type==='style')return el;
   return active?null:el;
  })}{!active&&<FinanceControl/>}<style>{'.dossier-rollforward .april-metric-value{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.april-budget-detail{margin:16px 0;border-top:1px solid #dbe3de;padding-top:16px}.april-budget-detail summary{cursor:pointer;font-weight:700}.april-budget-detail table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:12px}.april-budget-detail th,.april-budget-detail td{padding:10px 12px;border-bottom:1px solid #e3e9e5;text-align:left}.april-budget-detail .amount{text-align:right;white-space:nowrap}.april-budget-detail .scroll{overflow:auto}@media(max-width:640px){.april-budget-detail th,.april-budget-detail td{padding:8px}}'}</style></section>;
