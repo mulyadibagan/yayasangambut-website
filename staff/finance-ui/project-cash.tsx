@@ -179,7 +179,7 @@ export function ProjectCash({state}:{state:State}){
     <progress aria-label="Porsi penerimaan" max={received} value={r.amount} style={{width:'100%',accentColor:'#107967'}}/></summary>
     {r.description}{r.links.map(l=><div key={l.url}><a href={l.url} target="_blank" rel="noreferrer">{l.label} ↗</a></div>)}
    </details>)}</div></details>}
-  <ActivityPanel project={p} asOf={asOf} stale={error} funding={p.key==='APRIL'||p.key.startsWith('CORE')?null:{
+  <ActivityPanel project={p} asOf={asOf} stale={error} funding={p.key==='APRIL'||p.key.startsWith('CORE')||p.key==='AK_CORE_2025'?null:{
    amount:ready&&p.matched&&receipts.every(r=>r.date&&r.date<=asOf)?received:null,
    term:receipts.length>0&&receipts.every(r=>/\b(?:termin|tranche)\b/i.test(r.description))
   }}/>
@@ -299,7 +299,7 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
  const label=d.historical?'Realisasi laporan':d.unavailable?'Belum ada laporan':'PJUM dilaporkan';
  const audit=directAudit(d);
  const columns=['Kode dan kegiatan','Pagu',label,...(audit?['Pembayaran langsung']:[]),...(d.kpb?['KPB','Realisasi disetujui']:[]),'Serapan termasuk pemeriksaan','Sisa pagu','UM dalam proses',...(d.reserved?['Sudah keluar · belum PJUM']:[]),'Sisa setelah UM'];
- function row(a:Activity){
+ const row=(a:Activity)=>{
   const direct=a.code==="2.1.3"||a.code==="Total"?audit:0;
   const b=a.budget,used=a.reported+(a.kpb??0)+direct;
   const values=[b===null?'—':money(b),d.unavailable?'—':money(a.reported),...(audit?[money(direct)]:[]),...(d.kpb?[money(a.kpb??0),money(used-a.review)]:[]),d.unavailable?'—':pct(used,b),d.unavailable||b===null?'—':money(b-used),money(a.pending),...(d.reserved?[money(a.reserved)]:[]),d.unavailable||b===null?'—':money(b-used-a.pending-a.reserved)];
@@ -364,7 +364,7 @@ function CashVisual({d,net,audit,stale,funding}:{funding:FundingComparison;d:Ana
  const approved=d.reported-d.review+(d.kpb??0)+audit;
  const available=!d.unavailable;
  const paid=funding?.amount;
- const comparable=available&&!stale&&(!d.pjumAsOf||d.pjumAsOf<=d.asOf)&&paid!=null&&paid>0;
+ const comparable=available&&!stale&&(!d.pjumAsOf||d.pjumAsOf===d.asOf)&&paid!=null&&paid>0;
  const percent=(v:number,b:number|null)=>available&&b!==null&&b>0?Math.min(100,Math.max(0,v/b*100)):0;
  const value=(n:number|null)=>n===null?'—':money(n);
  const projection=net-d.pending-d.claims;
@@ -426,7 +426,7 @@ function CashVisual({d,net,audit,stale,funding}:{funding:FundingComparison;d:Ana
  <div className="cvpair"><strong>{funding.term?'Termin cair':'Penerimaan proyek'} · {value(funding.amount)}</strong>
  <b className={comparable&&approved>paid?'warn':''}>Serapan {comparable?pct(approved,paid):'—'}</b></div>
  {comparable?<><progress style={{width:'100%',accentColor:approved>paid?'#ab361e':'#087965'}} aria-label="Serapan terhadap dana cair" max={paid} value={Math.min(paid,Math.max(0,approved))}/>
- <div className="cvpair"><span>{approved>paid?'Realisasi melebihi penerimaan':'Penerimaan dikurangi realisasi'}</span><b>{money(Math.abs(paid-approved))}</b></div></>:<small>{paid===0?'Belum ada penerimaan proyek':d.pjumAsOf&&d.pjumAsOf>d.asOf?'Periode PJUM dan kas berbeda':'Pembanding belum tersedia'}</small>}
+ <div className="cvpair"><span>{approved>paid?'Realisasi melebihi penerimaan':'Penerimaan dikurangi realisasi'}</span><b>{money(Math.abs(paid-approved))}</b></div></>:<small>{paid===0?'Belum ada penerimaan proyek':d.pjumAsOf&&d.pjumAsOf!==d.asOf?'Periode PJUM dan kas berbeda':'Pembanding belum tersedia'}</small>}
  </div>}
  {!!metrics.length&&<div className="cvgrid">{metrics.map(([l,n])=><div key={l}>{l}<strong className={n!==null&&(n<0||l.includes('talangan')&&n>0)?'warn':''}>{value(n)}</strong></div>)}</div>}
  {!!management.length&&<details className="cvline"><summary>Serapan pos manajemen · {available?pct(managed,cap):'—'}
