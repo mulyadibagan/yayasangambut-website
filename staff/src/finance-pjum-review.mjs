@@ -5,6 +5,7 @@ const december=new Map([
  ['PJUM-WORKFLOW-3a225c65-206f-4082-9f85-0c5c73798c89',['YG',144,158,2922041300,12138000]]
 ]);
 const spm05='PJUM-WORKFLOW-a06763dc-b158-4942-a4cc-2f6ef64e30b1';
+const dayunService='522 · Beban jasa profesional';
 const dayun03='PJUM-WORKFLOW-0438be4b-74b2-4aa8-8a65-1b36a6772840';
 const links=new Map([
  [dayun03,['APRIL',151]],
@@ -124,6 +125,9 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
   }
   if(found.length){
    const line=found[0];
+   if(report.id===dayun03&&line.debit!==dayunService){
+    item.reason='Periksa akun jasa pada jurnal yang sudah ada';continue;
+   }
    if(line.openingGroup&&r.id==='UM-2025-023')item.openingFund=report.id==='PJUM-2026-EMAIL-022'?'PPCF':report.id==='PJUM-2025-SPM25-04'?'SPM25':null;
    const expected=reviewed.get(report.id);
    if(expected&&(line.debit!==expected[6]||line.project!==expected[2]||line.amount!==expected[3]||line.date!==(expected[4]>expected[5]?expected[4]:expected[5])||line.requestId!==expected[1]||!line.relatedMovements?.includes('2026:'+expected[0]))){
@@ -248,7 +252,7 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
     entries.some(e=>e!==payment&&(e.source===payment.source||e.requestId===r.id||
       e.reports?.some(y=>y.id===report.id||y.url===report.url)||
       (project(e.project)===fund&&e.amount===report.amount&&
-       (e.credit===account||e.debit==='5201 · Beban kegiatan program')))))){
+       (e.credit===account||e.debit===dayunService||e.debit==='5201 · Beban kegiatan program')))))){
     item.reason='Periksa penutupan UM 05, bukti pencairan dan jurnal terkait';continue;
   }
   const receipt=refund==null?r.refund===0:check(refund,r.refund,bank,account);
@@ -287,10 +291,11 @@ export function reviewReports({register={},entries,documents,project=x=>x}){
    item.reason='Pembagian mutasi belum terverifikasi';continue;
   }
   item.source=url;
-  item.reason='Siap diperiksa · debit 5201, kredit 117';
+  const debit=report.id===dayun03?dayunService:'5201 · Beban kegiatan program';
+  item.reason='Siap diperiksa · debit '+debit.split(' ')[0]+', kredit 117';
   item.line={source,kind:'pjum',stage:'Realisasi PJUM',date,dateBasis:'Tanggal laporan PJUM',project:fund,
    requestId:r.id,advance:r.number,url:r.url,reports:[{id:report.id,number:report.number,url,amount:report.amount}],
-   amount:report.amount,debit:'5201 · Beban kegiatan program',credit:account,relatedMovements:refs};
+   amount:report.amount,debit,credit:account,relatedMovements:refs};
  }
  const pair=list.filter(x=>x.line?.openingGroup);
  if(pair.length!==2||new Set(pair.map(x=>x.openingFund)).size!==2)for(const x of pair){
