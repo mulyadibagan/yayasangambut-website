@@ -30,7 +30,7 @@ export function integrateAdditionalSalaryRows(source){
  if(source.includes('coverageReserve: linked?.salaryReserve')){
    const simulation=source.match(/<section\b[^>]*aria-label=["']Simulasi kebutuhan gaji 13 bulan["'][^>]*>[\s\S]*?<\/section>/);
    if(!simulation)throw Error('Salary planning section missing');
-   once(simulation[0],'<>'+simulation[0]+'\n    {year===Number(policyMonth.slice(0,4)) && effectiveSalaryStaff.length>0 && !effectiveSalaryError && <PayrollCoverage funds={Math.max(0,view.generalSaving-300000000)+(view.coverageReserve??NaN)} general={view.generalSaving} staff={view.totals.map(row=>({...row,payrollEffectiveMonth:effectiveSalaryStaff.find(term=>canonicalSalaryName(term.name)===row.staff)?.effectiveMonth}))} month={policyMonth} />}</>');
+   once(simulation[0],'<>'+simulation[0]+'\n    {year===Number(policyMonth.slice(0,4)) && effectiveSalaryStaff.length>0 && !effectiveSalaryError && <PayrollCoverage funds={payrollFunds(view.generalSaving,view.coverageReserve)} general={view.generalSaving} staff={view.totals.map(row=>({...row,payrollEffectiveMonth:effectiveSalaryStaff.find(term=>canonicalSalaryName(term.name)===row.staff)?.effectiveMonth}))} month={policyMonth} />}</>');
    const hooks='import { useEffect, useMemo, useState } from "react";';
    once(hooks,hooks+'\nimport { estimateStaffThr, thrPaymentDate } from "./payroll-thr.mjs";');
    source+=payrollCoverageSource;
@@ -49,6 +49,9 @@ export async function applyAdditionalSalaryList(root){
 
 const payrollCoverageSource = `
 type CoverageStaff = {staff:string; active:boolean; monthlySalary:number|null; payrollEffectiveMonth?:string};
+function payrollFunds(general:number,saving?:number|null){
+  return Math.max(0,general??NaN)+(saving??NaN);
+}
 function PayrollCoverage({funds,general,staff,month}:{funds:number,general:number,staff:CoverageStaff[],month:string}){
   const [first,setFirst]=useState(month);
   const [otherReserve,setOtherReserve]=useState("");
@@ -118,8 +121,7 @@ function PayrollCoverage({funds,general,staff,month}:{funds:number,general:numbe
   return <section className="salary-planning-card yg-runway" aria-label="Proyeksi penggajian">
     <header><div><h3>Dana tersedia untuk gaji</h3></div>
     <strong>{valid?(count?"Cukup sampai "+last:"Belum cukup untuk "+dateLabel(start)):"Menunggu data gaji dan saldo"}</strong></header>
-    <p>Kas umum minimum <b>Rp300.000.000</b> · Dapat digunakan untuk gaji <b>{idr(Math.max(0,general-300000000))}</b></p>
-    {general<300000000&&<p role="alert">Kas umum di bawah batas sebesar {idr(300000000-general)}. Simulasi hanya memakai saving gaji.</p>}
+    <p>Kas umum tersedia untuk simulasi <b>{Number.isFinite(general)?idr(Math.max(0,general)):"—"}</b></p>
     {valid&&<div className="salary-planning-grid">
       <div><span>Periode terdanai</span><strong>{count} bulan penuh</strong>
         <span className="yg-months" aria-hidden="true">{Array.from({length:12},(_,i)=><i key={i} data-funded={i<count}/>)}</span><small>12 bulan pertama</small></div>
@@ -128,7 +130,7 @@ function PayrollCoverage({funds,general,staff,month}:{funds:number,general:numbe
       <div><span>Sisa dana</span><strong>{idr(Math.max(0,remaining))}</strong></div>
       {shortfall>0&&<div className="yg-shortfall"><span>Kekurangan bulan berikutnya</span><strong>{idr(shortfall)}</strong></div>}
     </div>}
-    <details><summary>Dasar simulasi</summary><small>Proyeksi memakai saving gaji dan kelebihan kas umum di atas Rp300 juta. THR dan kewajiban lain dikurangi satu kali. Penerimaan yang masih ditunggu dan dana kegiatan proyek dikecualikan.</small></details>
+    <details><summary>Dasar simulasi</summary><small>Proyeksi memakai saving gaji dan seluruh kas umum tersedia setelah talangan. THR dan kewajiban lain dikurangi satu kali. Penerimaan yang masih ditunggu dan dana kegiatan proyek dikecualikan.</small></details>
     {review&&<p>Cadangan sementara memakai satu bulan upah untuk staf dengan data THR yang perlu diperiksa.</p>}
     <details><summary>Asumsi penggajian dan rincian THR</summary>
       <p>Gaji dijadwalkan setiap tanggal 28. THR dijadwalkan pada tanggal 28 bulan sebelum hari raya atau lebih awal agar memenuhi tenggat H-7. Bila tersedia, bulan efektif gaji dipakai sebagai perkiraan awal masa kerja. Sesuaikan bila bulan efektif berasal dari perubahan gaji. Periksa tanggal mulai kerja berkelanjutan, hari raya masing-masing staf, dan ketentuan kontrak. Dasar THR memakai upah tanpa tunjangan atau upah pokok ditambah tunjangan tetap. Nilai di bawah merupakan THR sebelum pajak.</p>
