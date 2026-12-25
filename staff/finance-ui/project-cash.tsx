@@ -422,14 +422,25 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
    metrics.push(['Dana cair',paid],['Penggunaan termasuk alokasi internal',usage],['Sisa pagu setelah alokasi',d.budget==null?null:d.budget-usage],['Dana cair dikurangi penggunaan',paid-usage]);
   }
  }
+ const allocationOnly=internal&&managed===0?internal.allocated:0;
+ const usage=(r:typeof rows[number])=>r.used+(r.a.code==='MGT'?allocationOnly:0);
+ const exceeds=(r:typeof rows[number])=>available&&r.a.budget!==null&&usage(r)>r.a.budget;
  const committed=({a}:typeof rows[number])=>a.pending>0||(a.reserved??0)>0;
  const cols=['Semua','Lebih pagu','Diperiksa','Tanpa pagu','Tanpa realisasi atau UM','UM berjalan'];
- const groups=[rows,rows.filter(r=>r.over),rows.filter(r=>available&&r.a.review>0),rows.filter(r=>r.a.budget===null),rows.filter(r=>available&&(r.a.budget??0)>0&&r.used===0&&!r.a.review&&!committed(r)),rows.filter(committed)];
+ const groups=[rows,rows.filter(exceeds),rows.filter(r=>available&&r.a.review>0),rows.filter(r=>r.a.budget===null),rows.filter(r=>available&&(r.a.budget??0)>0&&usage(r)===0&&!r.a.review&&!committed(r)),rows.filter(committed)];
  const list=groups[cols.indexOf(filter)];
  return <section className="ygcv" aria-label="Kontrol kas dan serapan">
  <style>{`
  .ygcv{container-type:inline-size;color:#143a39;font:14px/1.45 system-ui;margin:16px 0;font-variant-numeric:tabular-nums}
  .ygcv *{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+ .ygcv .budget-scroll{overflow:auto;border:1px solid #c9dfda;border-radius:12px}
+ .ygcv .budget-scroll table{width:100%;min-width:760px;border-collapse:collapse;font-size:13px;table-layout:auto}
+ .ygcv .budget-scroll :is(th,td){padding:11px 9px;text-align:right;white-space:nowrap;border-bottom:1px solid #dce9e6}
+ .ygcv .budget-scroll tr>:first-child{text-align:left;white-space:normal;min-width:185px;position:sticky;left:0;background:white}
+ .ygcv .budget-scroll thead tr>th{background:#103b40;color:white}
+ .ygcv .budget-scroll tfoot tr>*{background:#e1f2ed;font-weight:700}
+ .ygcv .budget-scroll summary{cursor:pointer;color:#125d52;font-weight:600}
+ .ygcv .budget-scroll progress{display:block;width:76px;margin:5px 0 0 auto;accent-color:#108677}
  .ygcv .cvtop,.ygcv .cvgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
  .ygcv .cvtop{grid-template-columns:148px 1fr;align-items:center;background:#103b40;color:white;padding:20px;border-radius:18px}
  .ygcv .cvtop small{color:#d4ebe8;font-size:13px}
@@ -473,21 +484,37 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  <span className="cvpair">{available?value(managed):'—'} / {value(cap)}</span></summary>
  {management.map(r=><div className="cvpair" key={r.a.code}>{r.a.code} · {r.a.name}<b>{available?value(r.used):'—'}</b></div>)}</details>}
  {internal&&<p>Alokasi internal MGT {money(internal.allocated)} ({pct(internal.allocated,cap)}) terpisah dari realisasi dokumen. {managed!==0?'Total gabungan menunggu pencocokan agar tidak dihitung dua kali.':'Penggunaan internal mengikuti tanggal kas dan PJUM masing-masing. Alokasi tidak menambah beban donor.'}</p>}
- <h3>Pengeluaran per kegiatan</h3>
+ <h3>Anggaran dan penggunaan per kegiatan</h3>
+ <small>Pilih nama kegiatan untuk melihat bukti. UM berjalan dan nilai dalam pemeriksaan belum masuk penggunaan.</small>
  <div className="cvfilters" role="group" aria-label="Filter serapan">{cols.map((c,i)=><button type="button" key={c} aria-pressed={filter===c} onClick={()=>choose(c)}>{c} · {groups[i].length}</button>)}</div>
  {!available&&<div role="status">Realisasi belum tersedia</div>}
  {!list.length&&<div role="status">Tidak ada kegiatan pada filter ini</div>}
- {list.map(({a,used,over},i)=>{
- const w=percent(used,a.budget);
- return <details className="cvline" key={a.code+i}><summary><span>{a.code} · {a.name}{internal&&a.code==='MGT'&&<small> · Alokasi {money(internal.allocated)} ({pct(internal.allocated,cap)}) · Realisasi dokumen</small>}</span>
- <span className="cvbar" aria-hidden="true"><i style={{width:w+'%',background:over?'#ba4328':undefined}}/><i style={{width:Math.max(0,percent(used+a.review,a.budget)-w)+'%'}}/></span>
- <span className="cvpair"><span>{available?value(used):'—'} / {a.budget===null?'Tanpa pagu':value(a.budget)}</span><span className={over?'warn':''}>{over?'Lebih pagu · ':''}{available?pct(used,a.budget):'—'}</span></span></summary>
- {!!a.review&&<div className="cvpair">Diperiksa<b>{available?value(a.review):'—'}</b></div>}
+ {!!list.length&&<div className="budget-scroll" role="region" aria-label="Anggaran dan penggunaan" tabIndex={0}>
+ <table><thead><tr><th>Kode dan kegiatan</th><th>Anggaran</th><th>Penggunaan</th><th>Sisa</th><th>Serapan</th><th>UM berjalan</th></tr></thead>
+ <tbody>{list.map((r,i)=>{
+ const {a,used}=r,total=usage(r),over=exceeds(r);
+ return <tr key={a.code+i} className={over?'warn':''}><td><details><summary>{a.code} · {a.name}{a.code==='MGT'&&!!allocationOnly&&<small> · Alokasi internal</small>}</summary>
+ <div>Realisasi dokumen {available?value(used):'—'}</div>
+  {!!a.review&&<div className="cvpair">Diperiksa<b>{available?value(a.review):'—'}</b></div>}
  <div className="cvpair">Sisa setelah realisasi<b>{available&&a.budget!==null?value(a.budget-used):'—'}</b></div>
  {!!a.pending&&<div className="cvpair">UM dalam proses<b>{value(a.pending)}</b></div>}
  {!!a.reserved&&<div className="cvpair">UM cair menunggu laporan<b>{value(a.reserved)}</b></div>}
  {a.proofs?.map((f,j)=><div className="cvpair" key={j}>{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:<span>{f.label} · cek arsip</span>}<b>{value(f.amount)}</b></div>)}
  {!a.proofs?.length&&used>0&&<small>Dokumen per kode belum tertaut</small>}
- </details>})}
+ </details></td>
+ <td>{value(a.budget)}</td><td>{available?value(total):'—'}</td>
+ <td>{available&&a.budget!==null?value(a.budget-total):'—'}</td>
+ <td>{over?'Lebih pagu · ':''}{available?pct(total,a.budget):'—'}
+ {available&&a.budget!==null&&a.budget>0&&<progress aria-label={a.code} max={100} value={percent(total,a.budget)}/>}</td>
+ <td>{value(a.pending+(a.reserved??0))}</td></tr>})}</tbody>
+ <tfoot>{[...(allocationOnly&&filter==='Semua'?[list.filter(r=>r.a.code!=='MGT')]:[]),list].map((part,i)=>{
+ const total=part.reduce((sum,r)=>sum+usage(r),0);
+ const full=filter==='Semua'&&part===list;
+ const budget=full?d.budget:part.some(r=>r.a.budget===null)?null:part.reduce((sum,r)=>sum+(r.a.budget??0),0);
+ return <tr key={i}><th>{full?'Total proyek':part===list?'Total filter':'Subtotal kegiatan'}</th>
+ <td>{value(budget)}</td><td>{available?value(total):'—'}</td><td>{available&&budget!==null?value(budget-total):'—'}</td>
+ <td>{available?pct(total,budget):'—'}</td><td>{value(part.reduce((sum,r)=>sum+r.a.pending+(r.a.reserved??0),0))}</td></tr>})}</tfoot>
+ </table></div>}
+
  </section>;
 }
