@@ -186,7 +186,7 @@ function AprilMobileTableStyles(){
  `}</style>;
 }
 type ProjectAdvance={id:string;number:string;activity:string;total:number;status:string;paidDate:string|null;paymentReference:string|null};
-const advanceStatus:Record<string,string>={draft:'Draf UM',returned:'UM dikembalikan',submitted:'Pemeriksaan Keuangan',checked:'Persetujuan Direktur',approved:'Siap dicairkan',disbursed:'Menunggu PJUM',pjum_draft:'Draf PJUM',pjum_returned:'PJUM dikembalikan',pjum_submitted:'Pemeriksaan PJUM',pjum_checked:'Persetujuan PJUM',settlement:'Penyelesaian selisih',closed:'Selesai',cancelled:'Dibatalkan'};
+const advanceStatus:Record<string,string>={draft:'Draf UM',returned:'UM dikembalikan',submitted:'Pemeriksaan Keuangan',checked:'Persetujuan Direktur',approved:'Siap dicairkan',disbursed:'Menunggu PJUM',pjum_draft:'Draf PJUM',pjum_returned:'PJUM dikembalikan',pjum_submitted:'Pemeriksaan PJUM',pjum_checked:'Menunggu Persetujuan',settlement:'Penyelesaian selisih',closed:'Selesai',cancelled:'Dibatalkan'};
 function useAprilData<T>(url:string,message:string){
  const [value,setValue]=useState<T|null>(null),[error,setError]=useState('');
  useEffect(()=>{
