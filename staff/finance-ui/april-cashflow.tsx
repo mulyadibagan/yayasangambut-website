@@ -1,6 +1,6 @@
 'use client';
 import {retireSpmCards} from './cash-control.js';
-import {projectKey,projectRank,isProjectClosed,jakartaDay} from './project-order.js';
+import {titles,aprilRoute,projectKey,projectRank,isProjectClosed,jakartaDay} from './project-order.js';
 import {useProjectCash,ProjectCash,CurrentMovements,CashStyles} from './project-cash';
 import AramcoLive from './aramco-live';
 import {Children,cloneElement,isValidElement,useLayoutEffect,useEffect,useRef,useState,Fragment} from 'react';
@@ -19,7 +19,15 @@ type TimelineActivity={
 const percent=(amount:number,pagu:number)=>pagu>0?new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:1}).format(amount/pagu):'—';
 const date=(s:string)=>s?new Date(s+'T12:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}):'—';
 export function AprilProjectShell({children}:{children:ReactNode}){
- const [active,setActive]=useState(false);
+ const [active,setActive]=useState(()=>typeof window!=='undefined'&&window.location.hash===aprilRoute);
+ useEffect(()=>{
+  const selectApril=()=>{
+   if(window.location.hash===aprilRoute){chosen.current=true;setActive(true);}
+  };
+  selectApril();
+  window.addEventListener('hashchange',selectApril);
+  return ()=>window.removeEventListener('hashchange',selectApril);
+ },[]);
  const cashView=useProjectCash(children,active);
  useLayoutEffect(()=>{
   const root=cashView.root.current;
@@ -38,6 +46,7 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   const options=Children.toArray(nodes).filter(node=>{
    if(!isValidElement<{value?:string}>(node)||!node.props.value)return true;
    const code=projectKey(node.props.value);
+   if(code==='APRIL'&&node.props.value!=='__APRIL')return false;
    if(seen.has(code))return false;
    seen.add(code);
    return true;
@@ -50,8 +59,11 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   const index=new Map(cashView.portfolio.map((item,i)=>[item.key,i] as const));
   const rank=(node:ReactNode)=>index.get(row(node).key)??Number.MAX_SAFE_INTEGER;
   return options.sort((a,b)=>projectRank(row(a),today).localeCompare(projectRank(row(b),today))||(current?rank(a)-rank(b):0))
-   .map(node=>isValidElement<{children?:ReactNode}>(node)&&isProjectClosed(row(node))
-    ?cloneElement(node,{},node.props.children,' · Ditutup'):node);
+   .map(node=>{
+    if(!isValidElement<{children?:ReactNode}>(node))return node;
+    const item=row(node);
+    return cloneElement(node,{},titles[item.key]??node.props.children,isProjectClosed(item)?' · Ditutup':null);
+   });
  }
  // Only choose a default for an initially closed project. Preserve explicit selections.
  useEffect(()=>{
@@ -67,7 +79,10 @@ export function AprilProjectShell({children}:{children:ReactNode}){
  },[current,cashView.project,cashView.portfolio,cashView.root]);
  function controls(node:ReactNode):ReactNode{return Children.map(node,child=>{
   if(!isValidElement(child))return child;const el=child as ReactElement<any>,p=el.props;
-  if(el.type==='select')return cloneElement(el,{value:active?'__APRIL':p.value,onChange:(e:any)=>{chosen.current=true;if(e.target.value==='__APRIL')setActive(true);else{setActive(false);p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>]));
+  if(el.type==='select'){
+   const pending=!cashView.asOf&&!cashView.error;
+   return <>{pending&&<span role="status">Memuat daftar proyek…</span>}{cloneElement(el,{hidden:pending||p.hidden,style:pending?{...p.style,display:'none'}:p.style,value:active?'__APRIL':p.value,onChange:(e:any)=>{chosen.current=true;if(e.target.value==='__APRIL')setActive(true);else{if(location.hash===aprilRoute)history.replaceState(history.state,"","#kas-proyek");setActive(false);p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>]))}</>;
+  }
   return p.children?cloneElement(el,{},controls(p.children)):el;
  });}
  return <section ref={cashView.root} className="project-dossier yg-cash-view" data-project={cashView.key} data-period={cashView.year}><CashStyles/><style>{`.project-dossier.yg-cash-view{--ink:#153e36;--edge:#dbe7e3;--teal:#086551;font-variant-numeric:tabular-nums;min-width:0}
@@ -865,3 +880,4 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  </details>
  </>;
 }
+

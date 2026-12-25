@@ -5,7 +5,7 @@ import {financeRead} from './finance-reads.js';
 
 type Row={key:string;linked?:number;movements?:number;incoming:number;outgoing:number;balance:number;closeout:number};
 type Report={projects:Row[];asOf:string};
-const titles:Record<string,string>={ARC3:'Aramco Phase 3',SPM25:'SPM 2025',SPMCLS:'SPM-CLS Riau',PENABULU:'Penabulu',APRIL:'APRIL Dayun',PPCF:'PPCF Pematang Duku',BPDPKS:'BPDPKS · Bengkalis & Siak',CORE25:'Core Fund 2025',CORE26:'Core Fund 2026',RESTO:'Restorasi Imbo Putui',MAEARTH:'Ma Earth'};
+import {titles,aprilRoute} from './project-order.js';
 const money=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:0,maximumFractionDigits:2});
 function documents(nodes:ReactNode){
  const links=new Map<string,{href:string;label:string}>();
@@ -87,7 +87,7 @@ export default function ProjectPositions({children}:{children:ReactNode}){
      return <tr key={key} data-closed={closed}><th scope="row">{titles[key]||key}</th>
       <td><span className="yg-tag">{closed?'Ditutup':'Terbuka'}</span></td><td data-label="Penerimaan">{amount(p.incoming)}</td><td data-label="Pengeluaran">{amount(p.outgoing)}</td>
       <td data-label="Saldo register"><strong>{money.format(p.balance/100)}</strong></td>
-      <td>{doc?<a href={doc.href}>{doc.label}</a>:<a href="/finance/#kas-proyek">Arus kas</a>}</td></tr>;
+      <td>{doc?<a href={doc.href}>{doc.label}</a>:<a href={key==='APRIL'?`/finance/${aprilRoute}`:"/finance/#kas-proyek"}>Arus kas</a>}</td></tr>;
     })}</tbody>
    </table>}
  </div>;
