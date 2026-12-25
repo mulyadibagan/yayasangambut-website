@@ -145,6 +145,31 @@ export function ProjectCash({state}:{state:State}){
   {repeated.length>0&&<p role="alert">Periksa referensi berulang atau pembagian alokasi · {repeated.join(', ')}</p>}
   {mismatch&&<p role="alert">Jumlah rincian masuk atau keluar berbeda dari total register.</p>}
   {!!p.funds?.pending&&<p role="alert">Ada alokasi dana yang belum final.</p>}
+  {difference!==0&&<p role="alert">Selisih antara perhitungan mutasi dan saldo register {money(difference)}. Periksa Lembar Kas.</p>}
+  {!p.matched&&<p role="alert">Total alokasi transaksi berbeda dari register. Periksa pembagian mutasi di Lembar Kas.</p>}
+  <ActivityPanel project={p} asOf={asOf} stale={error} funding={fundingBasis(p.key,receipts,asOf,ready&&p.matched)}/>
+  {p.key!=='APRIL'&&receipts.length>0&&<details>
+   <summary>Penerimaan proyek · {receipts.length} · {money(received)}</summary>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(210px,100%),1fr))',gap:10}}>
+   {receipts.map((r,i)=><details key={r.id+i} style={{padding:12,borderRadius:12,background:'#edf6f3',minWidth:0}}>
+    <summary>{r.date?date(r.date):'Cek tanggal'}<strong style={{display:'block'}}>{money(r.amount)}</strong>
+    <progress aria-label="Porsi penerimaan" max={received} value={r.amount} style={{width:'100%',accentColor:'#107967'}}/></summary>
+    {r.description}{r.links.map(l=><div key={l.url}><a href={l.url} target="_blank" rel="noreferrer">{l.label} ↗</a></div>)}
+   </details>)}</div></details>}
+  {p.managementBudget&&<details aria-label="Pagu manajemen SPM-CLS terkini">
+   <summary>Alokasi manajemen · {pct(p.managementBudget.allocated,p.managementBudget.budget)}</summary>
+   {p.managementBudget.budget>0&&<progress style={{width:'100%',accentColor:'#087965'}} aria-label="Alokasi manajemen" max={p.managementBudget.budget} value={Math.max(0,p.managementBudget.allocated)}/>} 
+   <div className="cash-metrics">
+    <div>Pagu manajemen<b>{money(p.managementBudget.budget)}</b></div>
+    <div>Total alokasi manajemen<b>{money(p.managementBudget.allocated)}</b></div>
+    <div>Sisa pagu manajemen<b>{money(p.managementBudget.remaining)}</b></div>
+   </div>
+  </details>}
+  {p.fundingPosition&&<details><summary>Rincian saldo proyek dan talangan</summary>
+   <div className="cash-metrics"><div>Saldo register<b>{money(p.balance)}</b></div>
+   <div>Talangan Saving Umum belum kembali<b>{money(p.fundingPosition.outstanding)}</b></div>
+   <div>Posisi bersih setelah talangan<b>{money(p.fundingPosition.net)}</b></div>
+  </div></details>}
   <details><summary>Kontrol seluruh proyek · {issues.length} register perlu diperiksa</summary>
    {portfolio.map(x=><p key={x.key}><b>{x.key}</b>{isProjectClosed(x)&&<em>Ditutup</em>} · Saldo register {money(x.balance)}{x.fundingPosition&&<> · Posisi bersih {money(projectBalance(x))}</>} · {cashControl(x).ready?'Rincian cocok':'Periksa rincian'} · <a href={'/finance/journal?view=buku-besar&proyek='+ledgerProjectCode(x.key)}>Buku besar</a></p>)}
    <button type="button" disabled={error||!!issues.length||new Set(portfolio.map(x=>x.key)).size!==portfolio.length} onClick={exportAll}>Ekspor kas seluruh proyek (CSV)</button>
@@ -155,31 +180,6 @@ export function ProjectCash({state}:{state:State}){
    <button type="button" disabled={!ready||error} onClick={()=>previewReport('cash',p,asOf)}>Cetak / PDF</button>
   </details>
 
-  {p.fundingPosition&&<details><summary>Rincian saldo proyek dan talangan</summary>
-   <div className="cash-metrics"><div>Saldo register<b>{money(p.balance)}</b></div>
-   <div>Talangan Saving Umum belum kembali<b>{money(p.fundingPosition.outstanding)}</b></div>
-   <div>Posisi bersih setelah talangan<b>{money(p.fundingPosition.net)}</b></div>
-  </div></details>}
-  {p.managementBudget&&<details open aria-label="Pagu manajemen SPM-CLS terkini">
-   <summary>Alokasi manajemen · {pct(p.managementBudget.allocated,p.managementBudget.budget)}</summary>
-   {p.managementBudget.budget>0&&<progress style={{width:'100%',accentColor:'#087965'}} aria-label="Alokasi manajemen" max={p.managementBudget.budget} value={Math.max(0,p.managementBudget.allocated)}/>} 
-   <div className="cash-metrics">
-    <div>Pagu manajemen<b>{money(p.managementBudget.budget)}</b></div>
-    <div>Total alokasi manajemen<b>{money(p.managementBudget.allocated)}</b></div>
-    <div>Sisa pagu manajemen<b>{money(p.managementBudget.remaining)}</b></div>
-   </div>
-  </details>}
-  {difference!==0&&<p role="alert">Selisih antara perhitungan mutasi dan saldo register {money(difference)}. Periksa Lembar Kas.</p>}
-  {!p.matched&&<p role="alert">Total alokasi transaksi berbeda dari register. Periksa pembagian mutasi di Lembar Kas.</p>}
-  {p.key!=='APRIL'&&receipts.length>0&&<details open>
-   <summary>Penerimaan proyek · {receipts.length} · {money(received)}</summary>
-   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(210px,100%),1fr))',gap:10}}>
-   {receipts.map((r,i)=><details key={r.id+i} style={{padding:12,borderRadius:12,background:'#edf6f3',minWidth:0}}>
-    <summary>{r.date?date(r.date):'Cek tanggal'}<strong style={{display:'block'}}>{money(r.amount)}</strong>
-    <progress aria-label="Porsi penerimaan" max={received} value={r.amount} style={{width:'100%',accentColor:'#107967'}}/></summary>
-    {r.description}{r.links.map(l=><div key={l.url}><a href={l.url} target="_blank" rel="noreferrer">{l.label} ↗</a></div>)}
-   </details>)}</div></details>}
-  <ActivityPanel project={p} asOf={asOf} stale={error} funding={fundingBasis(p.key,receipts,asOf,ready&&p.matched)}/>
   {(p.key==='APRIL'||incoming.length>receipts.length)&&<details><summary>{p.key==='APRIL'?'Rincian dana masuk':'Pengembalian dan kredit lain'} · {p.key==='APRIL'?incoming.length:incoming.length-receipts.length} transaksi</summary>
   {!incoming.length&&<p>Belum ada dana masuk pada periode ini.</p>}
   {Array.from(new Set(incoming.map(r=>r.kind))).filter(kind=>p.key==='APRIL'||kind!=='Penerimaan proyek').map(kind=>{
@@ -416,10 +416,11 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  const cap=management.every(r=>r.a.budget!==null)?management.reduce((n,r)=>n+(r.a.budget??0),0):null;
  const internal=d.key==='SPMCLS'&&!d.historical&&d.asOf.startsWith('2026')&&available&&!stale&&allocation&&allocation.budget===cap&&management.length===1&&management[0].a.code==='MGT'&&Number.isFinite(allocation.allocated)&&allocation.allocated>=0 ? allocation : null;
  if(internal){
-  metrics.push(['Alokasi manajemen',internal.allocated]);
+  metrics.push(['Alokasi internal MGT',internal.allocated]);
   if(managed===0&&paid!=null){
    const usage=approved+internal.allocated;
-   metrics.push(['Dana cair',paid],['Penggunaan termasuk alokasi internal',usage],['Sisa pagu setelah alokasi',d.budget==null?null:d.budget-usage],['Dana cair dikurangi penggunaan',paid-usage]);
+   metrics.length=0;
+   metrics.push(['Dana cair',paid],['Penggunaan termasuk alokasi internal',usage],['Dana cair dikurangi penggunaan',paid-usage],['Realisasi dokumen termasuk audit',approved],['Alokasi internal MGT',internal.allocated],['Sisa pagu setelah alokasi',d.budget==null?null:d.budget-usage]);
   }
  }
  const allocationOnly=internal&&managed===0?internal.allocated:0;
@@ -484,27 +485,10 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  @container(max-width:510px){.ygcv .cvtop,.ygcv .cvgrid{grid-template-columns:1fr}.ygcv .cvtop svg{margin:auto}.ygcv .cvgrid>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px}.ygcv .cvgrid strong{margin:0}}
  `}</style>
  {stale&&<strong role="alert">Data terakhir · pembaruan tertunda</strong>}
- <div className="cvtop">
- <svg width="142" height="142" viewBox="0 0 140 140" role="img" aria-label={'Serapan '+(available?pct(approved,d.budget):'belum tersedia')}>
- {[{n:100,c:'#365b60'},{n:percent(approved+d.review,d.budget),c:'#f9bd52'},{n:percent(approved,d.budget),c:'#52dfc1'}].map(t=><circle key={t.c} cx="70" cy="70" r="58" fill="none" stroke={t.c} strokeWidth="12" transform="rotate(-90 70 70)" pathLength="100" strokeDasharray={t.n+' 100'}/>)}
- <text x="70" y="69" textAnchor="middle" fontSize="19" fill="white" fontWeight="700">{available?pct(approved,d.budget):'—'}</text>
- <text x="70" y="88" textAnchor="middle" fontSize="11" fill="#cbe8e6">DARI PAGU</text></svg>
- <div>{([['Pagu',d.budget,'#9fbdbe'],[d.historical?'Realisasi historis':'Realisasi disetujui',available?approved:null,'#52dfc1'],['Dalam pemeriksaan',available?d.review:null,'#f9bd52'],['Sisa setelah realisasi',available&&d.budget!==null?d.budget-approved:null,'#c3d7de']] as [string,number|null,string][]).map(([l,n,c])=><div className="cvpair" key={l}><small><i className="cvdot" style={{background:c}}/>{l}</small><b>{value(n)}</b></div>)}</div></div>
- {funding&&<div className="cvline" aria-label="Pembanding dana cair">
- <div className="cvpair"><strong>{funding.term?'Termin cair':'Penerimaan proyek'} · {value(funding.amount)}</strong>
- <b className={comparable&&approved>paid?'warn':''}>Serapan {comparable?pct(approved,paid):'—'}</b></div>
- {comparable?<><progress style={{width:'100%',accentColor:approved>paid?'#ab361e':'#087965'}} aria-label="Serapan terhadap dana cair" max={paid} value={Math.min(paid,Math.max(0,approved))}/>
- <div className="cvpair"><span>{approved>paid?'Realisasi melebihi penerimaan':'Penerimaan dikurangi realisasi'}</span><b>{money(Math.abs(gap))}</b></div></>:<small>{paid===0?'Belum ada penerimaan proyek':d.pjumAsOf&&d.pjumAsOf!==d.asOf?'Periode PJUM dan kas berbeda':'Pembanding belum tersedia'}</small>}
- </div>}
- {hasCashPlan(d)&&<CashPlan d={d} net={net} stale={stale}/>}
  {!!metrics.length&&<div className="cvgrid">{metrics.map(([l,n])=><div key={l}>{l}<strong className={n!==null&&(n<0||l.includes('talangan')&&n>0)?'warn':''}>{value(n)}</strong></div>)}</div>}
- {!!management.length&&<details className="cvline"><summary>{internal?'Realisasi manajemen berdasarkan dokumen':'Serapan pos manajemen'} · {available?pct(managed,cap):'—'}
- <span className="cvbar"><i style={{width:percent(managed,cap)+'%'}}/></span>
- <span className="cvpair">{available?value(managed):'—'} / {value(cap)}</span></summary>
- {management.map(r=><div className="cvpair" key={r.a.code}>{r.a.code} · {r.a.name}<b>{available?value(r.used):'—'}</b></div>)}</details>}
- {internal&&<p>Alokasi internal MGT {money(internal.allocated)} ({pct(internal.allocated,cap)}) terpisah dari realisasi dokumen. {managed!==0?'Total gabungan menunggu pencocokan agar tidak dihitung dua kali.':'Penggunaan internal mengikuti tanggal kas dan PJUM masing-masing. Alokasi tidak menambah beban donor.'}</p>}
+ {internal&&managed!==0&&<p role="alert">Cocokkan alokasi MGT dengan dokumen sebelum menggabungkan nilai.</p>}
  <h3>Anggaran dan penggunaan per kegiatan</h3>
- <small>Pilih nama kegiatan untuk melihat bukti. UM berjalan dan nilai dalam pemeriksaan belum masuk penggunaan.</small>
+ <small>Pilih kode kegiatan untuk melihat bukti. UM berjalan dan dokumen dalam pemeriksaan belum masuk penggunaan.{!!allocationOnly&&' Penggunaan mencakup alokasi MGT satu kali. Talangan tidak menambah biaya.'}</small>
  <div className="cvfilters" role="group" aria-label="Filter serapan">{cols.map((c,i)=><button type="button" key={c} aria-pressed={filter===c} onClick={()=>choose(c)}>{c} · {groups[i].length}</button>)}</div>
  {!available&&<div role="status">Realisasi belum tersedia</div>}
  {!list.length&&<div role="status">Tidak ada kegiatan pada filter ini</div>}
@@ -513,9 +497,10 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  <tbody>{list.map((r,i)=>{
  const {a,used}=r,total=usage(r),over=exceeds(r);
  return <tr key={a.code+i} className={over?'warn':''}><td><details><summary>{a.code} · {a.name}{a.code==='MGT'&&!!allocationOnly&&<small> · Alokasi internal</small>}</summary>
+ {a.code==='MGT'&&internal&&<div className="cvpair">Alokasi internal<b>{value(internal.allocated)}</b></div>}
  <div>Realisasi dokumen {available?value(used):'—'}</div>
   {!!a.review&&<div className="cvpair">Diperiksa<b>{available?value(a.review):'—'}</b></div>}
- <div className="cvpair">Sisa setelah realisasi<b>{available&&a.budget!==null?value(a.budget-used):'—'}</b></div>
+ <div className="cvpair">Sisa setelah penggunaan<b>{available&&a.budget!==null?value(a.budget-total):'—'}</b></div>
  {!!a.pending&&<div className="cvpair">UM dalam proses<b>{value(a.pending)}</b></div>}
  {!!a.reserved&&<div className="cvpair">UM cair menunggu laporan<b>{value(a.reserved)}</b></div>}
  {a.proofs?.map((f,j)=><div className="cvpair" key={j}>{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:<span>{f.label} · cek arsip</span>}<b>{value(f.amount)}</b></div>)}
@@ -534,6 +519,26 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  <td data-label="Anggaran">{value(budget)}</td><td data-label="Penggunaan">{available?value(total):'—'}</td><td data-label="Sisa">{available&&budget!==null?value(budget-total):'—'}</td>
  <td data-label="Serapan">{available?pct(total,budget):'—'}</td><td data-label="UM berjalan">{value(part.reduce((sum,r)=>sum+r.a.pending+(r.a.reserved??0),0))}</td></tr>})}</tfoot>
  </table></div>}
+ <details className="cvline"><summary>Realisasi dokumen dan perbandingan dengan pencairan</summary>
+ <div className="cvtop">
+ <svg width="142" height="142" viewBox="0 0 140 140" role="img" aria-label={'Serapan '+(available?pct(approved,d.budget):'belum tersedia')}>
+ {[{n:100,c:'#365b60'},{n:percent(approved+d.review,d.budget),c:'#f9bd52'},{n:percent(approved,d.budget),c:'#52dfc1'}].map(t=><circle key={t.c} cx="70" cy="70" r="58" fill="none" stroke={t.c} strokeWidth="12" transform="rotate(-90 70 70)" pathLength="100" strokeDasharray={t.n+' 100'}/>)}
+ <text x="70" y="69" textAnchor="middle" fontSize="19" fill="white" fontWeight="700">{available?pct(approved,d.budget):'—'}</text>
+ <text x="70" y="88" textAnchor="middle" fontSize="11" fill="#cbe8e6">DARI PAGU</text></svg>
+ <div>{([['Pagu',d.budget,'#9fbdbe'],[d.historical?'Realisasi historis':'Realisasi disetujui',available?approved:null,'#52dfc1'],['Dalam pemeriksaan',available?d.review:null,'#f9bd52'],['Sisa setelah realisasi',available&&d.budget!==null?d.budget-approved:null,'#c3d7de']] as [string,number|null,string][]).map(([l,n,c])=><div className="cvpair" key={l}><small><i className="cvdot" style={{background:c}}/>{l}</small><b>{value(n)}</b></div>)}</div></div>
+ {funding&&<div className="cvline" aria-label="Pembanding dana cair">
+ <div className="cvpair"><strong>{funding.term?'Termin cair':'Penerimaan proyek'} · {value(funding.amount)}</strong>
+ <b className={comparable&&approved>paid?'warn':''}>Serapan {comparable?pct(approved,paid):'—'}</b></div>
+ {comparable?<><progress style={{width:'100%',accentColor:approved>paid?'#ab361e':'#087965'}} aria-label="Serapan terhadap dana cair" max={paid} value={Math.min(paid,Math.max(0,approved))}/>
+ <div className="cvpair"><span>{approved>paid?'Realisasi melebihi penerimaan':'Penerimaan dikurangi realisasi'}</span><b>{money(Math.abs(gap))}</b></div></>:<small>{paid===0?'Belum ada penerimaan proyek':d.pjumAsOf&&d.pjumAsOf!==d.asOf?'Periode PJUM dan kas berbeda':'Pembanding belum tersedia'}</small>}
+ </div>}
+ {!!management.length&&<details className="cvline"><summary>{internal?'Realisasi manajemen berdasarkan dokumen':'Serapan pos manajemen'} · {available?pct(managed,cap):'—'}
+ <span className="cvbar"><i style={{width:percent(managed,cap)+'%'}}/></span>
+ <span className="cvpair">{available?value(managed):'—'} / {value(cap)}</span></summary>
+ {management.map(r=><div className="cvpair" key={r.a.code}>{r.a.code} · {r.a.name}<b>{available?value(r.used):'—'}</b></div>)}</details>}
+ {internal&&<p>Alokasi internal MGT {money(internal.allocated)} ({pct(internal.allocated,cap)}) terpisah dari realisasi dokumen. {managed!==0?'Total gabungan menunggu pencocokan agar tidak dihitung dua kali.':'Penggunaan internal mengikuti tanggal kas dan PJUM masing-masing. Alokasi tidak menambah beban donor.'}</p>}
+ </details>
+ {hasCashPlan(d)&&<CashPlan d={d} net={net} stale={stale}/>}
 
  </section>;
 }
