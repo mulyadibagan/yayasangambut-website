@@ -650,6 +650,11 @@ function FirstTermAllocation({receipts,activities,claim,start,end}:{receipts:Apr
  </section>;
 }
 type DayunLine={key:string;code?:string;number:string;activity:string;service:boolean;status:string;date:string|null;ref:string|null;cash:number;realized:number|null;due:number;kind:'UM'|'KPB'};
+function dayunDocumentUrl(line:DayunLine){
+ if(line.kind==='UM')return '/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(line.key.slice(3));
+ const id=/^kpb:([1-9]\d*)$/.exec(line.key)?.[1];
+ return id&&Number.isSafeInteger(Number(id))?'/finance/advances/claims/'+id+'#rincian':'/finance/advances/claims';
+}
 function DayunExpenses({lines}:{lines:DayunLine[]}){
  const [filter,setFilter]=useState('Semua'),[fund,setFund]=useState('Semua dana'),[query,setQuery]=useState('');
  const categories=['Semua','Belum dilaporkan','Sudah dilaporkan','KPB dibayar','KPB menunggu'];
@@ -693,7 +698,7 @@ function DayunExpenses({lines}:{lines:DayunLine[]}){
  {!visible.length?<p role="status">Tidak ada transaksi yang sesuai.</p>:<table className="dy-table"><thead><tr>{['Kegiatan','Dokumen','Status','Kas keluar','Realisasi'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
  <tbody>{visible.map(r=><tr key={r.key+':'+(r.code||'')}>
  <th scope="row">{r.code&&!r.activity.startsWith(r.code)?r.code+' · ':''}{r.activity}<small>{r.service?'Dana jasa':'Dana kegiatan'} · {r.date?date(r.date):'Tanggal belum tersedia'}</small></th>
- {cell('Dokumen',<><a href={r.kind==='UM'?'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(r.key.slice(3)):'/finance/advances/claims'}>{r.kind==='UM'?'UM ':''}{r.number}</a>{category(r)===2&&<small><a href={'/finance/advances?id='+encodeURIComponent(r.key.slice(3))+'&view=review'}>Lihat PJUM</a></small>}{r.ref&&<small>Ref. {r.ref}</small>}</>)}
+ {cell('Dokumen',<><a href={dayunDocumentUrl(r)}>{r.kind==='UM'?'UM ':''}{r.number}</a>{category(r)===2&&<small><a href={'/finance/advances?id='+encodeURIComponent(r.key.slice(3))+'&view=review'}>Lihat PJUM</a></small>}{r.ref&&<small>Ref. {r.ref}</small>}</>)}
  {cell('Status',<><span className="dy-tag" data-pending={[1,4].includes(category(r))}>{categories[category(r)]}</span><small>{r.kind==='UM'?advanceStatus[r.status]:r.due?'Tagihan '+money(r.due):'Tanpa PJUM'}</small></>)}
  {cell('Kas keluar',r.due?'—':money(r.cash))}
  {cell('Realisasi',<>{r.realized==null?'—':money(r.realized)}{category(r)===2&&r.realized!=null&&r.cash>r.realized&&<small>Selisih UM {money(r.cash-r.realized)}</small>}</>)}
@@ -934,7 +939,7 @@ function TermOne({rows,lines,claims,timeline}:{rows:ActivityBudget[];lines:Dayun
  {facts.filter(([,n])=>n>0).map(([label,n])=><div className="dyn-line" key={label}><span>{label}</span><b>{money(n)}</b></div>)}
  {timeline?.filter(t=>t.budgetCode===r.code).map((t,i)=><div key={i}>{t.title} · {t.months}</div>)}
  {docs.map(l=><div key={l.key} style={{display:'flex',flexWrap:'wrap',gap:12,paddingBlock:6}}>
- <a href={l.kind==='UM'?'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(l.key.slice(3)):'/finance/advances/claims'}>{l.kind==='UM'?'UM ':''}{l.number}</a>
+ <a href={dayunDocumentUrl(l)}>{l.kind==='UM'?'UM ':''}{l.number}</a>
  {l.kind==='UM'&&!['disbursed','pjum_draft','pjum_returned'].includes(l.status)&&<a href={'/finance/advances?id='+encodeURIComponent(l.key.slice(3))+'&view=review'}>Lihat PJUM</a>}
  {l.date&&<span>{date(l.date)}</span>}</div>)}
  {!docs.length&&<a href="/finance/advances?project=APRIL">Telusuri UM dan PJUM ↗</a>}</details>})}
