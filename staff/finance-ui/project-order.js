@@ -27,3 +27,7 @@ export function jakartaDay(){
 export function activeProjectsFirst(rows,today=jakartaDay()){
  return [...rows].sort((a,b)=>projectRank(a,today).localeCompare(projectRank(b,today)));
 }
+
+/** @type {Record<string,string>} */
+export const titles={ARC3:'Aramco Phase 3',SPM25:'SPM 2025',SPMCLS:'SPM-CLS Riau',PENABULU:'Penabulu',APRIL:'APRIL Dayun',PPCF:'PPCF Pematang Duku',BPDPKS:'BPDPKS · Bengkalis & Siak',CORE25:'Core Fund 2025',CORE26:'Core Fund 2026',RESTO:'Restorasi Imbo Putui',MAEARTH:'Ma Earth'};
+export const aprilRoute='#kas-proyek-april';
