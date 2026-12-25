@@ -60,3 +60,26 @@ test('APRIL share of cheque 699042 reconciles only once against the complete jou
   assert.equal(invalid.settled,false);assert.equal(invalid.projected,null);
  }
 });
+
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const route=readFileSync(new URL('../src/april-project-cash.mjs',import.meta.url),'utf8');
+const expenseLines=runInNewContext('('+route.match(/function dayunExpenseLines\([\s\S]*?\n\}/)[0]+')');
+test('Dayun: one UM split by activity only with matching cash and PJUM totals',()=>{
+ const um={id:'u',total:100,actual:80,status:'pjum_submitted',allocations:[{code:'A',amount:60},{code:'B',amount:40}],
+ report:JSON.stringify({items:[{activity_code:'A',subtotal:50},{activity_code:'B',subtotal:30}]})};
+ const lines=expenseLines(um);
+ assert.equal(lines.length,2);
+ assert.equal(lines.reduce((n,r)=>n+r.cash,0),100);
+ assert.equal(lines.reduce((n,r)=>n+r.realized,0),80);
+ assert.equal(expenseLines({...um,actual:79}).length,1);
+ assert.equal(expenseLines({...um,status:'pjum_draft'})[0].realized,null);
+ assert.equal(expenseLines({...um,service:true}).length,1);
+});
+test('Dayun: repeat KPB references do not double the expense table',()=>{
+ const c={...kpb,id:3,status:'paid'};
+ const v=run([c,{...c,id:4}]);
+ assert.equal(v.claimLines.length,1);
+ assert.equal(v.claimLines[0].realized,v.paid);
+ assert.equal(run([kpb]).claimLines[0].cash,0);
+});
