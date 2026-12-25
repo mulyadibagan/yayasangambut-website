@@ -1,8 +1,9 @@
 'use client';
+import {retireSpmCards} from './cash-control.js';
 import {projectKey,projectRank,isProjectClosed,jakartaDay} from './project-order.js';
 import {useProjectCash,ProjectCash,CurrentMovements,CashStyles} from './project-cash';
 import AramcoLive from './aramco-live';
-import {Children,cloneElement,isValidElement,useEffect,useRef,useState,Fragment} from 'react';
+import {Children,cloneElement,isValidElement,useLayoutEffect,useEffect,useRef,useState,Fragment} from 'react';
 import type {ReactNode,ReactElement,FormEvent} from 'react';
 import baselineHistory from './finance-history.json';
 import {useLiveBankHistory,FinanceControl} from './live-bank';
@@ -20,6 +21,15 @@ const date=(s:string)=>s?new Date(s+'T12:00:00').toLocaleDateString('id-ID',{day
 export function AprilProjectShell({children}:{children:ReactNode}){
  const [active,setActive]=useState(false);
  const cashView=useProjectCash(children,active);
+ useLayoutEffect(()=>{
+  const root=cashView.root.current;
+  if(!root||active||cashView.key!=='SPMCLS'||cashView.year!=='2026')return;
+  const sync=()=>retireSpmCards(root);
+  sync();
+  const observer=new MutationObserver(sync);
+  observer.observe(root,{childList:true,subtree:true,characterData:true});
+  return ()=>{observer.disconnect();retireSpmCards(root,true);};
+ },[active,cashView.key,cashView.year,cashView.root]);
  const current=cashView.year && cashView.asOf.startsWith(cashView.year);
  const chosen=useRef(false);
  const today=jakartaDay();
@@ -88,6 +98,7 @@ export function AprilProjectShell({children}:{children:ReactNode}){
 .yg-cash-view>.yg-funds dl>div:nth-child(3n+1){background:#e5f5ec;border-left:3px solid #1b856a}
 .yg-cash-view .yg-funds .april-metric-value{text-decoration-style:dotted;text-underline-offset:4px}
 .yg-cash-view .aramco-cash-timeline-heading small,.yg-cash-view .aramco-cash-timeline-heading p,.yg-cash-view .aramco-plan-heading>div>small{display:none}
+.yg-cash-view[data-project="SPMCLS"][data-period="2026"] [data-legacy-spm]{display:none!important}
 .yg-cash-view .aramco-review-summary article,.yg-cash-view .aramco-review-flags span{min-width:0;overflow-wrap:anywhere}
 .yg-cash-view .aramco-review-summary article:not(.primary) strong,.yg-cash-view .aramco-review-flags b{font-size:clamp(13px,1.1vw,16px)}
 @media(max-width:760px){
@@ -131,17 +142,6 @@ export function AprilProjectShell({children}:{children:ReactNode}){
    return active?<AprilCashflow view={cashView}>{register}</AprilCashflow>:<Fragment>{register}<AramcoLive selection={children} shared={cashView.project?.key==='ARC3'}/></Fragment>;
   }
   if(!active&&el.type==='nav'&&el.props['aria-label']==='Rincian proyek')return <Fragment>{el}<CurrentMovements state={cashView}/></Fragment>;
-  // The archived SPM cards do not see workflow PJUMs. ActivityPanel now
-  // renders the approved amount and outstanding UM from live sources.
-  if(!active&&cashView.key==='SPMCLS'&&cashView.year==='2026'&&
-     ['aramco-review-summary','aramco-review-flags'].includes(el.props.className)){
-   const cards=Children.toArray(el.props.children).filter(card=>{
-    if(!isValidElement<any>(card))return true;
-    const heading=Children.toArray(card.props.children).find(x=>isValidElement(x)&&x.type==='small') as ReactElement<any>|undefined;
-    return !['Realisasi PJUM','Realisasi + klaim manajemen','UM belum dipertanggungjawabkan'].includes(heading?.props.children);
-   });
-   return cloneElement(el,{},cards);
-  }
   if(el.type==='style')return el;
   return active?null:el;
  })}{!active&&<FinanceControl/>}<style>{'.dossier-rollforward .april-metric-value{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.april-budget-detail{margin:16px 0;border-top:1px solid #dbe3de;padding-top:16px}.april-budget-detail summary{cursor:pointer;font-weight:700}.april-budget-detail table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:12px}.april-budget-detail th,.april-budget-detail td{padding:10px 12px;border-bottom:1px solid #e3e9e5;text-align:left}.april-budget-detail .amount{text-align:right;white-space:nowrap}.april-budget-detail .scroll{overflow:auto}@media(max-width:640px){.april-budget-detail th,.april-budget-detail td{padding:8px}}'}</style></section>;
