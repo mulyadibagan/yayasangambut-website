@@ -22,7 +22,13 @@ export function AprilProjectShell({children}:{children:ReactNode}){
  const [active,setActive]=useState(()=>typeof window!=='undefined'&&window.location.hash===aprilRoute);
  useEffect(()=>{
   const selectApril=()=>{
-   if(window.location.hash===aprilRoute){chosen.current=true;setActive(true);}
+   if(window.location.hash!==aprilRoute)return;
+   chosen.current=true;
+   setActive(true);
+   // The dashboard shortcut is a one-time selection, not a persistent filter.
+   try{window.history.replaceState(window.history.state,'','#kas-proyek');}
+   catch{/* Fall back to native fragment navigation below. */}
+   if(window.location.hash===aprilRoute)window.location.replace('#kas-proyek');
   };
   selectApril();
   window.addEventListener('hashchange',selectApril);
@@ -82,11 +88,6 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   if(el.type==='select'){
    const pending=!cashView.asOf&&!cashView.error;
    return <>{pending&&<span role="status">Memuat daftar proyek…</span>}{cloneElement(el,{hidden:pending||p.hidden,style:pending?{...p.style,display:'none'}:p.style,value:active?'__APRIL':p.value,onChange:(e:any)=>{chosen.current=true;if(e.target.value==='__APRIL')setActive(true);else{setActive(false);
-    // Preserve the explicit selection even if a router rejects a history update.
-    if(window.location.hash===aprilRoute){
-     try{window.history.replaceState(window.history.state,'','#kas-proyek');}
-     catch{window.location.replace('#kas-proyek');}
-    }
     p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>]))}</>;
   }
   return p.children?cloneElement(el,{},controls(p.children)):el;
