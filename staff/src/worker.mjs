@@ -1,7 +1,7 @@
 import {financeScreen} from './finance-screen.mjs';
 import {scanEvidence} from './bank-evidence.mjs';
 import {financeEntry,financeOrigin,financeReferrerPolicy} from './finance-sso.mjs';
-import {runDeadlines} from './pjum-deadlines.mjs';
+import {runDeadlines,postApproved} from './pjum-deadlines.mjs';
 import {resumeReceiptJobs} from './receipt-queue.mjs';
 import {controls,install} from './finance-controls.mjs';
 import {isProjectReply} from './project-activity.mjs';
@@ -321,7 +321,8 @@ async function route(req,env,ctx){
       if(req.method==='POST'&&url.pathname.startsWith('/finance/advances/claims/'))await install(env.DB);
       return financeScreen(req,u,expenseClaimsRoute(req,env,u,readLimited,ctx));
     }
-    if(url.pathname==='/finance/advances'||url.pathname.startsWith('/finance/advances/'))return financeScreen(req,u,advancesRoute(req,env,u,ctx));
+    if(url.pathname==='/finance/advances'||url.pathname.startsWith('/finance/advances/'))return financeScreen(req,u,advancesRoute(req,env,u,ctx,
+      id=>postApproved(env,install,bookInputs,id)));
     if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&aprilCashAccess(u)&&advanceAccess(u)&&!financeDashboardAccess(u)&&!payrollAccess(u,env))return redirect(env.APP_ORIGIN+'/finance/advances');
     if(url.pathname==='/finance/signature'||url.pathname==='/finance/signature/api')return financeScreen(req,u,signatureRoute(req,env,u,readLimited));
     if(url.pathname==='/finance/invoices'||url.pathname.startsWith('/finance/invoices/'))return financeScreen(req,u,invoiceRoute(req,env,u,{payload,readLimited}));
@@ -465,6 +466,7 @@ export default {async scheduled(event,env,ctx){
   }
   ctx.waitUntil(scanEvidence(env).catch(()=>console.warn('Bank evidence scan unavailable')));
   ctx.waitUntil(resumeReceiptJobs(env));
+  ctx.waitUntil(postApproved(env,install,bookInputs,null,event.scheduledTime).catch(()=>console.warn("PJUM Director: retry scheduled")));
   ctx.waitUntil(runDeadlines(env,event.scheduledTime,install,bookInputs).finally(()=>sendPjumReviewEmails(env)));
   ctx.waitUntil(syncPaidAdvances(env));ctx.waitUntil(syncInvoiceDrive(env));ctx.waitUntil(syncAdvanceDrive(env));ctx.waitUntil(syncDonationDrive(env));ctx.waitUntil(syncCalendars(env));ctx.waitUntil(sendPayrollNotifications(env));ctx.waitUntil(sendExpenseClaimEmails(env));ctx.waitUntil(syncTeamTimesheets(env));},async fetch(req,env,ctx){
   let r;try{r=await financeEntry(req,env,ctx,route,{session,token,sha,cookies,cookie});}catch(e){if(/YG_LOCK|YG_DUP/.test(e.message))e=new HttpError(409,'Periode terkunci atau jurnal sudah tercatat. Periksa kontrol pembukuan.');r=json({error:e instanceof HttpError?e.message:'Layanan sementara tidak tersedia. Coba kembali atau hubungi administrator.'},e instanceof HttpError?e.status:500);}
