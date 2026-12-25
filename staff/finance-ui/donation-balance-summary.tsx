@@ -18,7 +18,10 @@ export function BankBalances({bank}:{bank:Snapshot|null}){
  ['Mandiri Bintaro · 8440',bankClosing,''+date(bank.asOf)+' · '+bank.transactionCount+' mutasi →','/finance/journal?view=rekonsiliasi-bank&mutasi=semua'],
  ['Mandiri Pekanbaru Nangka · 9894',pekanbaruBalance,''+date(pekanbaruDate)+' · '+bank.pekanbaruCount+' mutasi →','/finance/journal/pekanbaru']
  ] as const).map(([label,amount,note,href],i)=><a key={label} href={href}  style={{display:'grid',gap:3,padding:10,borderRadius:10,background:i===0?'#104b40':'#edf6f3',color:i===0?'white':'#104b40',textDecoration:'none'}}>
- <span>{label}</span><strong style={{fontSize:'clamp(17px,2vw,22px)',overflowWrap:'anywhere'}}>{money.format(amount)}</strong><small>{note}</small></a>)}
+ <span>{label}</span><strong style={{fontSize:'clamp(17px,2vw,22px)',overflowWrap:'anywhere'}}>{money.format(amount)}</strong><small>{note}</small>
+ {combinedBank>0&&bankClosing>=0&&pekanbaruBalance>=0&&<span className="yg-mini-bar" aria-hidden="true">
+ {i===0?<><i style={{width:bankClosing/combinedBank*100+'%'}}/><i style={{width:pekanbaruBalance/combinedBank*100+'%'}}/></>:<i style={{width:amount/combinedBank*100+'%',background:i===1?'#3675bb':'#218a85'}}/>}
+ </span>}</a>)}
  </div>
  {pending>0&&<p role="alert"><a href="/finance/journal/pekanbaru">{pending} mutasi Pekanbaru perlu ditautkan ke jurnal</a> · sudah termasuk saldo.</p>}
 

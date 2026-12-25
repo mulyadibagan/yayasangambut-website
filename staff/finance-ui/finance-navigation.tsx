@@ -1,55 +1,45 @@
 'use client';
 import {connectArchive} from './finance-routes.js';
-import {useEffect} from 'react';
+import {sections,activeRoute} from './finance-menu.js';
+import {useEffect,useState,cloneElement,type ReactElement} from 'react';
 import Disbursement from './disbursement';
 
+const archiveLinks:Record<string,ReactElement>={
+ '/#ringkasan':<a href="/finance/#ringkasan">Dashboard</a>,
+ '/#kas-proyek':<a href="/finance/#kas-proyek">Kas Proyek</a>,
+ '/#gaji-tim':<a href="/finance/#gaji-tim">Gaji Tim</a>,
+ '/#status-um':<a href="/finance/#status-um">Status UM dan PJUM</a>,
+ '/#riwayat-mutasi':<a href="/finance/#riwayat-mutasi">Riwayat mutasi</a>,
+ '/#arsip-transaksi':<a href="/finance/#arsip-transaksi">Arsip transaksi</a>
+};
 export default function FinanceStaffTools(){
+ const [current,setCurrent]=useState('');
  useEffect(()=>{
+  setCurrent(activeRoute(location.pathname,location.search));
   let cleanup=connectArchive(document,window);
   const attach=()=>{if(!cleanup)cleanup=connectArchive(document,window);};
-  const close=(event:Event)=>{
-   document.querySelectorAll<HTMLDetailsElement>('.yg-finance-tools details[open]').forEach(d=>{
-    if(!d.contains(event.target as Node)||event.type==='keydown')d.open=false;
-   });
-  };
-  const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')close(event);};
   window.addEventListener('load',attach);
-  document.addEventListener('click',close);
-  document.addEventListener('keydown',escape);
-  return ()=>{cleanup?.();window.removeEventListener('load',attach);document.removeEventListener('click',close);document.removeEventListener('keydown',escape);};
+  return ()=>{cleanup?.();window.removeEventListener('load',attach);};
  },[]);
- return <><nav className="yg-finance-tools" aria-label="Layanan Finance">
-  <a className="yg-finance-portal" href="/">← Portal staf YG</a>
-  <div onClick={e=>{if((e.target as Element).closest('a'))e.currentTarget.querySelectorAll('details').forEach(d=>d.open=false)}}>
-   <a href="/finance/#ringkasan">Dashboard</a>
-   <a href="/finance/#kas-proyek">Kas Proyek</a>
-   <details><summary>Transaksi</summary><section>
-    <a href="/finance/advances">UM, PJUM dan KPB</a><a href="/finance/donations">Donasi</a>
-    <a href="/finance/invoices">Invoice</a><a href="/finance/payroll">Pengajuan gaji</a>
-    <a href="/finance/#status-um">Status UM dan PJUM</a><a href="/finance/#gaji-tim">Riwayat gaji tim</a>
-    <a href="/finance/email-sync">Sinkronisasi email</a>
-   </section></details>
-   <details><summary>Bank &amp; Rekonsiliasi</summary><section>
-    <a href="/finance/bank">Lembar Kas</a><a href="/finance/closing-2026">Rekonsiliasi</a>
-    <a href="/finance/journal?view=rekonsiliasi-bank">Rekonsiliasi mutasi</a><a href="/finance/#riwayat-mutasi">Riwayat mutasi</a>
-   </section></details>
-   <details><summary>Akuntansi</summary><section>
-    <a href="/finance/journal">Jurnal</a><a href="/finance/journal?view=buku-besar">Buku besar</a>
-   </section></details>
-   <details><summary>Laporan</summary><section>
-    <a href="/finance/#arsip-transaksi">Arsip transaksi</a><a href="/finance/project-income">Penerimaan proyek</a><a href="/finance/reports">Penerimaan &amp; pengeluaran</a>
-   </section></details>
+ return <><nav className="yg-finance-tools yg-rail" aria-label="Layanan Finance">
+  <a className="yg-finance-portal" href="/"><img src="/brand/yayasan-gambut-logo.png" width="34" height="34" alt=""/>YG Finance<small>Portal staf ↗</small></a>
+  <input type="checkbox" id="yg-nav-toggle" aria-label="Semua menu" aria-controls="yg-nav-items"/>
+  <label htmlFor="yg-nav-toggle">Menu</label>
+  <div id="yg-nav-items" onClick={e=>{
+   if((e.target as Element).closest('a')){
+    const toggle=document.querySelector<HTMLInputElement>('#yg-nav-toggle');
+    if(toggle)toggle.checked=false;
+   }
+  }}>
+   {sections.map(([heading,items])=><section key={String(heading)}><h2>{String(heading)}</h2>
+    {(items as string[][]).map(([route,label])=>archiveLinks[route]?cloneElement(archiveLinks[route],{key:route}):
+      <a key={route} href={'/finance'+route} aria-current={current===route?'page':undefined}>{label}</a>)}
+   </section>)}
   </div>
   <style>{`
   .archive-app .archive-sidebar>nav[data-unified="true"]{display:none!important}
   .archive-app .archive-sidebar:has(>nav[data-unified="true"]):not(:has(.archive-side-note a))>.archive-brand{display:none!important}
   .archive-app .archive-sidebar:has(>nav[data-unified="true"]){min-height:0!important;height:auto!important;margin:0!important;padding:0!important}
-  .yg-finance-tools a[aria-current=page],.yg-finance-tools details:has(a[aria-current=page]) summary{background:#e1f3ea;color:#103e36;border-radius:8px}
-  .yg-finance-tools details{position:relative;min-width:0}
-  .yg-finance-tools summary{cursor:pointer;padding:10px;white-space:normal}
-  .yg-finance-tools details[open] section{position:absolute;right:0;z-index:100;background:#124638;color:white;display:grid;padding:8px;border-radius:10px;width:220px;box-shadow:0 6px 22px #102e3020}
-  @media(max-width:960px){.yg-finance-tools details[open] section{position:static;width:auto}.yg-finance-tools details[open]{grid-column:1/-1}}
-  @media print{.yg-finance-tools{display:none!important}}
   `}</style>
  </nav><Disbursement/></>;
 }

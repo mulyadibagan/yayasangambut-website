@@ -61,7 +61,8 @@ export default function Disbursement(){
    <div className="yg-pay-grid">
     <button type="button" aria-expanded={open==='all'} onClick={()=>toggle('all')}><span>Total pencairan UM + KPB<strong>{money(report.total)}</strong></span><span aria-hidden="true">{open==='all'?'−':'+'}</span></button>
     {stages.map(([key,title])=><button type="button" key={key} aria-expanded={open===key} onClick={()=>toggle(key)}>
-     <span>{title} ({report[key].count})<strong>{money(report[key].total)}</strong></span><span aria-hidden="true">{open===key?'−':'+'}</span>
+     <span>{title} ({report[key].count})<strong>{money(report[key].total)}</strong>
+     {report.total>0&&<span className="yg-mini-bar" aria-hidden="true"><i style={{width:Math.min(100,Math.max(0,report[key].total/report.total*100))+'%'}}/></span>}</span><span aria-hidden="true">{open===key?'−':'+'}</span>
     </button>)}
    </div>
    {open&&<div className="yg-pay-list">

@@ -20,6 +20,7 @@ export function financeLayout(source){
 }
 
 export async function applyFinanceReactShell(root){
+ await copyFile(new URL('../finance-ui/finance-menu.js',import.meta.url),resolve(root,'app/finance-menu.js'));
  await copyFile(new URL('../finance-ui/finance-sheet.tsx',import.meta.url),resolve(root,'app/finance-sheet.tsx'));
  await copyFile(new URL('../finance-ui/live-bank.tsx',import.meta.url),resolve(root,'app/live-bank.tsx'));
  await mkdir(resolve(root,'app/bank'),{recursive:true});

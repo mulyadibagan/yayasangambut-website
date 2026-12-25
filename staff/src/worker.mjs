@@ -1,3 +1,4 @@
+import {financeScreen} from './finance-screen.mjs';
 import {scanEvidence} from './bank-evidence.mjs';
 import {financeEntry,financeOrigin} from './finance-sso.mjs';
 import {runDeadlines} from './pjum-deadlines.mjs';
@@ -311,27 +312,27 @@ async function route(req,env,ctx){
       if(e instanceof HttpError && e.status===401 && pageRequest)return redirect(env.APP_ORIGIN+'/',{'Set-Cookie':cookie('__Host-yg-finance-return',encodeURIComponent(financeReturnPath(url.pathname+url.search)),600)});
       throw e;
     }
-    if(url.pathname==='/finance/projects'||url.pathname==='/finance/projects/')return projectCashMenu(req,u);
-    if(url.pathname==='/finance/projects/april/cash')return aprilProjectCashRoute(req,env,u);
-    if(url.pathname==='/finance/donations'||url.pathname.startsWith('/finance/donations/'))return donationsRoute(req,env,u,{readLimited,payload,ctx});
+    if(url.pathname==='/finance/projects'||url.pathname==='/finance/projects/')return financeScreen(req,u,projectCashMenu(req,u));
+    if(url.pathname==='/finance/projects/april/cash')return financeScreen(req,u,aprilProjectCashRoute(req,env,u));
+    if(url.pathname==='/finance/donations'||url.pathname.startsWith('/finance/donations/'))return financeScreen(req,u,donationsRoute(req,env,u,{readLimited,payload,ctx}));
     if(url.pathname==='/finance/advances/claims'||url.pathname.startsWith('/finance/advances/claims/')){
       if(!advanceAccess(u))fail(403,'Anda tidak memiliki akses ke penggantian biaya.');
       if(req.method==='POST'&&url.pathname.startsWith('/finance/advances/claims/'))await install(env.DB);
-      return expenseClaimsRoute(req,env,u,readLimited,ctx);
+      return financeScreen(req,u,expenseClaimsRoute(req,env,u,readLimited,ctx));
     }
-    if(url.pathname==='/finance/advances'||url.pathname.startsWith('/finance/advances/'))return advancesRoute(req,env,u,ctx);
+    if(url.pathname==='/finance/advances'||url.pathname.startsWith('/finance/advances/'))return financeScreen(req,u,advancesRoute(req,env,u,ctx));
     if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&aprilCashAccess(u)&&advanceAccess(u)&&!financeDashboardAccess(u)&&!payrollAccess(u,env))return redirect(env.APP_ORIGIN+'/finance/advances');
-    if(url.pathname==='/finance/signature'||url.pathname==='/finance/signature/api')return signatureRoute(req,env,u,readLimited);
-    if(url.pathname==='/finance/invoices'||url.pathname.startsWith('/finance/invoices/'))return invoiceRoute(req,env,u,{payload,readLimited});
-    if(url.pathname==='/finance/payroll'||url.pathname.startsWith('/finance/payroll/'))return payrollRoute(req,env,u,ctx);
+    if(url.pathname==='/finance/signature'||url.pathname==='/finance/signature/api')return financeScreen(req,u,signatureRoute(req,env,u,readLimited));
+    if(url.pathname==='/finance/invoices'||url.pathname.startsWith('/finance/invoices/'))return financeScreen(req,u,invoiceRoute(req,env,u,{payload,readLimited}));
+    if(url.pathname==='/finance/payroll'||url.pathname.startsWith('/finance/payroll/'))return financeScreen(req,u,payrollRoute(req,env,u,ctx));
     if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&payrollOperator(u,env)&&!financeDashboardAccess(u))return redirect(env.APP_ORIGIN+'/finance/payroll');
     if(!financeDashboardAccess(u))fail(403,'Menu Keuangan hanya dapat diakses oleh staf Finance yang ditunjuk dan Direktur.');
     if(url.pathname.startsWith('/api/finance'))fail(404,'Halaman tidak ditemukan.');
-    if(url.pathname==='/finance/controls')return controls(req,env,u,financeOwner(u),()=>bookInputs(env,url));
+    if(url.pathname==='/finance/controls')return financeScreen(req,u,controls(req,env,u,financeOwner(u),()=>bookInputs(env,url)));
     if(['POST','PUT'].includes(req.method)&&(url.pathname.startsWith('/finance/journal/')||url.pathname==='/finance/bank/api'))await install(env.DB);
     if(url.pathname==='/finance/journal/pekanbaru'){
       const {pkuPage}=await import('./pku-page.mjs');
-      return pkuPage(req,env,u,financeOwner(u));
+      return financeScreen(req,u,pkuPage(req,env,u,financeOwner(u)));
     }
     if(url.pathname==='/finance/bank/api')return bankImportRoute(req,env,u,payload,ctx);
     if(url.pathname==='/finance/project-income/api'){
@@ -417,9 +418,9 @@ async function route(req,env,ctx){
     if(url.pathname==='/finance/journal/staff-repayments')return postStaffRepayments(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/manual')return postManualJournal(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/bank-note')return postBankNote(req,env,u);
-    if(url.pathname==='/finance/journal')return financeJournalRoute(req,env,{canPost:financeOwner(u),user:u});
+    if(url.pathname==='/finance/journal')return financeScreen(req,u,financeJournalRoute(req,env,{canPost:financeOwner(u),user:u}));
     if(url.pathname==='/finance/integration/api')return financeIntegrationRoute(req,env,u);
-    if(url.pathname==='/finance/email-sync')return financeEmailSync(req,env,headers);
+    if(url.pathname==='/finance/email-sync')return financeScreen(req,u,financeEmailSync(req,env,headers));
     const response=await env.FINANCE.fetch(new Request(req,{headers}));
     if(req.method==='GET'&&url.pathname==='/finance/api/requests'&&response.ok&&response.headers.get('Content-Type')?.includes('application/json')){
       const data=await response.json();if(!Array.isArray(data.requests))fail(503,'Arsip Finance belum dapat dibaca.');
