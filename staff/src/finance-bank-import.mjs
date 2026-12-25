@@ -1,3 +1,4 @@
+import {projectDocumentSummary} from './project-document-count.mjs';
 import {projectTieout,projectPostingWindow} from './project-tieout.mjs';
 import {dayunFunds} from './fund-advance.mjs';
 import {queueEvidence,ticket,attachReviews,inspectSources,clue} from './bank-evidence.mjs';
@@ -306,7 +307,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const [evidence,entriesPKU]=await Promise.all([
     projectEvidenceIndex(env,history,new URL(req.url)),pkuEntries(env)
    ]);
-   return response(overlayProjects(projectRegister(history,evidence),entriesPKU));
+   const register=overlayProjects(projectRegister(history,evidence),entriesPKU);
+   if(new URL(req.url).searchParams.get('summary')==='documents')
+    return response({asOf:register.asOf,projects:register.projects.map(projectDocumentSummary)});
+   return response(register);
   }
   if(view==='salary-reserve'){
    if(!financeOwner(user))return response({owner:false});

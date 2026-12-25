@@ -3,7 +3,7 @@ import {Children,isValidElement,useEffect,useRef,useState,type ReactNode} from '
 import {activeProjectsFirst,isProjectClosed,projectKey} from './project-order.js';
 import {financeRead} from './finance-reads.js';
 
-type Row={key:string;incoming:number;outgoing:number;balance:number;closeout:number};
+type Row={key:string;linked?:number;movements?:number;incoming:number;outgoing:number;balance:number;closeout:number};
 type Report={projects:Row[];asOf:string};
 const titles:Record<string,string>={ARC3:'Aramco Phase 3',SPM25:'SPM 2025',SPMCLS:'SPM-CLS Riau',PENABULU:'Penabulu',APRIL:'APRIL Dayun',PPCF:'PPCF Pematang Duku',BPDPKS:'BPDPKS · Bengkalis & Siak',CORE25:'Core Fund 2025',CORE26:'Core Fund 2026',RESTO:'Restorasi Imbo Putui',MAEARTH:'Ma Earth'};
 const money=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:0,maximumFractionDigits:2});
@@ -43,7 +43,19 @@ export default function ProjectPositions({children}:{children:ReactNode}){
     const report:Report=await r.json();
     if(!report.asOf||!report.projects?.length||new Set(report.projects.map(p=>projectKey(p.key))).size!==report.projects.length||
       !report.projects.every(p=>[p.incoming,p.outgoing,p.balance].every(Number.isFinite)))throw Error();
-    if(!ctrl.signal.aborted){setData(report);setError(false);}
+    if(ctrl.signal.aborted)return;
+    setData(report);setError(false);
+    try{
+     const evidence=await financeRead('/finance/bank/api?view=project-cash&summary=documents',{cache:'no-store',signal:ctrl.signal});
+     if(!evidence.ok||ctrl.signal.aborted)return;
+     const checked:Report=await evidence.json();
+     if(!ctrl.signal.aborted&&checked.asOf===report.asOf&&checked.projects.length===report.projects.length&&
+       report.projects.every(p=>checked.projects.some(q=>p.key===q.key&&p.incoming===q.incoming&&p.outgoing===q.outgoing&&p.balance===q.balance)))
+       setData({...report,projects:report.projects.map(p=>{
+        const q=checked.projects.find(x=>x.key===p.key)!;
+        return {...p,linked:q.linked,movements:q.movements};
+       })});
+    }catch{/* Keep balances available when evidence is unavailable. */}
    }catch{if(!ctrl.signal.aborted){setData(null);setError(true);}}
    finally{busy=false;}
   }
@@ -69,7 +81,9 @@ export default function ProjectPositions({children}:{children:ReactNode}){
   {error?<p role="alert">Register belum dapat diverifikasi. Periksa Arus Kas Proyek.</p>:!data?<p role="status">Memuat posisi proyek…</p>:
    <table><thead><tr>{['Proyek','Status','Penerimaan','Pengeluaran','Saldo register','Dokumen'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
     <tbody>{activeProjectsFirst(data.projects).map((p:Row)=>{
-     const key=projectKey(p.key),doc=docs.get(key),closed=isProjectClosed(p);
+     const key=projectKey(p.key),archive=docs.get(key),closed=isProjectClosed(p);
+     const doc=archive&&p.movements!=null&&p.linked!=null
+      ?{...archive,label:p.movements?p.linked+' / '+p.movements:'—'}:archive?{...archive,label:'Cek dokumen'}:archive;
      return <tr key={key} data-closed={closed}><th scope="row">{titles[key]||key}</th>
       <td><span className="yg-tag">{closed?'Ditutup':'Terbuka'}</span></td><td data-label="Penerimaan">{amount(p.incoming)}</td><td data-label="Pengeluaran">{amount(p.outgoing)}</td>
       <td data-label="Saldo register"><strong>{money.format(p.balance/100)}</strong></td>
