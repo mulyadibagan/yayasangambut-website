@@ -13,7 +13,8 @@ import {proposals} from './proposals.mjs';
 import {syncDonationDrive} from './donation-drive.mjs';
 import {donationsRoute} from './donations.mjs';
 import {sendExpenseClaimEmails, sendPjumReviewEmails} from './pjum-review-email.mjs';
-import {financeIntegrationRoute,readIntegratedFinance} from './finance-integration.mjs';
+import {directorTasks} from './director-tasks.mjs';
+import {officialAdvanceNumber,lastOriginalAdvanceSequence,financeIntegrationRoute,readIntegratedFinance} from './finance-integration.mjs';
 import {financeNotifications} from './finance-notifications.mjs';
 import {syncAdvanceDrive} from './advance-drive.mjs';
 import {lettersApi,letterAccess} from './letters.mjs';
@@ -328,6 +329,11 @@ async function route(req,env,ctx){
     if((url.pathname==='/finance'||url.pathname==='/finance/')&&req.method==='GET'&&payrollOperator(u,env)&&!financeDashboardAccess(u))return redirect(env.APP_ORIGIN+'/finance/payroll');
     if(!financeDashboardAccess(u))fail(403,'Menu Keuangan hanya dapat diakses oleh staf Finance yang ditunjuk dan Direktur.');
     if(url.pathname.startsWith('/api/finance'))fail(404,'Halaman tidak ditemukan.');
+    if(url.pathname==='/finance/api/tasks'&&req.method==='GET'){
+      const director=financeOwner(u);
+      const items=director?await directorTasks(env,u,officialAdvanceNumber,lastOriginalAdvanceSequence):await financeNotifications(env,u);
+      return Response.json({director,items},{headers:{'Cache-Control':'private, no-store'}});
+    }
     if(url.pathname==='/finance/controls')return financeScreen(req,u,controls(req,env,u,financeOwner(u),()=>bookInputs(env,url)));
     if(['POST','PUT'].includes(req.method)&&(url.pathname.startsWith('/finance/journal/')||url.pathname==='/finance/bank/api'))await install(env.DB);
     if(url.pathname==='/finance/journal/pekanbaru'){
