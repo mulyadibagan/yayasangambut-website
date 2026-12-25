@@ -28,3 +28,19 @@ export function projectTieout(entries,id,asOf,d){
  });
  return {advance,prepaid,expense,documents,difference:documents===null?null:documents-expense,audit:audit?1100000000:null};
 }
+
+// The bank export may end before an approved non-cash PJUM is posted.
+// Preserve the original bank cutoff, including in the printable statement.
+export function projectPostingWindow(entries,id,bankDate,today){
+ const through=today||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
+ let asOf=bankDate;
+ const selected=entries.filter(e=>{
+  if(e.date<=bankDate)return true;
+  if(e.project!==id||e.posted!==true||!/^JV-PJUM-/.test(e.source)||
+     !/^117\b/.test(e.credit)||! /^(5\d+|1141)\b/.test(e.debit)||
+     !/^\d{4}-\d{2}-\d{2}$/.test(e.date)||e.date.slice(0,4)!==bankDate.slice(0,4)||e.date>through)return false;
+  if(e.date>asOf)asOf=e.date;
+  return true;
+ });
+ return {selected,asOf};
+}
