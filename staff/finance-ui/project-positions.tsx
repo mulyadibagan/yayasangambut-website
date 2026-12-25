@@ -47,7 +47,9 @@ export default function ProjectPositions({children}:{children:ReactNode}){
    }catch{if(!ctrl.signal.aborted){setData(null);setError(true);}}
    finally{busy=false;}
   }
-  refresh();
+  // Initial dashboard view only. Users can still collapse the panel.
+  if(panel&&!panel.open)panel.open=true;
+  else refresh();
   const timer=setInterval(refresh,60000);
   panel?.addEventListener('toggle',refresh);
   window.addEventListener('focus',refresh);
@@ -55,18 +57,21 @@ export default function ProjectPositions({children}:{children:ReactNode}){
   return ()=>{ctrl.abort();clearInterval(timer);panel?.removeEventListener('toggle',refresh);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
  },[]);
  const docs=documents(children);
+ const peak=Math.max(1,...(data?.projects??[]).flatMap(p=>[p.incoming,p.outgoing]));
+ const amount=(value:number)=><>{money.format(value/100)}<span className="yg-mini-bar" aria-hidden="true"><i style={{width:Math.max(0,value)/peak*100+'%'}}/></span></>;
  const year=Array.from(docs.values()).map(d=>d.href.match(/[?&]year=(20\d\d)/)?.[1]).find(Boolean);
  if(data&&year&&!data.asOf.startsWith(year))return <div ref={root}>{children}</div>;
  return <div ref={root} className="yg-positions">
   <style>{'.yg-positions{min-width:0;overflow:auto;font-variant-numeric:tabular-nums}.yg-positions table{width:100%;border-collapse:collapse}.yg-positions :is(th,td){padding:12px 10px;border-bottom:1px solid #dce4ec;text-align:right;white-space:nowrap}.yg-positions :is(th,td):first-child{text-align:left}.yg-positions thead{background:#edf3f9;color:#324a62}.yg-positions tr[data-closed=true]{color:#657483;background:#f6f7f9}.yg-positions a{color:#174e85;text-decoration:underline}.yg-positions td strong{font-size:inherit}'}</style>
-  <h2>Posisi dana dan kelengkapan</h2>
-  <a href="/finance/#kas-proyek">Buka arus kas proyek →</a>
+  <div className="yg-position-heading"><h2>Posisi Dana Proyek</h2>
+  {data&&<span>{data.projects.filter(p=>!isProjectClosed(p)).length} terbuka · {data.projects.filter(p=>isProjectClosed(p)).length} ditutup</span>}
+  <a href="/finance/#kas-proyek">Arus Kas Proyek →</a></div>
   {error?<p role="alert">Register belum dapat diverifikasi. Periksa Arus Kas Proyek.</p>:!data?<p role="status">Memuat posisi proyek…</p>:
    <table><thead><tr>{['Proyek','Status','Penerimaan','Pengeluaran','Saldo register','Dokumen'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
     <tbody>{activeProjectsFirst(data.projects).map((p:Row)=>{
      const key=projectKey(p.key),doc=docs.get(key),closed=isProjectClosed(p);
      return <tr key={key} data-closed={closed}><th scope="row">{titles[key]||key}</th>
-      <td>{closed?'Ditutup':'Terbuka'}</td><td>{money.format(p.incoming/100)}</td><td>{money.format(p.outgoing/100)}</td>
+      <td><span className="yg-tag">{closed?'Ditutup':'Terbuka'}</span></td><td>{amount(p.incoming)}</td><td>{amount(p.outgoing)}</td>
       <td><strong>{money.format(p.balance/100)}</strong></td>
       <td>{doc?<a href={doc.href}>{doc.label}</a>:<a href="/finance/#kas-proyek">Arus kas</a>}</td></tr>;
     })}</tbody>

@@ -316,12 +316,17 @@ function claimDetail(row, user, rows) {
 }
 
 function page(rows, selected, user) {
+  // Reuse the exact permission-filtered list; the selected detail is not a second claim.
+  const cards = ['submitted','reviewed','approved','paid'].map(state=>{
+    const group=rows.filter(row=>row.status===state);
+    return `<article data-stage="${state}"><span>${statuses[state]}</span><strong>${currency.format(group.reduce((total,row)=>total+Number(row.amount),0))}</strong><small>${group.length} klaim</small></article>`;
+  }).join('');
   return `<!doctype html><html lang="id"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Penggantian Biaya · YG Finance</title><link rel="stylesheet" href="/advances.css"></head><body>
     <header><a class="brand" href="/finance">YG Finance</a><nav><a href="/finance/advances">UM &amp; PJUM</a></nav></header>
     <main><h1>Penggantian Biaya</h1><p>Ajukan penggantian atas biaya Yayasan yang sudah dibayar pribadi tanpa uang muka.</p>
-    <details class="panel"><summary>Ajukan klaim baru</summary>
+    <section class="yg-stages" aria-label="Tahapan klaim KPB">${cards}</section>\n    <details class="panel"><summary>Ajukan klaim baru</summary>
     <form method="post" enctype="multipart/form-data" action="${path}">
       <div class="grid"><label>Keperluan<input name="title" maxlength="200" required></label>
       <label>Proyek atau pos biaya<input name="allocation" maxlength="160" required></label>
@@ -339,7 +344,7 @@ function page(rows, selected, user) {
     <div class="panel scroll"><table><thead><tr><th>Nomor</th><th>Keperluan</th><th>Pengaju</th><th>Nominal</th><th>Status</th></tr></thead>
     <tbody>${rows.length ? rows.map(row => `<tr><td><a href="${path}/${row.id}#rincian">${claimLabel(row)}</a></td>
     <td>${escape(row.title)}</td><td>${escape(row.applicant_name)}</td><td>${currency.format(row.amount)}</td>
-    <td>${statuses[row.status]}</td></tr>`).join('') : '<tr><td colspan="5">Belum ada klaim.</td></tr>'}</tbody></table></div>
+    <td><span class="yg-stage" data-stage="${escape(row.status)}">${statuses[row.status]}</span></td></tr>`).join('') : '<tr><td colspan="5">Belum ada klaim.</td></tr>'}</tbody></table></div>
     <section class="panel" id="rincian" aria-label="Rincian klaim">${claimDetail(selected, user, rows)}</section>
     </main></body></html>`;
 }
