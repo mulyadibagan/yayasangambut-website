@@ -81,7 +81,13 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   if(!isValidElement(child))return child;const el=child as ReactElement<any>,p=el.props;
   if(el.type==='select'){
    const pending=!cashView.asOf&&!cashView.error;
-   return <>{pending&&<span role="status">Memuat daftar proyek…</span>}{cloneElement(el,{hidden:pending||p.hidden,style:pending?{...p.style,display:'none'}:p.style,value:active?'__APRIL':p.value,onChange:(e:any)=>{chosen.current=true;if(e.target.value==='__APRIL')setActive(true);else{if(location.hash===aprilRoute)history.replaceState(history.state,"","#kas-proyek");setActive(false);p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>]))}</>;
+   return <>{pending&&<span role="status">Memuat daftar proyek…</span>}{cloneElement(el,{hidden:pending||p.hidden,style:pending?{...p.style,display:'none'}:p.style,value:active?'__APRIL':p.value,onChange:(e:any)=>{chosen.current=true;if(e.target.value==='__APRIL')setActive(true);else{setActive(false);
+    // Preserve the explicit selection even if a router rejects a history update.
+    if(window.location.hash===aprilRoute){
+     try{window.history.replaceState(window.history.state,'','#kas-proyek');}
+     catch{window.location.replace('#kas-proyek');}
+    }
+    p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>]))}</>;
   }
   return p.children?cloneElement(el,{},controls(p.children)):el;
  });}
@@ -714,7 +720,7 @@ function DayunServices({service,annual,asOf}:{service:DayunService;annual?:numbe
  <div>Pencairan bersih<b>{money(net)}</b></div>
  <div>Sisa kas jasa<b>{money(g.balance)}</b></div>
  </div>
- <div className="dyn-line"><b>Pencairan · {percent(net,g.donor)}</b><span>Serapan dilaporkan · {percent(reported,g.donor)}</span></div>
+ <div className="dyn-line"><b>Pencairan · {percent(net,g.donor)}</b><span>Jasa dilaporkan / jasa diterima · {percent(reported,g.donor)}</span></div>
  <div className="dyn-track" aria-hidden="true"><span style={{width:g.donor>0?Math.min(100,Math.max(0,net/g.donor*100))+'%':'0%',background:'#325f88'}}/></div>
  <div className="dyn-grid"><div>PJUM dilaporkan<b>{money(reported)}</b></div><div>Draf PJUM<b>{money(draft)}</b></div></div>
  <div className="dyn-grid"><div>Donasi ke saving gaji<b>{saving?money(saving.total):'—'}</b></div>
@@ -762,7 +768,7 @@ function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{fu
  <div>Realisasi dilaporkan<b>{money(used)}</b></div>
  <div className={remaining<0?'dyn-warn':''}>{remaining<0?'Realisasi di atas advance':'Belum direalisasikan'}<b>{money(Math.abs(remaining))}</b></div>
  </div>
- <div className="dyn-line"><b>Serapan advance · {percent(used,funds.donor)}</b><span>Kas terpakai bersih {money(net)} · {percent(net,funds.donor)}</span></div>
+ <div className="dyn-line"><b>Realisasi dilaporkan / dana kegiatan diterima · {percent(used,funds.donor)}</b><span>Kas terpakai bersih {money(net)} · {percent(net,funds.donor)}</span></div>
  <div className="dyn-track" aria-hidden="true"><span style={bar(used,'#087260')}/><span style={bar(open,'#d58b25')}/></div>
  <div className="dyn-grid"><div>PJUM dilaporkan<b>{money(reported)}</b></div><div>KPB dibayar<b>{money(paid)}</b></div><div className={open?'dyn-warn':''}>UM belum dilaporkan<b>{money(open)}</b></div></div>
  <div className="dyn-grid"><div>Kas kegiatan tersedia<b>{money(available)}</b></div><div className={support?'dyn-warn':''}>Talangan Saving Umum<b>{money(support)}</b></div></div>
