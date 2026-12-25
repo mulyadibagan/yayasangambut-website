@@ -320,7 +320,7 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
     .yg-by-code td::before{content:attr(data-title);white-space:normal;text-align:left}
    }
   `}</style>
-  <CashVisual funding={funding} d={d} audit={audit} net={net} stale={stale}/>
+  <CashVisual allocation={project.matched ? project.managementBudget : undefined} funding={funding} d={d} audit={audit} net={net} stale={stale}/>
   {d.tieout===null&&<p role="status">Jurnal periode ini belum dapat dicocokkan.</p>}
   {d.tieout&&<details open={d.tieout.difference!==0}>
    <summary>Kontrol buku besar {d.pjumAsOf&&d.pjumAsOf>asOf&&<>· PJUM sampai {date(d.pjumAsOf)} </>}· {d.tieout.difference===null?'Realisasi belum tersedia':'PJUM dan KPB dikurangi beban '+money(d.tieout.difference)}</summary>
@@ -386,7 +386,7 @@ function CashPlan({d,net,stale}:{d:Analysis;net:number;stale:boolean}){
  </section>;
 }
 
-function CashVisual({d,net,audit,stale,funding}:{funding:FundingComparison;d:Analysis;net:number;audit:number;stale:boolean}){
+function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project["managementBudget"];funding:FundingComparison;d:Analysis;net:number;audit:number;stale:boolean}){
  const [filter,choose]=useState('Semua');
  const approved=d.reported-d.review+(d.kpb??0)+audit;
  const available=!d.unavailable;
@@ -414,6 +414,14 @@ function CashVisual({d,net,audit,stale,funding}:{funding:FundingComparison;d:Ana
  const management=rows.filter(r=>/\b(manajemen|management|overhead)\b/i.test(r.a.name)&&r.a.code!=='?');
  const managed=management.reduce((n,r)=>n+r.used,0);
  const cap=management.every(r=>r.a.budget!==null)?management.reduce((n,r)=>n+(r.a.budget??0),0):null;
+ const internal=d.key==='SPMCLS'&&!d.historical&&d.asOf.startsWith('2026')&&available&&!stale&&allocation&&allocation.budget===cap&&management.length===1&&management[0].a.code==='MGT'&&Number.isFinite(allocation.allocated)&&allocation.allocated>=0 ? allocation : null;
+ if(internal){
+  metrics.push(['Alokasi manajemen',internal.allocated]);
+  if(managed===0&&paid!=null){
+   const usage=approved+internal.allocated;
+   metrics.push(['Dana cair',paid],['Penggunaan termasuk alokasi internal',usage],['Sisa pagu setelah alokasi',d.budget==null?null:d.budget-usage],['Dana cair dikurangi penggunaan',paid-usage]);
+  }
+ }
  const committed=({a}:typeof rows[number])=>a.pending>0||(a.reserved??0)>0;
  const cols=['Semua','Lebih pagu','Diperiksa','Tanpa pagu','Tanpa realisasi atau UM','UM berjalan'];
  const groups=[rows,rows.filter(r=>r.over),rows.filter(r=>available&&r.a.review>0),rows.filter(r=>r.a.budget===null),rows.filter(r=>available&&(r.a.budget??0)>0&&r.used===0&&!r.a.review&&!committed(r)),rows.filter(committed)];
@@ -460,17 +468,18 @@ function CashVisual({d,net,audit,stale,funding}:{funding:FundingComparison;d:Ana
  </div>}
  {hasCashPlan(d)&&<CashPlan d={d} net={net} stale={stale}/>}
  {!!metrics.length&&<div className="cvgrid">{metrics.map(([l,n])=><div key={l}>{l}<strong className={n!==null&&(n<0||l.includes('talangan')&&n>0)?'warn':''}>{value(n)}</strong></div>)}</div>}
- {!!management.length&&<details className="cvline"><summary>Serapan pos manajemen · {available?pct(managed,cap):'—'}
+ {!!management.length&&<details className="cvline"><summary>{internal?'Realisasi manajemen berdasarkan dokumen':'Serapan pos manajemen'} · {available?pct(managed,cap):'—'}
  <span className="cvbar"><i style={{width:percent(managed,cap)+'%'}}/></span>
  <span className="cvpair">{available?value(managed):'—'} / {value(cap)}</span></summary>
  {management.map(r=><div className="cvpair" key={r.a.code}>{r.a.code} · {r.a.name}<b>{available?value(r.used):'—'}</b></div>)}</details>}
+ {internal&&<p>Alokasi internal MGT {money(internal.allocated)} ({pct(internal.allocated,cap)}) terpisah dari realisasi dokumen. {managed!==0?'Total gabungan menunggu pencocokan agar tidak dihitung dua kali.':'Penggunaan internal mengikuti tanggal kas dan PJUM masing-masing. Alokasi tidak menambah beban donor.'}</p>}
  <h3>Pengeluaran per kegiatan</h3>
  <div className="cvfilters" role="group" aria-label="Filter serapan">{cols.map((c,i)=><button type="button" key={c} aria-pressed={filter===c} onClick={()=>choose(c)}>{c} · {groups[i].length}</button>)}</div>
  {!available&&<div role="status">Realisasi belum tersedia</div>}
  {!list.length&&<div role="status">Tidak ada kegiatan pada filter ini</div>}
  {list.map(({a,used,over},i)=>{
  const w=percent(used,a.budget);
- return <details className="cvline" key={a.code+i}><summary><span>{a.code} · {a.name}</span>
+ return <details className="cvline" key={a.code+i}><summary><span>{a.code} · {a.name}{internal&&a.code==='MGT'&&<small> · Alokasi {money(internal.allocated)} ({pct(internal.allocated,cap)}) · Realisasi dokumen</small>}</span>
  <span className="cvbar" aria-hidden="true"><i style={{width:w+'%',background:over?'#ba4328':undefined}}/><i style={{width:Math.max(0,percent(used+a.review,a.budget)-w)+'%'}}/></span>
  <span className="cvpair"><span>{available?value(used):'—'} / {a.budget===null?'Tanpa pagu':value(a.budget)}</span><span className={over?'warn':''}>{over?'Lebih pagu · ':''}{available?pct(used,a.budget):'—'}</span></span></summary>
  {!!a.review&&<div className="cvpair">Diperiksa<b>{available?value(a.review):'—'}</b></div>}
