@@ -348,12 +348,42 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
     <tbody>{d.rows.map(row)}</tbody>
     <tfoot>{row({code:'Total',name:'',budget:d.budget,reported:d.reported,pending:d.pending,reserved:d.reserved,review:d.review,kpb:d.kpb})}</tfoot></table></div>:<p>Belum ada rincian kode pada periode ini.</p>}
   </details>
-  <details><summary>UM dalam proses dan proyeksi saldo proyek · {money(net-d.pending-d.claims)}</summary>
+  {!hasCashPlan(d)&&<details><summary>UM dalam proses dan proyeksi saldo proyek · {money(net-d.pending-d.claims)}</summary>
    {d.documents.map(r=><p key={r.id}><a href={'/finance/advances?view=um&id='+encodeURIComponent(r.id)}>{r.number}</a> · {stage[r.step]} · {money(r.amount)}</p>)}
    <div className="cash-metrics"><div>Proyeksi total talangan<b>{money(d.after)}</b></div></div>
-  </details>
+  </details>}
   {d.warnings.map(w=><p key={w} role="alert">{w}</p>)}
  </div>;
+}
+
+function hasCashPlan(d:Analysis){
+ return !d.historical&&(d.key==='SPMCLS'||d.key==='PENABULU');
+}
+function CashPlan({d,net,stale}:{d:Analysis;net:number;stale:boolean}){
+ const due=d.pending+d.claims;
+ const covered=due-d.extra;
+ const valid=[net,d.balance,d.projected,d.pending,d.claims,d.debt,d.extra,d.after,d.reserved].every(Number.isSafeInteger)
+  &&Math.min(d.pending,d.claims,d.debt,d.extra,d.reserved,covered)>=0
+  &&net===Math.max(0,d.balance)-d.debt&&d.projected===d.balance-due&&d.after===d.debt+d.extra&&d.extra===Math.max(0,due-Math.max(0,d.balance));
+ if(stale||!valid)return <div className="cvline" role="status">Proyeksi ditunda · periksa pembaruan kas dan talangan.</div>;
+ if(!due&&!d.reserved&&!d.documents.length)return null;
+ return <section className="cvline" aria-label="Proyeksi kas proyek">
+ {due>0&&<>
+ <div className="cvpair"><strong>Rencana pencairan</strong><b>{money(due)}</b></div>
+ <div className="cvbar" role="img" aria-label={'Kas mencukupi '+pct(covered,due)+' dari rencana pencairan'}>
+ <i style={{width:covered/due*100+'%',background:'#087965'}}/><i style={{width:d.extra/due*100+'%',background:'#b04322'}}/></div>
+ <div className="cvpair"><span>Dari kas tersedia</span><b>{money(covered)}</b></div>
+ {d.extra>0&&<div className="cvpair warn"><span>Tambahan talangan</span><b>{money(d.extra)}</b></div>}
+ <div className="cvpair"><span>Posisi bersih setelah pencairan</span><b className={net<due?'warn':''}>{money(net-due)}</b></div>
+ {d.after>0&&<div className="cvpair"><span>Total talangan setelah pencairan</span><b>{money(d.after)}</b></div>}
+ </>}
+ {(d.documents.length>0||due>0)&&<details><summary>Rincian UM dan KPB</summary>
+ {d.pending>0&&<div className="cvpair">UM dalam proses<b>{money(d.pending)}</b></div>}
+ {d.documents.map(r=><div className="cvpair" key={r.id}><a href={'/finance/advances?view=um&id='+encodeURIComponent(r.id)}>{r.number}</a><span>{stage[r.step]}</span><b>{money(r.amount)}</b></div>)}
+ {d.claims>0&&<div className="cvpair"><a href="/finance/advances/claims">KPB dalam proyeksi</a><b>{money(d.claims)}</b></div>}
+ </details>}
+ {d.reserved>0&&<div className="cvpair"><span>UM sudah cair · menunggu PJUM</span><b>{money(d.reserved)}</b></div>}
+ </section>;
 }
 
 function CashVisual({d,net,audit,stale,funding}:{funding:FundingComparison;d:Analysis;net:number;audit:number;stale:boolean}){
@@ -372,12 +402,14 @@ function CashVisual({d,net,audit,stale,funding}:{funding:FundingComparison;d:Ana
   return {a,used,over};
  });
  const metrics:[string,number|null][]=[];
+ if(!hasCashPlan(d)){
  if(d.pending)metrics.push(['UM dalam proses',d.pending]);
  if(d.claims)metrics.push(['KPB dalam proyeksi',d.claims]);
  if(d.pending||d.claims)metrics.push(['Setelah pencairan',projection]);
  if(d.debt)metrics.push(['Talangan berjalan',d.debt]);
  if(d.extra)metrics.push(['Tambahan talangan',d.extra]);
  if(d.reserved)metrics.push(['UM cair · menunggu PJUM',d.reserved]);
+ }
  if(d.key==='SPMCLS'&&d.asOf.startsWith('2026')&&!d.historical)metrics.push(['PJUM disetujui',available?d.reported-d.review:null],['Saldo UM (117)',d.tieout?.advance??null]);
  const management=rows.filter(r=>/\b(manajemen|management|overhead)\b/i.test(r.a.name)&&r.a.code!=='?');
  const managed=management.reduce((n,r)=>n+r.used,0);
@@ -426,6 +458,7 @@ function CashVisual({d,net,audit,stale,funding}:{funding:FundingComparison;d:Ana
  {comparable?<><progress style={{width:'100%',accentColor:approved>paid?'#ab361e':'#087965'}} aria-label="Serapan terhadap dana cair" max={paid} value={Math.min(paid,Math.max(0,approved))}/>
  <div className="cvpair"><span>{approved>paid?'Realisasi melebihi penerimaan':'Penerimaan dikurangi realisasi'}</span><b>{money(Math.abs(gap))}</b></div></>:<small>{paid===0?'Belum ada penerimaan proyek':d.pjumAsOf&&d.pjumAsOf!==d.asOf?'Periode PJUM dan kas berbeda':'Pembanding belum tersedia'}</small>}
  </div>}
+ {hasCashPlan(d)&&<CashPlan d={d} net={net} stale={stale}/>}
  {!!metrics.length&&<div className="cvgrid">{metrics.map(([l,n])=><div key={l}>{l}<strong className={n!==null&&(n<0||l.includes('talangan')&&n>0)?'warn':''}>{value(n)}</strong></div>)}</div>}
  {!!management.length&&<details className="cvline"><summary>Serapan pos manajemen · {available?pct(managed,cap):'—'}
  <span className="cvbar"><i style={{width:percent(managed,cap)+'%'}}/></span>
