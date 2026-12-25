@@ -217,7 +217,7 @@ export function CashStyles(){
 }
 
 type Activity={kpb?:number;code:string;name:string;budget:number|null;reported:number;pending:number;reserved:number;review:number};
-type Analysis={tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
+type Analysis={pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
  claims:number;review:number;projected:number;extra:number;debt:number;after:number;warnings:string[];source:string|null;url:string|null;
  documents:{step:'director'|'review'|'ready';id:string;number:string;amount:number}[]};
 const pct=(a:number,b:number|null)=>b&&b>0?format.format(a*100/b)+'%':'—';
@@ -314,7 +314,7 @@ function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:b
   </div>
   {d.tieout===null&&<p role="status">Jurnal periode ini belum dapat dicocokkan.</p>}
   {d.tieout&&<details open={d.tieout.difference!==0}>
-   <summary>Kontrol buku besar · {d.tieout.difference===null?'Realisasi belum tersedia':'PJUM dan KPB dikurangi beban '+money(d.tieout.difference)}</summary>
+   <summary>Kontrol buku besar {d.pjumAsOf&&d.pjumAsOf>asOf&&<>· PJUM sampai {date(d.pjumAsOf)} </>}· {d.tieout.difference===null?'Realisasi belum tersedia':'PJUM dan KPB dikurangi beban '+money(d.tieout.difference)}</summary>
    <p>Pergerakan bersih tahun berjalan · Beban {money(d.tieout.expense)} · UM (117) {money(d.tieout.advance)} · Dibayar di muka (1141) {money(d.tieout.prepaid)}</p>
    {d.tieout.audit!==null&&<p>Kode 2.1.3 · Audit dan konsultansi {money(d.tieout.audit)} sudah termasuk dalam beban akun 522. Jangan tambahkan sebagai PJUM.</p>}
    {d.tieout.documents===null&&<p>Pencairan UM tidak dihitung sebagai realisasi. Periksa laporan dan bukti penggunaan dana.</p>}
