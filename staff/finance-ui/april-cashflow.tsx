@@ -24,12 +24,22 @@ export function AprilProjectShell({children}:{children:ReactNode}){
  const chosen=useRef(false);
  const today=jakartaDay();
  function orderedProjects(nodes:ReactNode){
-  const options=Children.toArray(nodes);
+  const seen=new Set<string>();
+  const options=Children.toArray(nodes).filter(node=>{
+   if(!isValidElement<{value?:string}>(node)||!node.props.value)return true;
+   const code=projectKey(node.props.value);
+   if(seen.has(code))return false;
+   seen.add(code);
+   return true;
+  });
   const row=(node:ReactNode)=>{
    const key=isValidElement<{value?:string}>(node)?projectKey(node.props.value):'';
    return (current && cashView.portfolio.find(item=>item.key===key)) || {key};
   };
-  return options.sort((a,b)=>projectRank(row(a),today).localeCompare(projectRank(row(b),today)))
+  // Use register order for equal ranks, including the closed group.
+  const index=new Map(cashView.portfolio.map((item,i)=>[item.key,i] as const));
+  const rank=(node:ReactNode)=>index.get(row(node).key)??Number.MAX_SAFE_INTEGER;
+  return options.sort((a,b)=>projectRank(row(a),today).localeCompare(projectRank(row(b),today))||(current?rank(a)-rank(b):0))
    .map(node=>isValidElement<{children?:ReactNode}>(node)&&isProjectClosed(row(node))
     ?cloneElement(node,{},node.props.children,' · Ditutup'):node);
  }

@@ -41,7 +41,11 @@ export function projectRegister({closing,rows=[]},index){
    const {entries,...funds}=dayunFunds({rows});
    split={funds,fundHistory:entries.map(e=>({date:e.date,source:e.source,amount:e.amount,stage:e.stage}))};
   }
-  projects.set(p.key,{...split,key:p.key,opening,incoming,outgoing,balance,closeout,
+  projects.set(p.key,{...split,
+   ...(typeof p.closed==='boolean'?{closed:p.closed}:{}),
+   ...(['active','closed'].includes(p.status)?{status:p.status}:{}),
+   ...(p.closedAt?{closedAt:p.closedAt}:{}),
+   key:p.key,opening,incoming,outgoing,balance,closeout,
    internal:balance-opening-incoming+outgoing+closeout,rows:[],
    ...(outstanding===null?{}:{fundingPosition:{outstanding,net:balance-outstanding},managementBudget:spmManagementBudget(closing)})});
 
