@@ -100,9 +100,7 @@ export function protectSalary(source){
  const before='generalSavingAfterPlan: availableCash(';
  if(!source.includes(before)||!source.includes('.generalAvailable - targetGap,'))throw Error('Salary planning amount missing');
  return source.replace(before,'generalSavingAfterPlan: Math.max(0,availableCash(')
- .replace('.generalAvailable - targetGap,','.generalAvailable - 300000000) - targetGap,')
- .replace('Sisa / kekurangan jika seluruh saving umum digunakan','Sisa / kekurangan setelah menjaga kas umum Rp300 juta')
- .replace('Penggunaan seluruh saving umum hanya skenario; simulasi ini tidak mengubah saldo aktual.','Simulasi menjaga Rp300 juta di kas umum dan tidak mengubah saldo aktual.');
+ .replace('.generalAvailable - targetGap,','.generalAvailable) - targetGap,');
 }
 
 // Keep the reconciliation guard and existing panel. Read the original payroll
