@@ -309,6 +309,10 @@ function ActivityPanel({project,asOf,stale}:{project:Project;asOf:string;stale:b
   `}</style>
   <div className="cash-metrics">
    <div>{d.historical?label:audit?'Realisasi termasuk pembayaran langsung':'PJUM disetujui + KPB terpetakan'} · {d.unavailable?'—':pct(d.reported-d.review+(d.kpb??0)+audit,d.budget)}<b>{d.unavailable?'—':money(d.reported-d.review+(d.kpb??0)+audit)}</b></div>
+   {key==='SPMCLS'&&asOf.startsWith('2026')&&!d.historical&&<>
+    <div>Realisasi PJUM disetujui<b>{d.unavailable?'—':money(d.reported-d.review)}</b></div>
+    <div>Saldo UM kegiatan (117)<b>{d.tieout?money(d.tieout.advance):'—'}</b></div>
+   </>}
    <div>UM dalam proses ({d.documents.length})<b>{money(d.pending)}</b></div>
    <div>Proyeksi tambahan talangan<b>{money(d.extra)}</b></div>
   </div>
