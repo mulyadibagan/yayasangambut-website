@@ -33,6 +33,28 @@ export function importPjumExcel(bytes,includeLayout=false){
  const {sheets,readSheet,pathFor,date1904}=readAdvanceWorkbook(bytes);
  if(date1904)fail(400,'Gunakan kalender Excel 1900.');
  const sheet=sheets.find(s=>attr(s,'name').toUpperCase()==='PJUM');if(!sheet)fail(400,'Sheet PJUM tidak ditemukan.');const cells=readSheet(sheet),pumSheet=sheets.find(s=>['PUM','UM'].includes(attr(s,'name').toUpperCase())),pum=pumSheet?readSheet(pumSheet):null;
+ // Original signed-off layout: ordinal in A, date in B, total in I.
+ const team=cells.get('A15')==='No'&&cells.get('B15')==='Tanggal'&&cells.get('C15')==='Deskripsi'&&cells.get('I15')==='Jumlah'&&/^APRIL-JASA-UM\s/.test(cells.get('A16')||'');
+ if(team){
+  const id=String(cells.get('C11')||'').replace(/^:\s*/,'').trim();
+  if(!id)fail(400,'Nomor PJUM kosong.');
+  cells.set('B9',id);
+  cells.set('K15','No Receipt');cells.set('L15','Penerima');
+  let count=0,sum=0;
+  for(let r=17;r<=2000;r++){
+   if(cells.get('D'+r)==='TOTAL DIBAYAR (RP)'){
+    if(!count||Number(cells.get('I'+r))!==sum)fail(400,'Total PJUM berbeda dari rincian.');
+    break;
+   }
+   if(r===2000)fail(400,'Total PJUM tidak ditemukan.');
+   const [no,date,desc,rate,qty,unit,times,,total]=[...'ABCDEFGHI'].map(c=>cells.get(c+r));
+   if(!no&&!date&&!desc&&!total)continue;
+   const payee=/^Jasa [a-z]+\s+[–-]\s+(.+)$/i.exec(desc||'')?.[1]?.trim();
+   if(String(++count)!==no||!payee||!/^\d{5}$/.test(date)||date<36526||date>73050||!(total>0)||!(qty>0)||!(times>0))fail(400,'Periksa baris jasa '+r+'.');
+   sum+=Number(total);
+   [date,desc,rate,qty,unit,times,'Bulan','1',null,total,no,payee].forEach((v,i)=>cells.set('ABCDEFGHIJKL'[i]+r,v));
+  }
+ }
  const get=(col,r)=>cells.get(col+r),items=[],warnings=[],rowNumbers=[];let activity='',payees=[];
  for(let r=1;r<=2000;r++){
   if(/^(?:no(?:mor)?\.?\s*(?:receipt|k[wu]itansi|bukti))$/i.test(String(get('K',r)||'').trim())){

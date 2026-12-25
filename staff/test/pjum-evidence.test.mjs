@@ -299,3 +299,18 @@ test('date detail repeats the correct region, retains the full slip and caps mem
  assert.deepEqual(data,copy);
  assert.equal(datePanel({width:1800,height:2600,data}),null);
 });
+
+test('Jasa: match internal order only with distinct service months and complete PDF',()=>{
+ const items=['September','Oktober'].map((month,i)=>({description:'Jasa '+month+' – Ani',file_id:'pdf',page:i+1,receipt_no:String(i+1),recipient:'Ani',date:'2025-12-09',subtotal:100}));
+ const files=[{id:'pdf',pages:2,purpose:'pjum',mime:'application/pdf'}];
+ const scans=items.map(i=>({file_id:'pdf',page:i.page,result:{date:i.date,recipient:i.recipient,amount:i.subtotal,description:i.description}}));
+ const check=()=>receiptChecks({items},files,scans);
+ assert.equal(check().unresolved,0);
+ assert.equal(check().rows[0].comparisons[0].source,'page_order');
+ assert.equal(scans[0].result.receipt_no,undefined);
+ for(const conflict of [{amount:101},{recipient:'Ana'},{receipt_no:'87'},{date_conflict:true},{description:'Jasa September'},{description:'Jasa'}]){
+  const before=scans[1].result;
+  scans[1].result={...before,...conflict};assert.ok(check().unresolved);scans[1].result=before;
+ }
+ files[0].pages=3;assert.ok(check().unresolved);
+});
