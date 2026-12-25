@@ -3,7 +3,7 @@ import {Children,isValidElement,useEffect,useRef,useState,type ReactNode} from '
 import {activeProjectsFirst,isProjectClosed,projectKey} from './project-order.js';
 import {financeRead} from './finance-reads.js';
 
-type Row={key:string;incoming:number;outgoing:number;balance:number;closeout:number};
+type Row={key:string;linked?:number;movements?:number;incoming:number;outgoing:number;balance:number;closeout:number};
 type Report={projects:Row[];asOf:string};
 const titles:Record<string,string>={ARC3:'Aramco Phase 3',SPM25:'SPM 2025',SPMCLS:'SPM-CLS Riau',PENABULU:'Penabulu',APRIL:'APRIL Dayun',PPCF:'PPCF Pematang Duku',BPDPKS:'BPDPKS · Bengkalis & Siak',CORE25:'Core Fund 2025',CORE26:'Core Fund 2026',RESTO:'Restorasi Imbo Putui',MAEARTH:'Ma Earth'};
 const money=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:0,maximumFractionDigits:2});
@@ -70,10 +70,11 @@ export default function ProjectPositions({children}:{children:ReactNode}){
    <table><thead><tr>{['Proyek','Status','Penerimaan','Pengeluaran','Saldo register','Dokumen'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
     <tbody>{activeProjectsFirst(data.projects).map((p:Row)=>{
      const key=projectKey(p.key),doc=docs.get(key),closed=isProjectClosed(p);
+     const count=p.movements&&p.linked!=null?p.linked+' / '+p.movements:null;
      return <tr key={key} data-closed={closed}><th scope="row">{titles[key]||key}</th>
       <td><span className="yg-tag">{closed?'Ditutup':'Terbuka'}</span></td><td data-label="Penerimaan">{amount(p.incoming)}</td><td data-label="Pengeluaran">{amount(p.outgoing)}</td>
       <td data-label="Saldo register"><strong>{money.format(p.balance/100)}</strong></td>
-      <td>{doc?<a href={doc.href}>{doc.label}</a>:<a href="/finance/#kas-proyek">Arus kas</a>}</td></tr>;
+      <td><a title="Mutasi dengan tautan dokumen / jumlah mutasi" href={doc?.href||'/finance/#kas-proyek'}>{count??(p.movements===0?'—':doc?.label||'Arus kas')}</a></td></tr>;
     })}</tbody>
    </table>}
  </div>;
