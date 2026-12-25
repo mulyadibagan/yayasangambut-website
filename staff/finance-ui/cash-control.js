@@ -165,6 +165,7 @@ export function renderReport(doc,view){
   });
  }
 }
+/** @param {object|null} [activity] */
 export function previewReport(kind,data,asOf,activity=null){
  const view=reportView(kind,data,asOf,activity);
  const page=window.open('','_blank');
@@ -232,4 +233,20 @@ export function retireSpmCards(root,reset=false){
   const label=card.querySelector('small')?.textContent?.trim();
   card.toggleAttribute('data-legacy-spm',!reset&&stale.has(label));
  }
+}
+
+// A bank credit is not necessarily a donor installment.
+export function fundingBasis(key,receipts,asOf,ready){
+ if(key==='APRIL'||key.startsWith('CORE')||key==='AK_CORE_2025')return null;
+ const dated=receipts.every(r=>/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&r.date<=asOf);
+ return {
+  amount:ready&&dated?receipts.reduce((sum,r)=>sum+r.amount,0):null,
+  term:receipts.length>0&&receipts.every(r=>/\b(?:termin|tranche)\b/i.test(r.description))
+ };
+}
+
+export function fundingGap(d,stale,paid,approved){
+ if(stale||d.unavailable||(d.pjumAsOf&&d.pjumAsOf!==d.asOf)||
+    !Number.isSafeInteger(paid)||paid<=0||!Number.isSafeInteger(approved))return null;
+ return paid-approved;
 }
