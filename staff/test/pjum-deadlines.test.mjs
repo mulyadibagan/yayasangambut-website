@@ -163,11 +163,15 @@ test('unverified supporting pages cannot clear the 48h evidence gate',async()=>{
 test('closed director report requires matching proof and stops after posting',()=>{
  const {row,data,input,rows}=fixture();
  const u=input.register.projects[0].requests[0];
- Object.assign(row,{status:'closed',settlement_reference:'42'});
+ const credit=rows[1];
+ data.postedRefund.posting={setting_key:'journal_bank_posting:'+credit.id};
+ u.settlements=[{kind:'refund',reportId:u.reports[0].id,amount:u.refund,date:credit.date,reference:credit.reference}];
+ Object.assign(row,{status:'closed',settlement_reference:'MANDIRI:'+credit.id});
  Object.assign(u,{underReview:0,approved:row.actual*100});
  Object.assign(u.reports[0],{approved:true,workflowStatus:'closed',number:'01'});
- const run=()=>buildPlan(row,data,[row],{rows},input,'2026-12-25',()=>{},true);
+ const run=()=>buildPlan(row,data,[row],{rows},input,'2026-12-25',msg=>{if(!u.checked)assert.fail(msg)},true);
  const {line}=run();
+ u.checked=true;
  assert.equal(line.credit,'117 · Uang muka kegiatan');
  assert.equal(line.amount,row.actual*100);
  assert.equal(line.bankId,undefined);
