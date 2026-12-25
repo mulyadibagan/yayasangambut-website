@@ -367,14 +367,20 @@ function CashVisual({d,net,audit,stale}:{d:Analysis;net:number;audit:number;stal
   const over=available&&a.budget!==null&&used>a.budget;
   return {a,used,over};
  });
- const metrics:[string,number|null][]=[['Saldo bersih',net],['UM dalam proses',d.pending],['KPB dalam proyeksi',d.claims],['Setelah pencairan',projection],['Talangan berjalan',d.debt],['Tambahan talangan',d.extra]];
+ const metrics:[string,number|null][]=[];
+ if(d.pending)metrics.push(['UM dalam proses',d.pending]);
+ if(d.claims)metrics.push(['KPB dalam proyeksi',d.claims]);
+ if(d.pending||d.claims)metrics.push(['Setelah pencairan',projection]);
+ if(d.debt)metrics.push(['Talangan berjalan',d.debt]);
+ if(d.extra)metrics.push(['Tambahan talangan',d.extra]);
  if(d.reserved)metrics.push(['UM cair · menunggu PJUM',d.reserved]);
  if(d.key==='SPMCLS'&&d.asOf.startsWith('2026')&&!d.historical)metrics.push(['PJUM disetujui',available?d.reported-d.review:null],['Saldo UM (117)',d.tieout?.advance??null]);
  const management=rows.filter(r=>/\b(manajemen|management|overhead)\b/i.test(r.a.name)&&r.a.code!=='?');
  const managed=management.reduce((n,r)=>n+r.used,0);
  const cap=management.every(r=>r.a.budget!==null)?management.reduce((n,r)=>n+(r.a.budget??0),0):null;
- const cols=['Semua','Lebih pagu','Diperiksa','Tanpa pagu','Belum terealisasi'];
- const groups=[rows,rows.filter(r=>r.over),rows.filter(r=>available&&r.a.review>0),rows.filter(r=>r.a.budget===null),rows.filter(r=>available&&(r.a.budget??0)>0&&r.used===0&&!r.a.review)];
+ const committed=({a}:typeof rows[number])=>a.pending>0||(a.reserved??0)>0;
+ const cols=['Semua','Lebih pagu','Diperiksa','Tanpa pagu','Tanpa realisasi atau UM','UM berjalan'];
+ const groups=[rows,rows.filter(r=>r.over),rows.filter(r=>available&&r.a.review>0),rows.filter(r=>r.a.budget===null),rows.filter(r=>available&&(r.a.budget??0)>0&&r.used===0&&!r.a.review&&!committed(r)),rows.filter(committed)];
  const list=groups[cols.indexOf(filter)];
  return <section className="ygcv" aria-label="Kontrol kas dan serapan">
  <style>{`
@@ -410,8 +416,8 @@ function CashVisual({d,net,audit,stale}:{d:Analysis;net:number;audit:number;stal
  <text x="70" y="69" textAnchor="middle" fontSize="19" fill="white" fontWeight="700">{available?pct(approved,d.budget):'—'}</text>
  <text x="70" y="88" textAnchor="middle" fontSize="11" fill="#cbe8e6">SERAPAN</text></svg>
  <div>{([['Pagu',d.budget,'#9fbdbe'],[d.historical?'Realisasi historis':'Realisasi disetujui',available?approved:null,'#52dfc1'],['Dalam pemeriksaan',available?d.review:null,'#f9bd52'],['Sisa setelah realisasi',available&&d.budget!==null?d.budget-approved:null,'#c3d7de']] as [string,number|null,string][]).map(([l,n,c])=><div className="cvpair" key={l}><small><i className="cvdot" style={{background:c}}/>{l}</small><b>{value(n)}</b></div>)}</div></div>
- <div className="cvgrid">{metrics.map(([l,n])=><div key={l}>{l}<strong className={n!==null&&(n<0||l.includes('talangan')&&n>0)?'warn':''}>{value(n)}</strong></div>)}</div>
- {!!management.length&&<details className="cvline" open><summary>Pos berlabel manajemen · {available?pct(managed,cap):'—'}
+ {!!metrics.length&&<div className="cvgrid">{metrics.map(([l,n])=><div key={l}>{l}<strong className={n!==null&&(n<0||l.includes('talangan')&&n>0)?'warn':''}>{value(n)}</strong></div>)}</div>}
+ {!!management.length&&<details className="cvline"><summary>Serapan pos manajemen · {available?pct(managed,cap):'—'}
  <span className="cvbar"><i style={{width:percent(managed,cap)+'%'}}/></span>
  <span className="cvpair">{available?value(managed):'—'} / {value(cap)}</span></summary>
  {management.map(r=><div className="cvpair" key={r.a.code}>{r.a.code} · {r.a.name}<b>{available?value(r.used):'—'}</b></div>)}</details>}
@@ -424,9 +430,9 @@ function CashVisual({d,net,audit,stale}:{d:Analysis;net:number;audit:number;stal
  return <details className="cvline" key={a.code+i}><summary><span>{a.code} · {a.name}</span>
  <span className="cvbar" aria-hidden="true"><i style={{width:w+'%',background:over?'#ba4328':undefined}}/><i style={{width:Math.max(0,percent(used+a.review,a.budget)-w)+'%'}}/></span>
  <span className="cvpair"><span>{available?value(used):'—'} / {a.budget===null?'Tanpa pagu':value(a.budget)}</span><span className={over?'warn':''}>{over?'Lebih pagu · ':''}{available?pct(used,a.budget):'—'}</span></span></summary>
- <div className="cvpair">Diperiksa<b>{available?value(a.review):'—'}</b></div>
+ {!!a.review&&<div className="cvpair">Diperiksa<b>{available?value(a.review):'—'}</b></div>}
  <div className="cvpair">Sisa setelah realisasi<b>{available&&a.budget!==null?value(a.budget-used):'—'}</b></div>
- <div className="cvpair">UM dalam proses<b>{value(a.pending)}</b></div>
+ {!!a.pending&&<div className="cvpair">UM dalam proses<b>{value(a.pending)}</b></div>}
  {!!a.reserved&&<div className="cvpair">UM cair menunggu laporan<b>{value(a.reserved)}</b></div>}
  {a.proofs?.map((f,j)=><div className="cvpair" key={j}>{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:<span>{f.label} · cek arsip</span>}<b>{value(f.amount)}</b></div>)}
  {!a.proofs?.length&&used>0&&<small>Dokumen per kode belum tertaut</small>}
