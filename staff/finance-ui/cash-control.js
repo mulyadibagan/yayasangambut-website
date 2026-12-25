@@ -165,6 +165,7 @@ export function renderReport(doc,view){
   });
  }
 }
+/** @param {object|null} [activity] */
 export function previewReport(kind,data,asOf,activity=null){
  const view=reportView(kind,data,asOf,activity);
  const page=window.open('','_blank');
