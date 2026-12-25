@@ -102,6 +102,10 @@ function journalCredit(row,data,history,all,asOf,u,r,project){
  return {credit:b,reference};
 }
 export function plan(row,data,all,history,input,asOf,blocked=()=>{}){
+ return buildPlan(row,data,all,history,input,asOf,blocked,false);
+}
+export function buildPlan(row,data,all,history,input,asOf,blocked,approvedByDirector){
+
  if(!evidenceReady(row,data)){
   const c=data.checks;
   if(!c?.complete||c.unresolved)return void blocked('Kuitansi belum lengkap atau belum dikonfirmasi');
@@ -109,7 +113,7 @@ export function plan(row,data,all,history,input,asOf,blocked=()=>{}){
   if(c.unused?.some(p=>!mapped(data,p)))return void blocked('Ada halaman belum dipetakan sebagai kuitansi atau SPK');
   return void blocked('Periksa arsip Drive, Excel, total dan konfirmasi kuitansi');
  }
- if(row.status!=='pjum_submitted'||!row.payment_reference||row.settlement_reference||
+ if(row.status!==(approvedByDirector?'closed':'pjum_submitted')||!row.payment_reference||(!approvedByDirector&&row.settlement_reference)||
     row.actual>row.total||all.some(x=>x.id!==row.id&&ref(x.payment_reference)===ref(row.payment_reference)))return void blocked('Status, referensi pencairan atau bukti belum memenuhi syarat');
  const id=row.legacy_id||'UM-WORKFLOW-'+row.id,reportId='PJUM-WORKFLOW-'+row.id;
  const project=financeProject(data.payload.project_id),date=data.report.report_date;
@@ -117,9 +121,13 @@ export function plan(row,data,all,history,input,asOf,blocked=()=>{}){
  if(!project||!date||!row.paid_date||!data.report.report_number||!data.report.items.length)return void blocked('Proyek, tanggal atau nomor PJUM belum lengkap');
  const requests=register.projects.filter(p=>p.id===project).flatMap(p=>p.requests).filter(u=>u.id===id);
  const u=requests[0],r=u?.reports[0];
- if(requests.length!==1||!u.paid||u.reports.length!==1||r.id!==reportId||!r.submitted||r.approved||r.date!==date||
-    u.amount!==row.total*100||r.amount!==row.actual*100||u.underReview!==r.amount||u.draft||u.approved||
+ if(requests.length!==1||!u.paid||u.reports.length!==1||r.id!==reportId||!r.submitted||!!r.approved!==approvedByDirector||r.date!==date||
+    u.amount!==row.total*100||r.amount!==row.actual*100||u.underReview!==(approvedByDirector?0:r.amount)||u.draft||(approvedByDirector?u.approved!==r.amount:!!u.approved)||
     u.refund!==u.amount-r.amount||u.reimbursement||register.warnings?.some(x=>[id,reportId].includes(x.id)))return void blocked('Register UM, realisasi atau saldo pengembalian belum konsisten');
+ if(approvedByDirector&&(r.workflowStatus!=='closed'||!r.url||r.number!==data.report.report_number||r.url!=='/finance/advances?id='+row.id||
+    !data.files.some(f=>f.purpose==='pjum'&&/\.pdf$/i.test(f.filename))||
+    entries.some(e=>financeProject(e.project)===project&&e.amount===r.amount&&e.debit?.startsWith('5'))))
+  return void blocked('Verifikasi dokumen dan jurnal terkait');
  const linked=u.refund?journalCredit(row,data,history,all,asOf,u,r,project):null;
  const refund=linked?.credit||(u.refund?verifiedRefundCredit(row,data,history,all,asOf):null);
  if(u.refund&&!refund)return void blocked('Bukti pengembalian belum cocok dengan satu kredit bank');
@@ -148,6 +156,12 @@ export function plan(row,data,all,history,input,asOf,blocked=()=>{}){
  if(project==='YG'&&row.id===savingGatheringAdvanceId&&r.amount===2922041300&&refs[0]==='2026:144'&&refs[1]==='2026:158')
   line={source:'JV-PJUM-'+reportId,kind:'pjum',requestId:id,project,date,advance:u.number,url:u.url,reports:approved.reports,
    stage:'Realisasi PJUM',amount:r.amount,debit:'5201 · Beban kegiatan program',credit:account};
+ if(approvedByDirector&&line){
+  const items=data.report.items;
+  const service=i=>/^APRIL-JASA-UM/i.test(i.activity_code||'');
+  if(project==='APRIL'&&items.every(service))line.debit='522 · Beban jasa profesional';
+  else if(items.some(service)||/jasa tim|honorarium|payroll|gaji|sewa|aset tetap/i.test(data.payload.activity||''))return void blocked('Periksa akun khusus');
+ }
  if(!line)return void blocked('Belum ada aturan jurnal untuk pasangan UM dan PJUM ini');
  return {line:{...line,relatedMovements:refs,reviewedRealization:true,...(data.supportingPages?{supportingPages:data.supportingPages}:{})},reference:linked?.reference??refund?.reference??null};
 }
@@ -236,4 +250,50 @@ export async function deadlineReview(env,waiting,input,closed,now=Date.now()){
    }catch{w.reason='Pemeriksaan data PJUM gagal';}
   }
  }catch{for(const w of due)w.reason='Register tidak tersedia untuk pemeriksaan';}
+}
+
+// Approval, proof and settlement are independent. Re-read all three before posting.
+const directorRows=`SELECT r.*,e.id AS approval_id,e.actor_email AS approver
+ FROM yg_advance_requests r JOIN yg_advance_events e ON e.request_id=r.id
+ AND e.action='report_approve' AND lower(e.actor_email)='mulyadi@yayasangambut.org'
+ AND e.version=(SELECT max(version) FROM yg_advance_events WHERE request_id=r.id AND action='report_approve')
+ WHERE r.status='closed' AND r.actual>0 AND r.actual<=r.total
+ AND NOT EXISTS(SELECT 1 FROM yg_advance_events x WHERE x.request_id=r.id AND x.version>e.version
+  AND x.action IN ('report','report_return','report_submit','report_check'))
+ AND NOT EXISTS(SELECT 1 FROM finance_settings WHERE setting_key='journal_pjum_posting:'||coalesce(nullif(r.legacy_id,''),'UM-WORKFLOW-'||r.id))`;
+
+export const insertApproved=`INSERT INTO finance_settings(setting_key,setting_value)
+ SELECT ?1,?2 WHERE EXISTS(SELECT 1 FROM (${directorRows}) WHERE id=?3 AND version=?4 AND approval_id=?5)
+ AND (${revision})=?6
+ AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1') IS ?7
+ AND NOT EXISTS(SELECT 1 FROM yg_close WHERE month=?8)
+ AND NOT EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=?1)`;
+
+export async function postApproved(env,install,read,id=null,now=Date.now()){
+ const db=env.DB;
+ const {results:rows}=await db.prepare(directorRows+' AND (?1 IS NULL OR r.id=?1) ORDER BY r.seq').bind(id).all();
+ if(!rows.length)return;
+ await install(db);
+ const {rev}=await db.prepare('SELECT ('+revision+') AS rev').first();
+ const links=(await db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1'").first())?.setting_value??null;
+ const config=JSON.parse(links||'{}');
+ const all=(await db.prepare('SELECT id,payment_reference,settlement_reference FROM yg_advance_requests').all()).results;
+ let input;
+ for(let n=0;n<Math.min(3,rows.length);n++){
+  const row=rows[(Math.floor(now/300000)+n)%rows.length];
+  try{
+   const data=await deadlineDetail(env,row);
+   if(!evidenceReady(row,data))continue;
+   input??=await read(env,new URL('/finance/controls',env.APP_ORIGIN));
+   const history={rows:input.rows,verifiedReturns:[...(config.umReturns||[]),...(config.reportedUmReturns||[])]};
+   const decision=buildPlan(row,data,all,history,input,today(),reason=>console.warn('PJUM Director',row.id,reason),true);
+   if(!decision)continue;
+   const line=decision.line;
+   const value=JSON.stringify([{...line,posted:true,postedAt:new Date().toISOString(),postedBy:actor,
+    approvalEvent:row.approval_id,approvedBy:row.approver}]);
+   const result=await db.prepare(insertApproved).bind('journal_pjum_posting:'+line.requestId,value,
+    row.id,row.version,row.approval_id,rev,links,line.date.slice(0,7)).run();
+   if(result.meta.changes)return line.source;
+  }catch{console.warn('PJUM Director: periksa kontrol pembukuan',row.id);}
+ }
 }

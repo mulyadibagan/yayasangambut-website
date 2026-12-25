@@ -385,7 +385,7 @@ async function importEmailAdvance(env,u,body,ctx){
  if(ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
  return json({id},201);
 }
-export async function advancesRoute(req,env,u,ctx){
+export async function advancesRoute(req,env,u,ctx,onClosed){
  if(!advanceAccess(u))fail(403,'Pengajuan UM hanya tersedia untuk staf yang ditunjuk.');
  if(req.method!=='GET'&&req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const path=new URL(req.url).pathname,prefix='/finance/advances';
@@ -742,6 +742,10 @@ export async function advancesRoute(req,env,u,ctx){
  if(action==='report_approve'&&updated.status==='settlement'){
   await settleApprovedReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results,updated.id);
   updated=await read(env,row.id);
+ }
+ if(onClosed&&updated.status==='closed'&&['report_approve','settle'].includes(action)){
+  const posting=onClosed(id).catch(()=>console.warn('PJUM Director: retry scheduled',id));
+  if(ctx)ctx.waitUntil(posting);else await posting;
  }
  if(['submit','report_submit','report_check','approve'].includes(action)&&ctx)ctx.waitUntil(sendPjumReviewEmails(env,id).catch(()=>{}));
  if(id===dayunRequestId&&['check','approve','return'].includes(action)){
