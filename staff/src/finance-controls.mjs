@@ -182,15 +182,21 @@ const escape=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').rep
 const revision='SELECT coalesce(max(seq),0) AS rev FROM yg_book_log';
 function managerQueue(register,issues,waiting,now=Date.now()){
  const requests=register.projects?.flatMap(p=>p.requests).filter(r=>r.paid&&r.amount>0&&Array.isArray(r.reports)&&!r.reports.some(x=>x.submitted||x.status==='Perlu Revisi'));
+ const reports=register.projects?.flatMap(p=>p.requests.flatMap(r=>
+  r.paid&&r.amount>0?(r.reports||[]).filter(x=>x.status==='Perlu Revisi'||(x.submitted&&!x.approved&&x.workflowStatus!=='closed')).map(x=>({...x,um:r.number||r.id})):[]));
+ const approvedNext=x=>x.workflowStatus==='pjum_checked'&&x.status!=='Perlu Revisi';
+ const reportLabel=x=>[x.number||x.id,x.um,x.status].map(escape).join(' · ');
  const claims=register.claims?.filter(c=>c.status!=='paid');
  const evidence=issues.filter(x=>/^Bukti belum tertaut · |^Belum ada jurnal bank$|^Mutasi Pekanbaru belum cocok/.test(x.reason));
  const journals=issues.filter(x=>/jurnal|duplikasi|selisih nominal/i.test(x.reason));
  const card=(title,rows,render,link,label)=>`<details style="padding:12px;border:1px solid #bad8d3;border-radius:10px;overflow-wrap:anywhere"><summary style="cursor:pointer"><b>${rows?.length??'—'}</b> · ${title}</summary>${!rows?'<p>Data belum tersedia</p>':rows.length?'<ul>'+rows.map(x=>'<li>'+render(x)+'</li>').join('')+'</ul>':'<p>Tidak ada item.</p>'}<a href="${link}">${label}</a></details>`;
  const issue=x=>escape(x.id)+' · '+escape(x.reason);
  return `<section aria-label="Antrean Finance Manager"><h2>Antrean Finance Manager</h2>
- <p>UM dan KPB mencakup seluruh register. Temuan mengikuti filter tahun di bawah. Satu temuan dapat masuk beberapa kategori. UM tanpa laporan belum tentu terlambat.</p>
+ <p>UM, PJUM dan KPB mencakup seluruh register. Temuan mengikuti filter tahun di bawah. Satu temuan dapat masuk beberapa kategori. UM tanpa laporan belum tentu terlambat.</p>
  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px;align-items:start">
  ${card('UM cair tanpa PJUM terkirim',requests,r=>escape(r.number||r.id)+' · '+escape(r.submitter),'/finance/advances','Buka UM dan PJUM')}
+ ${card('PJUM dalam pemeriksaan atau revisi',reports?.filter(x=>!approvedNext(x)),reportLabel,'/finance/advances','Buka UM dan PJUM')}
+ ${card('PJUM menunggu persetujuan Direktur',reports?.filter(approvedNext),reportLabel,'/finance/advances','Buka daftar PJUM')}
  ${card('KPB selain status dibayar',claims,c=>'<a href="/finance/advances/claims/'+encodeURIComponent(c.id)+'#rincian">KPB '+escape(c.claim_number)+'</a> · '+escape(c.status),'/finance/advances/claims','Buka daftar KPB')}
  ${card('Temuan mutasi dan bukti',evidence,issue,'#temuan-yg','Lihat rincian temuan')}
  ${card('Jurnal, selisih dan potensi duplikasi',journals,issue,'#temuan-yg','Lihat rincian temuan')}
