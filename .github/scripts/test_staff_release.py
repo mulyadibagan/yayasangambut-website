@@ -1,6 +1,6 @@
 import datetime as dt
 import unittest
-from staff_release import decide
+from staff_release import decide, WIB
 
 
 class ReleaseTest(unittest.TestCase):
@@ -20,18 +20,20 @@ class ReleaseTest(unittest.TestCase):
             if "/compare/" in path:
                 return {"status": status}
             raise AssertionError(path)
-        return decide(get, "new", dt.date(2026, 12, 23), manual, reason)[0]
+        return decide(get, "new", dt.datetime(2026, 12, 23, 10, 15, tzinfo=WIB), manual, reason)[0]
 
     def test_schedule(self):
         self.assertTrue(self.run_case())
-        self.assertFalse(self.run_case(when="2026-12-22T17:00:00Z"))
+        self.assertTrue(self.run_case(when="2026-12-23T02:59:59Z"))
+        self.assertFalse(self.run_case(when="2026-12-23T03:00:00Z"))
+        self.assertFalse(self.run_case(when="2026-12-23T03:14:59Z"))
         self.assertFalse(self.run_case(same=True))
         self.assertFalse(self.run_case(status="behind"))
 
     def test_emergency(self):
         with self.assertRaises(ValueError):
             self.run_case(manual=True, reason="  ")
-        self.assertTrue(self.run_case("2026-12-23T08:00:00Z", True, "urgent"))
+        self.assertTrue(self.run_case("2026-12-23T03:00:00Z", True, "urgent"))
         self.assertFalse(self.run_case(manual=True, reason="urgent", same=True))
 
 class RiskTest(unittest.TestCase):
