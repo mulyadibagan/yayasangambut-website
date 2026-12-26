@@ -4,7 +4,7 @@ from staff_release import decide, WIB
 
 
 class ReleaseTest(unittest.TestCase):
-    def run_case(self, when="2026-12-22T16:59:00Z", manual=False, reason="", same=False, status="ahead"):
+    def run_case(self, when="2026-12-22T16:59:00Z", manual=False, reason="", same=False, status="ahead", minute=15):
         def get(path):
             if path.startswith("/deployments?"):
                 return [{"id": 2}, {"id": 1, "sha": "old"}]
@@ -20,7 +20,7 @@ class ReleaseTest(unittest.TestCase):
             if "/compare/" in path:
                 return {"status": status}
             raise AssertionError(path)
-        return decide(get, "new", dt.datetime(2026, 12, 23, 10, 15, tzinfo=WIB), manual, reason)[0]
+        return decide(get, "new", dt.datetime(2026, 12, 23, 10, minute, tzinfo=WIB), manual, reason)[0]
 
     def test_schedule(self):
         self.assertTrue(self.run_case())
@@ -29,6 +29,12 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(self.run_case(when="2026-12-23T03:14:59Z"))
         self.assertFalse(self.run_case(same=True))
         self.assertFalse(self.run_case(status="behind"))
+
+    def test_second_slot(self):
+        self.assertTrue(self.run_case(when="2026-12-23T03:29:59Z", minute=45))
+        self.assertFalse(self.run_case(when="2026-12-23T03:30:00Z", minute=45))
+        self.assertFalse(self.run_case(same=True, minute=45))
+        self.assertFalse(self.run_case(status="behind", minute=45))
 
     def test_emergency(self):
         with self.assertRaises(ValueError):
