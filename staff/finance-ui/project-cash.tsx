@@ -4,6 +4,23 @@ import {fundingBasis,fundingGap,directAudit,statement,renderReport,ledgerProject
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 type Entry={id:string;date:string;description:string;amount:number;kind:string;links:{url:string;label:string}[]};
+function checkAprilSupport(p:Project){
+ const f=p.funds;
+ if(!f||f.review||f.pending||!p.matched||!p.fundHistory)return null;
+ const seen=new Set<string>();
+ let activity=0,service=0;
+ for(const e of p.fundHistory){
+  if(!Number.isSafeInteger(e.amount)||e.amount<=0||seen.has(e.source))return false;
+  seen.add(e.source);
+  const delta=e.stage.startsWith('Talangan ')?e.amount:e.stage.startsWith('Pengembalian talangan ')?-e.amount:null;
+  if(delta===null)return false;
+  if(e.source==='JV-INT-APRIL-ACTIVITIES-'+e.date)activity+=delta;
+  else if(e.source==='JV-INT-APRIL-SERVICES-'+e.date)service+=delta;
+  else return false;
+ }
+ return activity===Math.max(0,-f.activities)&&service===Math.max(0,-f.services)&&
+  activity+service===f.advance&&f.activities+f.services===p.balance;
+}
 type Project={key:string;
  funds?:{activities:number;services:number;advance:number;review:boolean;pending:number};
  fundHistory?:{date:string;stage:string;amount:number;source:string}[];opening:number;incoming:number;outgoing:number;internal:number;closeout:number;balance:number;matched:boolean;rows:Entry[];fundingPosition?:{outstanding:number;net:number};managementBudget?:{budget:number;allocated:number;remaining:number}};
@@ -113,6 +130,7 @@ export function ProjectCash({state}:{state:State}){
  const incoming=p.rows.filter(r=>r.amount>0);
  const receipts=incoming.filter(r=>r.kind==='Penerimaan proyek').sort((a,b)=>(b.date||'').localeCompare(a.date||''));
  const received=receipts.reduce((sum,r)=>sum+r.amount,0);
+ const supportCheck=checkAprilSupport(p);
  const support=Math.max(0,-p.balance,p.funds?.advance??0);
  const outstanding=support+(p.fundingPosition?.outstanding??0);
  const code=ledgerProjectCode(p.key);
@@ -131,7 +149,11 @@ export function ProjectCash({state}:{state:State}){
     {!p.funds&&<div>Kas tersedia setelah talangan<b>{money(p.balance+support)}</b></div>}
    </div>
    {p.funds?.review&&<p role="alert">Periksa klasifikasi mutasi APRIL sebelum memakai saldo per dana.</p>}
-   {p.funds&&<p>Talangan internal tidak mengubah saldo bank. Dana jasa tetap terpisah.</p>}
+   {p.funds&&<div>
+    <p>Saldo kegiatan sebelum talangan <b>{money(p.funds.activities)}</b> · Saldo proyek <b>{money(p.balance)}</b></p>
+    <p>Saldo proyek sudah mencakup posisi dana kegiatan dan jasa. Talangan Saving Umum YG tidak mengubah saldo bank dan tidak dikurangkan lagi.</p>
+    {supportCheck===true&&!error?<p>Saldo register dan riwayat talangan cocok.</p>:supportCheck===false?<p role="alert">Periksa saldo per dana, nomor jurnal internal dan pengembalian talangan.</p>:<p>Riwayat talangan belum dapat dicocokkan dengan saldo register terkini.</p>}
+   </div>}
    {!!p.fundHistory?.length&&<details><summary>Riwayat talangan dan pengembalian</summary>
     {p.fundHistory.map(e=><p key={e.source}>{date(e.date)} · {e.stage} · {money(e.amount)}</p>)}</details>}
    <nav aria-label="Pembukuan proyek" style={{display:'flex',flexWrap:'wrap',gap:14}}>
