@@ -26,7 +26,7 @@ def last_release(get):
             for status in statuses:
                 if status["state"] == "success":
                     when = dt.datetime.fromisoformat(status["created_at"].replace("Z", "+00:00"))
-                    return record["sha"], when.astimezone(WIB).date()
+                    return record["sha"], when.astimezone(WIB)
         if len(records) < 50:
             break
     raise RuntimeError("No confirmed production baseline. Check deployment history.")
@@ -39,21 +39,21 @@ def staff_tree(get, sha):
                 if item["path"] == "staff" and item["type"] == "tree")
 
 
-def decide(get, sha, today, manual, reason):
+def decide(get, sha, now, manual, reason):
     if manual and not reason.strip():
         raise ValueError("An emergency release requires a reason")
-    previous, date = last_release(get)
-    if date >= today and not manual:
-        return False, "Rilis produksi hari ini sudah berhasil."
+    previous, released_at = last_release(get)
+    if released_at >= now.replace(minute=0, second=0, microsecond=0) and not manual:
+        return False, "Rilis produksi pada jam ini sudah berhasil."
     if previous == sha or staff_tree(get, previous) == staff_tree(get, sha):
         return False, "Tidak ada perubahan aplikasi staf sejak rilis terakhir."
     if get("/compare/" + previous + "..." + sha + "?per_page=1")["status"] != "ahead":
         return False, "Versi ini sudah tertinggal dari produksi."
-    return True, "Rilis mendesak" if manual else "Paket harian"
+    return True, "Rilis mendesak" if manual else "Paket per jam"
 
 
 if __name__ == "__main__":
-    release, note = decide(api, os.environ["GITHUB_SHA"], dt.datetime.now(WIB).date(),
+    release, note = decide(api, os.environ["GITHUB_SHA"], dt.datetime.now(WIB),
                            os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch",
                            os.environ.get("REASON", ""))
     from staff_release_policy import route
