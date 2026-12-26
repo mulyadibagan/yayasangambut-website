@@ -841,7 +841,8 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  <small style={{overflowWrap:'anywhere'}}>{r.reference||r.description}</small>
  {aprilEvidence(r).map(([url,label])=><div key={url}><a href={url} target="_blank" rel="noreferrer">{label} ↗</a></div>)}</details>)}</div>
  })}</div></section>}
- {view&&s&&!error&&summary?.expenses&&!summaryError&&s.periodStart<='2026-11-18'&&s.periodEnd>='2026-11-19'&&<TermOne rows={activities} lines={summary.expenses} claims={claimByActivity} timeline={budget.timeline}/>}
+ {view&&(!s||s.periodStart<='2026-11-18'&&s.periodEnd>='2026-11-19')&&<DayunRab lines={s&&!error&&!summaryError?summary?.expenses??null:null} registerTotal={error?undefined:s?.periodTotal}/>}
+ {view&&s&&!error&&summary?.expenses&&!summaryError&&s.periodStart<='2026-11-18'&&s.periodEnd>='2026-11-19'&&<details><summary>Rincian menurut register aplikasi</summary><TermOne rows={activities} lines={summary.expenses} claims={claimByActivity} timeline={budget.timeline}/></details>}
  {view&&!summaryError&&summary?.expenses&&<DayunExpenses lines={summary.expenses}/>}
  {view&&(!summaryError&&summary&&funds&&register&&!register.review&&!view.error&&Math.round(funds.balance*100)===register.activities?
  <div className="dyn-pair">
@@ -903,8 +904,474 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
 }
 
 
+// RAB pengajuan 29 Oktober 2026, kolom K–M. Nilai dalam rupiah.
+const dayunRab2026=[
+ {
+  "code": "1.1",
+  "name": "Verifikasi baseline Gold dan rencana kerja awal program",
+  "items": [
+   {
+    "code": "1.1.1",
+    "name": "Sewa mobil tim Pekanbaru–Dayun PP termasuk pengemudi dan BBM",
+    "months": [
+     3000000,
+     0,
+     0
+    ]
+   },
+   {
+    "code": "1.1.2",
+    "name": "Uang makan tim YG untuk verifikasi baseline Gold dan rencana kerja",
+    "months": [
+     1800000,
+     0,
+     0
+    ]
+   },
+   {
+    "code": "1.1.3",
+    "name": "Penginapan tim YG",
+    "months": [
+     2000000,
+     0,
+     0
+    ]
+   },
+   {
+    "code": "1.1.4",
+    "name": "Konsumsi asesmen baseline/final dan validasi KPI",
+    "months": [
+     3750000,
+     0,
+     0
+    ]
+   },
+   {
+    "code": "1.1.5",
+    "name": "Transport lokal peserta asesmen",
+    "months": [
+     1800000,
+     0,
+     0
+    ]
+   },
+   {
+    "code": "1.1.6",
+    "name": "Honor Hamidi — dokumentasi multimedia",
+    "months": [
+     750000,
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "code": "1.2",
+  "name": "Targeted Coaching 1 & 2 — 2 sesi pada periode November–Desember 2026",
+  "items": [
+   {
+    "code": "1.2.1",
+    "name": "Honor narasumber/pelatih",
+    "months": [
+     0,
+     13500000,
+     13500000
+    ]
+   },
+   {
+    "code": "1.2.2",
+    "name": "Transport narasumber Pekanbaru–Dayun PP",
+    "months": [
+     0,
+     3000000,
+     3000000
+    ]
+   },
+   {
+    "code": "1.2.3",
+    "name": "Akomodasi narasumber",
+    "months": [
+     0,
+     3000000,
+     3000000
+    ]
+   },
+   {
+    "code": "1.2.4",
+    "name": "Sewa mobil tim termasuk pengemudi dan BBM",
+    "months": [
+     0,
+     3000000,
+     3000000
+    ]
+   },
+   {
+    "code": "1.2.5",
+    "name": "Uang makan tim YG",
+    "months": [
+     0,
+     1800000,
+     1800000
+    ]
+   },
+   {
+    "code": "1.2.6",
+    "name": "Akomodasi tim YG",
+    "months": [
+     0,
+     2000000,
+     2000000
+    ]
+   },
+   {
+    "code": "1.2.7",
+    "name": "Transport peserta lokal",
+    "months": [
+     0,
+     4000000,
+     4000000
+    ]
+   },
+   {
+    "code": "1.2.8",
+    "name": "Konsumsi peserta, tim, narasumber, dan pendukung",
+    "months": [
+     0,
+     13800000,
+     13800000
+    ]
+   },
+   {
+    "code": "1.2.9",
+    "name": "Sewa tempat",
+    "months": [
+     0,
+     1500000,
+     1500000
+    ]
+   },
+   {
+    "code": "1.2.10",
+    "name": "Honor Hamidi — dokumentasi multimedia",
+    "months": [
+     0,
+     750000,
+     750000
+    ]
+   }
+  ]
+ },
+ {
+  "code": "1.3",
+  "name": "Pendampingan KUPS dan pengembangan local champions",
+  "items": [
+   {
+    "code": "1.3.1",
+    "name": "Paket rental motor bulanan Fasdes",
+    "months": [
+     0,
+     1000000,
+     1000000
+    ]
+   },
+   {
+    "code": "1.3.2",
+    "name": "Kontrak rumah Fasdes",
+    "months": [
+     0,
+     1200000,
+     1200000
+    ]
+   },
+   {
+    "code": "1.3.3",
+    "name": "Konsumsi gotong royong KUPS mingguan",
+    "months": [
+     0,
+     4000000,
+     4000000
+    ]
+   },
+   {
+    "code": "1.3.4",
+    "name": "Transport tim YG",
+    "months": [
+     0,
+     4000000,
+     4000000
+    ]
+   },
+   {
+    "code": "1.3.5",
+    "name": "Uang makan tim YG",
+    "months": [
+     0,
+     2400000,
+     2400000
+    ]
+   },
+   {
+    "code": "1.3.6",
+    "name": "Honor Hamidi — dokumentasi multimedia",
+    "months": [
+     0,
+     1000000,
+     1000000
+    ]
+   }
+  ]
+ },
+ {
+  "code": "2.1",
+  "name": "Pemetaan kebun, register, panduan/SOP, dan pencatatan teknis",
+  "items": [
+   {
+    "code": "2.1.1",
+    "name": "Sewa mobil tim untuk pemetaan dan validasi kebun termasuk pengemudi dan BBM",
+    "months": [
+     3000000,
+     3000000,
+     0
+    ]
+   },
+   {
+    "code": "2.1.2",
+    "name": "Uang makan tim YG untuk pemetaan dan validasi kebun",
+    "months": [
+     1800000,
+     1800000,
+     0
+    ]
+   },
+   {
+    "code": "2.1.3",
+    "name": "Penginapan tim YG untuk pemetaan dan validasi kebun",
+    "months": [
+     2000000,
+     2000000,
+     0
+    ]
+   },
+   {
+    "code": "2.1.4",
+    "name": "Honor Hamidi — dokumentasi multimedia",
+    "months": [
+     750000,
+     750000,
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "code": "2.2",
+  "name": "Supervisi teknis dan monitoring kondisi/produksi kebun nanas",
+  "items": [
+   {
+    "code": "2.2.1",
+    "name": "Sewa mobil tim untuk supervisi dan monitoring kebun nanas termasuk pengemudi dan BBM",
+    "months": [
+     0,
+     0,
+     3000000
+    ]
+   },
+   {
+    "code": "2.2.2",
+    "name": "Uang makan tim YG untuk supervisi dan monitoring kebun nanas",
+    "months": [
+     0,
+     0,
+     1800000
+    ]
+   },
+   {
+    "code": "2.2.3",
+    "name": "Penginapan tim YG untuk supervisi dan monitoring kebun nanas",
+    "months": [
+     0,
+     0,
+     2000000
+    ]
+   },
+   {
+    "code": "2.2.4",
+    "name": "Honor Hamidi — dokumentasi multimedia",
+    "months": [
+     0,
+     0,
+     750000
+    ]
+   }
+  ]
+ },
+ {
+  "code": "3.1",
+  "name": "Market mapping, seleksi, dan pengembangan 1 produk turunan nanas prioritas",
+  "items": [
+   {
+    "code": "3.1.1",
+    "name": "Sewa mobil tim untuk market mapping, pengembangan prototipe, dan uji pasar",
+    "months": [
+     0,
+     3000000,
+     0
+    ]
+   },
+   {
+    "code": "3.1.2",
+    "name": "Uang makan tim YG untuk market mapping, pengembangan prototipe, dan uji pasar",
+    "months": [
+     0,
+     1800000,
+     0
+    ]
+   },
+   {
+    "code": "3.1.3",
+    "name": "Penginapan tim YG untuk market mapping, pengembangan prototipe, dan uji pasar",
+    "months": [
+     0,
+     2000000,
+     0
+    ]
+   },
+   {
+    "code": "3.1.4",
+    "name": "Bahan baku dan bahan pendukung untuk pengembangan dan uji prototipe 1 produk turunan nanas prioritas",
+    "months": [
+     0,
+     0,
+     4275000
+    ]
+   },
+   {
+    "code": "3.1.5",
+    "name": "Honor Hamidi — dokumentasi multimedia",
+    "months": [
+     0,
+     750000,
+     0
+    ]
+   }
+  ]
+ },
+ {
+  "code": "3.4",
+  "name": "Penyusunan, validasi awal, review, dan finalisasi Business Plan KUPS — 2 kali",
+  "items": [
+   {
+    "code": "3.4.1",
+    "name": "Uang makan tim YG untuk penyusunan, validasi, review, dan finalisasi Business Plan",
+    "months": [
+     0,
+     1800000,
+     0
+    ]
+   },
+   {
+    "code": "3.4.2",
+    "name": "Sewa kendaraan dan BBM tim YG",
+    "months": [
+     0,
+     3000000,
+     0
+    ]
+   },
+   {
+    "code": "3.4.3",
+    "name": "Akomodasi tim YG",
+    "months": [
+     0,
+     2000000,
+     0
+    ]
+   },
+   {
+    "code": "3.4.4",
+    "name": "Transport lokal peserta KUPS",
+    "months": [
+     0,
+     1000000,
+     0
+    ]
+   },
+   {
+    "code": "3.4.5",
+    "name": "Konsumsi working session Business Plan",
+    "months": [
+     0,
+     2000000,
+     0
+    ]
+   },
+   {
+    "code": "3.4.6",
+    "name": "Sewa tempat working session Business Plan",
+    "months": [
+     0,
+     500000,
+     0
+    ]
+   },
+   {
+    "code": "3.4.7",
+    "name": "Honor Hamidi — dokumentasi multimedia",
+    "months": [
+     0,
+     750000,
+     0
+    ]
+   }
+  ]
+ }
+];
+function activitySummary(lines:DayunLine[]){
+ const sum=(a:number[])=>a.reduce((x,y)=>x+y,0);
+ const activities=lines.filter(l=>!l.service);
+ const linked=new Set<DayunLine>();
+ const groups=dayunRab2026.map(g=>{
+  const months=[0,1,2].map(i=>sum(g.items.map(r=>r.months[i])));
+  const budget=sum(months);
+  const docs=activities.filter(l=>l.code===g.code||g.items.some(r=>r.code===l.code));
+  docs.forEach(l=>linked.add(l));
+  const paid=docs.filter(l=>!l.due);
+  const cash=sum(paid.map(l=>l.cash));
+  const actual=sum(paid.map(l=>l.realized??0));
+  const open=docs.some(l=>l.due||l.realized==null);
+  return {...g,months,budget,docs,cash,actual,open};
+ });
+ return {groups,unmapped:activities.filter(l=>!linked.has(l)),total:sum(groups.map(g=>g.budget)),
+  monthly:[0,1,2].map(i=>sum(groups.map(g=>g.months[i])))};
+}
+function DayunRab({lines,registerTotal}:{lines:DayunLine[]|null;registerTotal?:number}){
+ const {groups,unmapped,total,monthly}=activitySummary(lines||[]);
+ const schedule=(m:number[])=>['Okt','Nov','Des'].map((label,i)=>label+' '+money(m[i])).join(' · ');
+ return <section className="april-budget-detail" aria-label="RAB Termin 1 Dayun">
+ <h3>RAB kegiatan Termin 1 · Oktober–Desember 2026</h3>
+ <strong>{money(total)} · 7 kegiatan · 42 komponen</strong>
+ <p>{schedule(monthly)}</p>
+ <a href="https://docs.google.com/spreadsheets/d/13HLVQ0BiAPJPTypBthziy9kvMrTeIPNr/edit" target="_blank" rel="noreferrer">RAB pengajuan 29 Oktober 2026 ↗</a>
+ {registerTotal!=null&&registerTotal!==total&&<p role="alert">Pagu register {money(registerTotal)} berbeda dari RAB sebesar {money(Math.abs(registerTotal-total))}.</p>}
+ {!lines&&<p role="status">Data transaksi periode ini belum tersedia.</p>}
+ <p>Kas keluar mencakup UM dan KPB yang dibayar. Serapan memakai PJUM yang dilaporkan dan realisasi KPB dibayar sesuai kode. Sisa pagu bukan saldo bank.</p>
+ {!!unmapped.length&&<details open><summary>Angka per kegiatan belum lengkap. Periksa kode · {unmapped.length} baris di luar perhitungan</summary>
+ {unmapped.map((l,i)=><p key={i}>{l.number} · {l.code||'Tanpa kode'} · {l.activity}</p>)}</details>}
+ {groups.map(g=><article key={g.code} style={{borderTop:'1px solid #bad8d3',padding:'14px 0',overflowWrap:'anywhere'}}>
+ <strong>{g.code} · {g.name}</strong>
+ <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(135px,100%),1fr))',gap:10,margin:'10px 0'}}>
+ {['Anggaran','Kas keluar','Realisasi PJUM/KPB','Sisa pagu','Serapan'].map((label,i)=><div key={label}><small>{label}</small><b style={{display:'block'}}>{i&&!lines?'—':[money(g.budget),money(g.cash),money(g.actual),money(g.budget-g.actual),percent(g.actual,g.budget)][i]}</b></div>)}
+ </div>
+ {lines&&<div>{!g.docs.length?'Belum ada dokumen tertaut':g.open?'Masih ada laporan atau pembayaran tertunda':'Realisasi tercatat'}{g.actual>g.budget&&<strong role="alert"> · Melebihi pagu {money(g.actual-g.budget)}</strong>}</div>}
+ <details><summary style={{cursor:'pointer',padding:'10px 0'}}>{g.items.length} komponen · {schedule(g.months)}</summary>
+ {g.items.map(r=><div key={r.code} style={{paddingBlock:6}}>{r.code} · {r.name} · <b>{money(r.months.reduce((a,b)=>a+b,0))}</b><br/><small>{schedule(r.months)}</small></div>)}
+ {g.docs.map((l,i)=><p key={i}><a href={l.kind==='UM'?'/finance/advances?id='+encodeURIComponent(l.key.slice(3)):'/finance/advances/claims'}>{l.number}</a> · {l.code} · {l.due?'Belum dibayar':l.realized==null?'Belum dilaporkan':money(l.realized)}</p>)}
+ </details></article>)}
+ </section>
+}
 function TermOne({rows,lines,claims,timeline}:{rows:ActivityBudget[];lines:DayunLine[];claims:Map<string,number>;timeline:TimelineActivity[]|null}){
- const [mode,change]=useState(0);
+ const [mode,change]=useState(3);
  const planned=rows.filter(r=>r.periodBudget>0&&r.code!=='APRIL-JASA-UM');
  const traced=new Set(lines.filter(l=>!l.service&&l.code).map(l=>l.code));
  const untouched=(r:ActivityBudget)=>!traced.has(r.code)&&![r.legacyUm,r.disbursed,r.pending,r.reported,r.reportDraft,claims.get(r.code)].some(Boolean);
