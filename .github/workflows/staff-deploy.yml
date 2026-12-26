@@ -1,8 +1,8 @@
 name: Deploy staff dashboard
-run-name: ${{ github.event_name == 'schedule' && 'Paket harian YG Finance · 17.15 WIB' || format('Mendesak · {0}', inputs.reason) }}
+run-name: ${{ github.event_name == 'schedule' && 'Paket YG Finance · setiap jam menit ke-15 WIB' || format('Mendesak · {0}', inputs.reason) }}
 on:
   schedule:
-    - cron: '15 10 * * *'
+    - cron: '15 * * * *'
   workflow_dispatch:
     inputs:
       reason:
@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        name: Periksa paket dan batas harian WIB
+        name: Periksa paket dan batas per jam WIB
         env:
           GH_TOKEN: ${{ github.token }}
           REASON: ${{ inputs.reason }}
