@@ -341,7 +341,7 @@ export async function reconcileAdvanceDisbursements(env,history){
  await settleApprovedReports(env,rows);
  if(history.closing?.entries?.length)await syncPaidAdvances(env);
 }
-const uploadAllowed=(u,row,purpose)=>purpose==='um'?own(u,row)&&['draft','returned'].includes(row.status):purpose==='pjum'?own(u,row)&&['disbursed','pjum_returned','pjum_draft'].includes(row.status):purpose==='payment'?advanceFinance(u)&&row.status==='approved':purpose==='settlement'?(advanceFinance(u)&&row.status==='settlement'||own(u,row)&&['pjum_draft','pjum_returned'].includes(row.status)):false;
+const uploadAllowed=(u,row,purpose)=>purpose==='um'?own(u,row)&&['draft','returned','submitted'].includes(row.status):purpose==='pjum'?own(u,row)&&['disbursed','pjum_returned','pjum_draft'].includes(row.status):purpose==='payment'?advanceFinance(u)&&row.status==='approved':purpose==='settlement'?(advanceFinance(u)&&row.status==='settlement'||own(u,row)&&['pjum_draft','pjum_returned'].includes(row.status)):false;
 async function proof(env,id,purpose){if(!await q(env,'SELECT id FROM yg_advance_files WHERE request_id=? AND purpose=?'+(purpose==='pjum'?" AND mime IN ('application/pdf','image/jpeg','image/png')":''),id,purpose).first())fail(400,'Unggah dokumen pendukung '+({pjum:'PJUM',payment:'pencairan',settlement:'penyelesaian'}[purpose]||'UM')+' terlebih dahulu.');}
 
 const emailNumberKey=value=>String(value||'').toLowerCase().replace(/\/20(\d\d)$/,'/$1').replace(/[^a-z0-9]/g,'');
@@ -569,8 +569,15 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   if(Number(url.searchParams.get('version'))!==row.version)fail(409,'Pengajuan berubah. Muat ulang.');
   const name=string(url.searchParams.get('name'),180),bytes=await binary(req),size=bytes.length;
   let mime=new TextDecoder().decode(bytes.slice(0,5))==='%PDF-'?'application/pdf':bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71?'image/png':null;
+  if(purpose==='um'&&/\.xlsx$/i.test(name)){
+   const {readAdvanceWorkbook}=await import('./pjum-excel.mjs');
+   const workbook=readAdvanceWorkbook(bytes);
+   if(!workbook.sheets.length)fail(400,'Excel UM tidak memiliki lembar kerja.');
+   workbook.sheetXml(workbook.sheets[0]);
+   mime=workbookMime;
+  }
   if(!mime&&purpose==='pjum'&&/\.xlsx$/i.test(name)){const {importPjumExcel}=await import('./pjum-excel.mjs');importPjumExcel(bytes);mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';}
-  if(!mime)fail(400,'Gunakan PDF, JPG, PNG, atau Excel PJUM YG (.xlsx).');if(!env.MEDIA)fail(503,'Penyimpanan lampiran belum tersedia.');
+  if(!mime)fail(400,'Gunakan PDF, JPG, PNG, atau Excel (.xlsx) untuk dokumen UM atau PJUM.');if(!env.MEDIA)fail(503,'Penyimpanan lampiran belum tersedia.');
   const similar=(await q(env,'SELECT storage_key FROM yg_advance_files WHERE request_id=? AND purpose=? AND filename=? AND size=? AND mime=? LIMIT 5',id,purpose,name,size,mime).all()).results;
   if(similar.length){const hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join(''),digest=await hash(bytes);for(const prior of similar){const object=await env.MEDIA.get(prior.storage_key);if(object){const old=object.arrayBuffer?await object.arrayBuffer():await new Response(object.body).arrayBuffer();if(await hash(old)===digest)return json(await detail(env,row));}}}
   const pages=await receiptPageCount(bytes,mime);const fid=crypto.randomUUID(),key='advances/'+id+'/'+fid,event=crypto.randomUUID(),at=now();await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime}});
