@@ -709,7 +709,7 @@ function advancePosition(g:ActivityFunds,reported:number,paid:number,open:number
  const used=reported+paid,net=g.out-g.refund,remaining=g.donor-used;
  return {used,net,remaining,gap:net-used-open,available:Math.max(0,g.balance),support:Math.max(0,-g.balance)};
 }
-type DayunService={funds:ActivityFunds;draft:number;reported:number;saving:null|{lines:{date:string;amount:number}[];total:number}};
+type DayunService={distribution?:{name:string;fee:number;first:number;second:number}[];funds:ActivityFunds;draft:number;reported:number;saving:null|{lines:{date:string;amount:number}[];total:number}};
 function DayunServices({service,annual,asOf}:{service:DayunService;annual?:number;asOf:string}){
  const {funds:g,draft,reported,saving}=service;
  const net=g.out-g.refund;
@@ -732,7 +732,15 @@ function DayunServices({service,annual,asOf}:{service:DayunService;annual?:numbe
  {saving?<><details><summary>Telusuri {saving.lines.length} donasi gaji APRIL</summary>
  {saving.lines.map((r,i)=><div className="dyn-line" key={i}><span>{date(r.date)}</span><b>{money(r.amount)}</b></div>)}
  <a href="/finance/donations">Bukti dan alokasi donasi</a></details>
- <small>Jasa bersih per penerima belum ditampilkan karena pembayaran dan donasi belum dipasangkan berdasarkan nama dan periode.</small></>:<p role="status">Alokasi donasi belum dapat diverifikasi.</p>}
+ {service.distribution?.length?<section aria-label="Distribusi jasa PJUM 03">
+ <h3>Distribusi jasa · September–Desember 2026</h3>
+ <p>PJUM 03 · DON/2026/00002 (Sep–Nov) dan DON/2026/00003 (Des). Sisa dihitung dari jasa dikurangi saving. Pembayaran langsung perlu bukti tersendiri.</p>
+ <div style={{overflowX:'auto'}}><table style={{width:'100%',fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap',textAlign:'right'}}>
+ <thead><tr>{['Penerima','Jasa','Saving Sep–Nov','Saving Des','Total saving','Sisa setelah saving'].map(h=><th key={h} style={{padding:8}}>{h}</th>)}</tr></thead>
+ <tbody>{[...service.distribution,service.distribution.reduce((a,r)=>({name:'Total',fee:a.fee+r.fee,first:a.first+r.first,second:a.second+r.second}),{name:'Total',fee:0,first:0,second:0})].map(r=>
+ <tr key={r.name} style={{fontWeight:r.name==='Total'?700:400}}><th scope="row" style={{textAlign:'left'}}>{r.name}</th>
+ {[r.fee,r.first,r.second,r.first+r.second,r.fee-r.first-r.second].map((n,i)=><td style={{padding:8}} key={i}>{money(n)}</td>)}</tr>)}</tbody>
+ </table></div></section>:<small>Distribusi belum dapat dicocokkan. Periksa penerima dan periode PJUM 03 serta alokasi kedua donasi.</small>}</>:<p role="status">Alokasi donasi belum dapat diverifikasi.</p>}
  </section>;
 }
 function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{funds:ActivityFunds;reported:number;paid:number;open:number;period?:number;annual?:number;asOf:string;warnings:string[]}){

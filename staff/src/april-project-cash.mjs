@@ -1,3 +1,4 @@
+import {canonicalStaffName} from './payroll-identity.mjs';
 import {payrollReport} from './payroll-data.mjs';
 import {dayunFunds} from './fund-advance.mjs';
 import {reconcileApril} from './april-reconciliation.mjs';
@@ -58,6 +59,54 @@ export function dayunSalaryTrace(report,closing){
  return lines.length?{lines,total:lines.reduce((sum,r)=>sum+r.amount,0)}:null;
 }
 // Split only when both sides reconcile. Never repeat the full UM on each activity.
+export function dayunDistribution(ums,report,saving){
+ if(!saving||report.donationIssues?.length)return null;
+ const selected=ums.filter(u=>u.service&&u.date==='2026-12-09'&&u.total===162680000);
+ if(selected.length!==1)return null;
+ const u=selected[0];
+ if(!/^(?:UM\s*)?0?3(?:\D|$)/i.test(u.number)||u.status!=='closed'||u.actual!==u.total)return null;
+ let items;
+ try{items=JSON.parse(u.report).items}catch{return null}
+ if(!Array.isArray(items)||items.length!==20)return null;
+ const people=new Map(),seen=new Set();
+ const key=name=>canonicalStaffName(name).toLowerCase();
+ for(const item of items){
+  const match=String(item.description).match(/\b(September|Oktober|November|Desember)\b/i);
+  const name=canonicalStaffName(item.recipient||String(item.description).split(/\s+[-–—]\s+/)[1]);
+  if(!match||!name||!Number.isSafeInteger(item.subtotal)||item.subtotal<=0)return null;
+  const id=key(name),month=match[1].toLowerCase(),token=id+'|'+month;
+  if(seen.has(token))return null;
+  seen.add(token);
+  const row=people.get(id)||{name,fees:[0,0],saved:[0,0]};
+  row.fees[month==='desember'?1:0]+=item.subtotal;
+  people.set(id,row);
+ }
+ const rows=[...people.values()];
+ if(rows.length!==5||rows.reduce((n,r)=>n+r.fees[0]+r.fees[1],0)!==u.actual)return null;
+ const receipts=['DON/2026/00002','DON/2026/00003'];
+ for(const [i,no] of receipts.entries()){
+  const date=['2026-12-09','2026-12-12'][i],expected=[81830000,40670000][i];
+  const hits=report.donations.filter(d=>d.date===date&&d.amount===expected&&d.bankMatched);
+  if(hits.length!==1||hits[0].date>report.sourceAsOf)return null;
+  const d=hits[0],allocated=new Map();
+  for(const a of d.allocations){
+   if(a.kind!=='salary'||a.cluster!=='APRIL'||!Number.isSafeInteger(a.amount)||a.amount<=0)return null;
+   const id=key(a.staff),r=people.get(id);
+   if(!r)return null;
+   r.saved[i]+=a.amount;
+   allocated.set(id,r.saved[i]);
+  }
+  if(rows.reduce((n,r)=>n+r.saved[i],0)!==expected)return null;
+  for(const staff of report.staff||[])for(const src of staff.sources||[]){
+   if(src.id!=='donation:'+d.id)continue;
+   const id=key(staff.name);
+   if(src.receiptNo!==no||src.date!==date||src.cluster!=='APRIL'||!allocated.has(id)||!(src.amount>0))return null;
+   allocated.set(id,allocated.get(id)-src.amount);
+  }
+  if([...allocated.values()].some(v=>v!==0)||rows.some(r=>r.saved[i]>r.fees[i]))return null;
+ }
+ return rows.map(r=>({name:r.name,fee:r.fees[0]+r.fees[1],first:r.saved[0],second:r.saved[1]}));
+}
 export function dayunExpenseLines(a){
  const sent=['pjum_submitted','pjum_checked','settlement','closed'].includes(a.status);
  const base={key:'um:'+a.id,kind:'UM',number:a.number,activity:a.activity,service:a.service,date:a.date,ref:a.ref,status:a.status,
@@ -117,11 +166,15 @@ export async function aprilProjectCashRoute(req, env, user) {
   if(new URL(req.url).searchParams.get('view')==='summary'){
     const serviceUM=um.filter(a=>a.service);
     const serviceTotal=statuses=>serviceUM.filter(a=>statuses.includes(a.status)).reduce((sum,a)=>sum+(a.actual??0),0);
-    let saving=null;
+    let saving=null,distribution=null;
     if(financeDashboardAccess(user)){
-      try{saving=dayunSalaryTrace(await payrollReport(env,user),history.closing);}catch{saving=null;}
+      try{
+        const payroll=await payrollReport(env,user);
+        saving=dayunSalaryTrace(payroll,history.closing);
+        distribution=dayunDistribution(serviceUM,payroll,saving);
+      }catch{distribution=null;}
     }
-    const service={funds:groups.services,draft:serviceTotal(['pjum_draft','pjum_returned']),reported:serviceTotal(['pjum_submitted','pjum_checked','settlement','closed']),saving};
+    const service={funds:groups.services,draft:serviceTotal(['pjum_draft','pjum_returned']),reported:serviceTotal(['pjum_submitted','pjum_checked','settlement','closed']),saving,...(distribution?{distribution}:{})};
     const expenses=um.flatMap(dayunExpenseLines).concat(claimLines);
     return Response.json({expenses,service,activityFunds:groups.activities,settled,openActivities:um.filter(a=>!a.service&&['disbursed','pjum_draft','pjum_returned'].includes(a.status)).reduce((n,a)=>n+a.total,0),reported,due,paid,estimate,projected,warnings,
       refunds:rows.filter(r=>r.kind==='refund'&&r.id).map(r=>[r.id,r.credit])},
