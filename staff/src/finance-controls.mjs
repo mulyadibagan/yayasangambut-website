@@ -180,6 +180,54 @@ export async function install(db){
 
 const escape=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const revision='SELECT coalesce(max(seq),0) AS rev FROM yg_book_log';
+function closingOverview({months,closed,eligible,current,issues,due,rows,entries,documents,register}){
+ const year='2026',periods=Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0'));
+ const relevant=issues.filter(x=>!x.year||x.year===year);
+ const locked=new Set(closed.map(x=>x.month));
+ const ready=periods.filter(eligible).length;
+ const cards=periods.map(m=>{
+  const reasons=[];
+  if(!months.includes(m))reasons.push('Tidak ada mutasi');
+  if(m>=current)reasons.push('Periode belum berakhir');
+  if(rows.some(r=>r.glReference&&r.date?.slice(0,7)===m))reasons.push('Referensi buku besar historis');
+  if(due(m).some(x=>x.error))reasons.push('Periksa beban tahunan');
+  const findings=relevant.filter(x=>!x.month||x.month===m);
+  if(findings.length)reasons.push(findings.length+' temuan terkait');
+  else if(due(m).length&&relevant.length)reasons.push('Temuan lintas periode');
+  const state=locked.has(m)?'Terkunci':eligible(m)?'Memenuhi syarat sistem':'Perlu ditinjau';
+  return `<div style="padding:10px;border:1px solid #bcd6ce;border-radius:8px"><b>${m}</b><br>${state}${reasons.length?'<br><small>'+reasons.join(' · ')+'</small>':''}</div>`;
+ }).join('');
+ const projects=new Map();
+ function group(id){
+  const key=String(id||'Tanpa proyek');
+  if(!projects.has(key))projects.set(key,{count:0,missing:[],um:[]});
+  return projects.get(key);
+ }
+ for(const p of register.projects||[]){
+  const g=group(p.id);
+  for(const r of p.requests||[]){
+   if(!r.paid||!(r.amount>0)||!String(r.date||r.submittedAt||r.submitted_at||'').includes(year))continue;
+   if(!r.reports?.some(t=>t.submitted||t.status==='Perlu Revisi'))g.um.push(r.number||r.id);
+  }
+ }
+ for(const e of entries){
+  if(!String(e.date).startsWith(year+'-'))continue;
+  const g=group(e.project);
+  if(!e.bankId)continue;
+  g.count++;
+  if(!documents.get(e)?.size)g.missing.push(e.source||e.bankId);
+ }
+ const detail=ids=>ids.length?'<details><summary>'+ids.length+' · lihat</summary>'+ids.map(escape).join('<br>')+'</details>':'0';
+ const list=[...projects].sort((a,b)=>b[1].missing.length+b[1].um.length-a[1].missing.length-a[1].um.length);
+ return `<section aria-label="Kesiapan tutup buku 2026"><h2>Kesiapan tutup buku 2026</h2>
+ <p><b>${periods.filter(m=>locked.has(m)).length} bulan terkunci · ${ready} memenuhi syarat sistem</b><br>${relevant.length} temuan termasuk ${relevant.filter(x=>!x.year).length} tanpa tahun. Temuan tanpa bulan dapat memengaruhi beberapa periode.</p>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:8px">${cards}</div>
+ <h3>Kelengkapan per proyek</h3>
+ <p>Hitungan berdasarkan baris jurnal berreferensi bank dan UM cair tahun 2026. Buka angka untuk melihat referensi. Pemeriksaan ini tidak mengunci periode atau memvalidasi isi bukti.</p>
+ <div style="overflow:auto"><table><thead><tr><th>Proyek</th><th>Baris bank</th><th>Tanpa tautan bukti</th><th>UM tanpa PJUM terkirim</th></tr></thead>
+ <tbody>${list.map(([id,g])=>'<tr><th scope="row">'+escape(id)+'</th><td>'+g.count+'</td><td>'+detail(g.missing)+'</td><td>'+detail(g.um)+'</td></tr>').join('')}</tbody></table></div>
+ <p><a href="?tahun=2026#temuan-yg">Temuan 2026</a> · <a href="?#temuan-yg">Semua temuan termasuk tanpa tahun</a></p></section>`;
+}
 function managerQueue(register,issues,waiting,now=Date.now()){
  const requests=register.projects?.flatMap(p=>p.requests).filter(r=>r.paid&&r.amount>0&&Array.isArray(r.reports)&&!r.reports.some(x=>x.submitted||x.status==='Perlu Revisi'));
  const reports=register.projects?.flatMap(p=>p.requests.flatMap(r=>
@@ -317,6 +365,7 @@ export async function controls(req,env,user,owner,read){
  <a href="/finance/journal">Jurnal</a> · <a href="/finance/journal?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a>
  <h1>Kontrol pembukuan YG</h1>${owner?'<p><a href="/finance/controls?archive=list">Arsip lampiran</a></p>':''}<a href="#pjums">Pencocokan PJUM dan arsip terkait</a><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
  ${managerQueue(register,visible,waiting)}
+ ${closingOverview({months,closed,eligible,current,issues,due,rows,entries,documents,register})}
  ${waiting.length?`<section id="tenggat-pjum"><h2>Pemeriksaan PJUM</h2>
  <p>Pengingat dikirim sekali setelah 24 jam. Setelah 48 jam sistem memeriksa bukti, mutasi, akun dan duplikasi sebelum menyetujui dan membukukan realisasi.</p>
  <table><tr><th>Laporan</th><th>Menunggu</th><th>Pengingat Riena</th><th>Tahap</th></tr>${waiting.map(w=>{
