@@ -713,7 +713,7 @@ type DayunService={funds:ActivityFunds;draft:number;reported:number;saving:null|
 function DayunServices({service,annual,asOf}:{service:DayunService;annual?:number;asOf:string}){
  const {funds:g,draft,reported,saving}=service;
  const net=g.out-g.refund;
- const gap=saving?net-saving.total:null;
+
  return <section className="dyn-control dyn-services" aria-label="Kontrol dana jasa APRIL Dayun">
  <div className="dyn-line"><span className="dyn-title">Dana jasa</span><span>Per {date(asOf)}</span></div>
  <div className="dyn-grid">
@@ -724,15 +724,15 @@ function DayunServices({service,annual,asOf}:{service:DayunService;annual?:numbe
  <div className="dyn-line"><b>Pencairan · {percent(net,g.donor)}</b><span>Jasa dilaporkan / jasa diterima · {percent(reported,g.donor)}</span></div>
  <div className="dyn-track" aria-hidden="true"><span style={{width:g.donor>0?Math.min(100,Math.max(0,net/g.donor*100))+'%':'0%',background:'#325f88'}}/></div>
  <div className="dyn-grid"><div>PJUM dilaporkan<b>{money(reported)}</b></div><div>Draf PJUM<b>{money(draft)}</b></div></div>
- <div className="dyn-grid"><div>Donasi ke saving gaji<b>{saving?money(saving.total):'—'}</b></div>
- <div className={gap?'dyn-warn':''}>Selisih pencairan dan donasi<b>{gap===null?'—':money(gap)}</b></div></div>
  {annual!=null&&annual>0&&<div><div className="dyn-line"><strong>Jasa dilaporkan / pagu tahunan</strong><b>{percent(reported,annual)}</b></div><progress aria-label="Jasa dilaporkan terhadap pagu tahunan" style={{width:'100%',accentColor:'#325f88'}} max={annual} value={Math.max(0,reported)}/></div>}
  <div className="dyn-line dyn-rule"><span>Pagu jasa 12 bulan <b>{annual!=null?money(annual):'—'}</b></span><span>Pengembalian UM {money(g.refund)}</span></div>
  {g.other!==0&&<p>Penerimaan lain {money(g.other)}</p>}
+ <div className="dyn-line dyn-rule"><strong>Saving gaji YG · donasi APRIL tahun berjalan</strong><b>{saving?money(saving.total):'—'}</b></div>
+ <p>Donasi dicatat terpisah dari kas proyek. Nilai donasi tidak digunakan untuk menentukan sisa UM.</p>
  {saving?<><details><summary>Telusuri {saving.lines.length} donasi gaji APRIL</summary>
  {saving.lines.map((r,i)=><div className="dyn-line" key={i}><span>{date(r.date)}</span><b>{money(r.amount)}</b></div>)}
  <a href="/finance/donations">Bukti dan alokasi donasi</a></details>
- <small>Perbandingan kumulatif tahun berjalan. Donasi tidak menambah kas proyek. Selisih belum tentu harus dikembalikan.</small></>:<p role="status">Alokasi donasi belum dapat diverifikasi.</p>}
+ <small>Jasa bersih per penerima belum ditampilkan karena pembayaran dan donasi belum dipasangkan berdasarkan nama dan periode.</small></>:<p role="status">Alokasi donasi belum dapat diverifikasi.</p>}
  </section>;
 }
 function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{funds:ActivityFunds;reported:number;paid:number;open:number;period?:number;annual?:number;asOf:string;warnings:string[]}){
