@@ -235,6 +235,14 @@ type Analysis={pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:n
 const pct=(a:number,b:number|null)=>b&&b>0?format.format(a*100/b)+'%':'—';
 const stage={review:'Pemeriksaan',director:'Persetujuan Direktur',ready:'Siap cair'};
 type FundingComparison={amount:number|null;term:boolean}|null;
+function activityTieout(d:Analysis,audit:number,stale:boolean){
+ const t=d.tieout;
+ if(stale||d.key!=='SPMCLS'||!d.asOf.startsWith('2026')||!audit||!t||t.documents===null||
+    t.difference!==t.documents-t.expense||t.documents!==d.reported-d.review+(d.kpb??0)||
+    ![t.documents,audit,t.expense,t.prepaid,t.advance].every(Number.isSafeInteger))return null;
+ const documents=t.documents+audit,ledger=t.expense+t.prepaid;
+ return {documents,ledger,residual:documents-ledger};
+}
 function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;project:Project;asOf:string;stale:boolean}){
  const [result,set]=useState<Analysis|null>(null);
  const [printing,printBusy]=useState(false);
@@ -295,6 +303,7 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
  };
  const label=d.historical?'Realisasi laporan':d.unavailable?'Belum ada laporan':'PJUM dilaporkan';
  const audit=directAudit(d);
+ const control=activityTieout(d,audit,stale);
  const columns=['Kode dan kegiatan','Pagu',label,...(audit?['Pembayaran langsung']:[]),...(d.kpb?['KPB','Realisasi disetujui']:[]),'Serapan termasuk pemeriksaan','Sisa pagu','UM dalam proses',...(d.reserved?['Sudah keluar · belum PJUM']:[]),'Sisa setelah UM'];
  const row=(a:Activity)=>{
   const direct=a.code==="2.1.3"||a.code==="Total"?audit:0;
@@ -322,13 +331,21 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
   `}</style>
   <CashVisual allocation={project.matched ? project.managementBudget : undefined} funding={funding} d={d} audit={audit} net={net} stale={stale}/>
   {d.tieout===null&&<p role="status">Jurnal periode ini belum dapat dicocokkan.</p>}
-  {d.tieout&&<details open={d.tieout.difference!==0}>
-   <summary>Kontrol buku besar {d.pjumAsOf&&d.pjumAsOf>asOf&&<>· PJUM sampai {date(d.pjumAsOf)} </>}· {d.tieout.difference===null?'Realisasi belum tersedia':'PJUM dan KPB dikurangi beban '+money(d.tieout.difference)}</summary>
+  {d.tieout&&<details open={control?control.residual!==0||d.tieout.advance!==0:d.tieout.difference!==0}>
+   <summary>Kontrol buku besar {d.pjumAsOf&&d.pjumAsOf>asOf&&<>· PJUM sampai {date(d.pjumAsOf)} </>}· {control?'Selisih kegiatan '+money(control.residual)+(d.tieout.advance?' · UM terbuka':''):d.tieout.difference===null?'Realisasi belum tersedia':'PJUM dan KPB dikurangi beban '+money(d.tieout.difference)}</summary>
+   {control&&<div className="cash-metrics">
+    <div>PJUM dan KPB disetujui<b>{money(d.tieout.documents!)}</b></div>
+    <div>Pembayaran langsung 2.1.3<b>{money(audit)}</b></div>
+    <div>Total kegiatan<b>{money(control.documents)}</b></div>
+    <div>Beban dan perubahan biaya dibayar di muka<b>{money(control.ledger)}</b></div>
+    <div>Selisih kegiatan<b>{money(control.residual)}</b></div>
+   </div>}
+   {control&&<p>PJUM dan KPB dikurangi beban {money(d.tieout.difference!)} sebelum memperhitungkan audit dan akun 1141. Alokasi internal MGT diperiksa terpisah.</p>}
    <p>Pergerakan bersih tahun berjalan · Beban {money(d.tieout.expense)} · UM (117) {money(d.tieout.advance)} · Dibayar di muka (1141) {money(d.tieout.prepaid)}</p>
    {d.tieout.audit!==null&&<p>Kode 2.1.3 · Audit dan konsultansi {money(d.tieout.audit)} sudah termasuk dalam beban akun 522. Jangan tambahkan sebagai PJUM.</p>}
    {d.tieout.documents===null&&<p>Pencairan UM tidak dihitung sebagai realisasi. Periksa laporan dan bukti penggunaan dana.</p>}
-   {audit>0&&d.tieout.difference!==null&&<p>Selisih termasuk pembayaran langsung {money(d.tieout.difference+audit)} · Simulasi setelah dikurangi UM dan biaya dibayar di muka {money(d.tieout.difference+audit-d.tieout.advance-d.tieout.prepaid)}</p>}
-   {(d.tieout.difference!==null&&d.tieout.difference+audit!==0)&&<p>Periksa jurnal PJUM, biaya dibayar di muka dan pembayaran langsung sebelum cetak donor. Selisih ini tidak mengubah kas.</p>}
+   {!control&&audit>0&&d.tieout.difference!==null&&<p>Selisih termasuk pembayaran langsung {money(d.tieout.difference+audit)} · Simulasi setelah dikurangi UM dan biaya dibayar di muka {money(d.tieout.difference+audit-d.tieout.advance-d.tieout.prepaid)}</p>}
+   {(control?control.residual!==0||d.tieout.advance!==0:d.tieout.difference!==null&&d.tieout.difference+audit!==0)&&<p>Periksa jurnal PJUM, biaya dibayar di muka dan pembayaran langsung sebelum cetak donor. Selisih ini tidak mengubah kas.</p>}
    {key==='MAEARTH'&&d.rows.filter(r=>r.budget!==null&&r.reported>r.budget).map(r=><p key={r.code}>Kode {r.code} melebihi pagu {money(r.reported-(r.budget??0))}. Periksa persetujuan revisi anggaran.</p>)}
   </details>}
 
