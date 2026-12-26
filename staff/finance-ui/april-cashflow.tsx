@@ -849,7 +849,7 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  <small style={{overflowWrap:'anywhere'}}>{r.reference||r.description}</small>
  {aprilEvidence(r).map(([url,label])=><div key={url}><a href={url} target="_blank" rel="noreferrer">{label} ↗</a></div>)}</details>)}</div>
  })}</div></section>}
- {view&&(!s||s.periodStart<='2026-11-18'&&s.periodEnd>='2026-11-19')&&<DayunRab lines={s&&!error&&!summaryError?summary?.expenses??null:null} registerTotal={error?undefined:s?.periodTotal}/>}
+ {view&&(!s||s.periodStart<='2026-11-18'&&s.periodEnd>='2026-11-19')&&<DayunRab settled={summary?.settled===true} lines={s&&!error&&!summaryError?summary?.expenses??null:null} registerTotal={error?undefined:s?.periodTotal}/>}
  {view&&s&&!error&&summary?.expenses&&!summaryError&&s.periodStart<='2026-11-18'&&s.periodEnd>='2026-11-19'&&<details><summary>Rincian menurut register aplikasi</summary><TermOne rows={activities} lines={summary.expenses} claims={claimByActivity} timeline={budget.timeline}/></details>}
  {view&&!summaryError&&summary?.expenses&&<DayunExpenses lines={summary.expenses}/>}
  {view&&(!summaryError&&summary&&funds&&register&&!register.review&&!view.error&&Math.round(funds.balance*100)===register.activities?
@@ -1335,26 +1335,37 @@ const dayunRab2026=[
   ]
  }
 ];
-function activitySummary(lines:DayunLine[]){
+function activitySummary(lines:DayunLine[],settled=false){
  const sum=(a:number[])=>a.reduce((x,y)=>x+y,0);
  const activities=lines.filter(l=>!l.service);
+ // Register 55 kuitansi KPB 2. Pecah hanya untuk tampilan RAB, tanpa menambah transaksi.
+ const split=[['1.1',9918000],['2.1',11300000],['2.2',3356000],['3.4',2760000]] as const;
+ const claims=activities.filter(l=>l.kind==='KPB'&&(l.key==='kpb:3'||l.number==='KPB 2'));
+ const claim=claims[0];
+ const canSplit=settled&&claims.length===1&&claim.key==='kpb:3'&&claim.number==='KPB 2'&&!claim.code&&!claim.due&&claim.date==='2026-12-21'&&claim.cash===27334000&&claim.realized===claim.cash&&sum(split.map(x=>x[1]))===claim.cash;
+ const mapped=canSplit?activities.filter(l=>l!==claim).concat(split.map(([code,cash])=>({...claim,code,cash,realized:cash}))):activities;
  const linked=new Set<DayunLine>();
  const groups=dayunRab2026.map(g=>{
   const months=[0,1,2].map(i=>sum(g.items.map(r=>r.months[i])));
   const budget=sum(months);
-  const docs=activities.filter(l=>l.code===g.code||g.items.some(r=>r.code===l.code));
+  const docs=mapped.filter(l=>l.code===g.code||g.items.some(r=>r.code===l.code));
   docs.forEach(l=>linked.add(l));
   const paid=docs.filter(l=>!l.due);
   const cash=sum(paid.map(l=>l.cash));
-  const actual=sum(paid.map(l=>l.realized??0));
+  const pendingUM=sum(paid.filter(l=>l.kind==='UM'&&l.realized==null).map(l=>l.cash));
+  const pjum=sum(paid.filter(l=>l.kind==='UM').map(l=>l.realized??0));
+  const kpb=sum(paid.filter(l=>l.kind==='KPB').map(l=>l.realized??0));
+  const actual=pjum+kpb;
   const open=docs.some(l=>l.due||l.realized==null);
-  return {...g,months,budget,docs,cash,actual,open};
+  return {...g,months,budget,docs,cash,actual,open,pendingUM,pjum,kpb};
  });
- return {groups,unmapped:activities.filter(l=>!linked.has(l)),total:sum(groups.map(g=>g.budget)),
+ return {groups,canSplit,unmapped:mapped.filter(l=>!linked.has(l)),total:sum(groups.map(g=>g.budget)),
   monthly:[0,1,2].map(i=>sum(groups.map(g=>g.months[i])))};
 }
-function DayunRab({lines,registerTotal}:{lines:DayunLine[]|null;registerTotal?:number}){
- const {groups,unmapped,total,monthly}=activitySummary(lines||[]);
+function DayunRab({lines,registerTotal,settled}:{settled:boolean;lines:DayunLine[]|null;registerTotal?:number}){
+ const {groups,unmapped,total,monthly,canSplit}=activitySummary(lines||[],settled);
+ const actual=groups.reduce((n,g)=>n+g.actual,0);
+ const pending=groups.reduce((n,g)=>n+g.pendingUM,0);
  const schedule=(m:number[])=>['Okt','Nov','Des'].map((label,i)=>label+' '+money(m[i])).join(' · ');
  return <section className="april-budget-detail" aria-label="RAB Termin 1 Dayun">
  <h3>RAB kegiatan Termin 1 · Oktober–Desember 2026</h3>
@@ -1363,13 +1374,16 @@ function DayunRab({lines,registerTotal}:{lines:DayunLine[]|null;registerTotal?:n
  <a href="https://docs.google.com/spreadsheets/d/13HLVQ0BiAPJPTypBthziy9kvMrTeIPNr/edit" target="_blank" rel="noreferrer">RAB pengajuan 29 Oktober 2026 ↗</a>
  {registerTotal!=null&&registerTotal!==total&&<p role="alert">Pagu register {money(registerTotal)} berbeda dari RAB sebesar {money(Math.abs(registerTotal-total))}.</p>}
  {!lines&&<p role="status">Data transaksi periode ini belum tersedia.</p>}
+ {lines&&<div><b>{unmapped.length?'Realisasi terpetakan':'Realisasi'} {money(actual)} · {percent(actual,total)}</b>
+ <p>UM cair tanpa PJUM {money(pending)}{!unmapped.length&&<> · Sisa pagu sebelum UM berjalan {money(total-actual)}</>}</p></div>}
+ {canSplit&&<a href="https://docs.google.com/spreadsheets/d/1Qe6VRWGxZEfoN-aOh_v9bPKdX_UW0CLk/edit" target="_blank" rel="noreferrer">KPB 2 · Rincian 55 kuitansi untuk empat kegiatan ↗</a>}
  <p>Kas keluar mencakup UM dan KPB yang dibayar. Serapan memakai PJUM yang dilaporkan dan realisasi KPB dibayar sesuai kode. Sisa pagu bukan saldo bank.</p>
  {!!unmapped.length&&<details open><summary>Angka per kegiatan belum lengkap. Periksa kode · {unmapped.length} baris di luar perhitungan</summary>
  {unmapped.map((l,i)=><p key={i}>{l.number} · {l.code||'Tanpa kode'} · {l.activity}</p>)}</details>}
  {groups.map(g=><article key={g.code} style={{borderTop:'1px solid #bad8d3',padding:'14px 0',overflowWrap:'anywhere'}}>
  <strong>{g.code} · {g.name}</strong>
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(135px,100%),1fr))',gap:10,margin:'10px 0'}}>
- {['Anggaran','Kas keluar','Realisasi PJUM/KPB','Sisa pagu','Serapan'].map((label,i)=><div key={label}><small>{label}</small><b style={{display:'block'}}>{i&&!lines?'—':[money(g.budget),money(g.cash),money(g.actual),money(g.budget-g.actual),percent(g.actual,g.budget)][i]}</b></div>)}
+ {['Anggaran','Kas keluar bruto','UM tanpa PJUM','PJUM dilaporkan','KPB dibayar','Total realisasi','Sisa pagu','Serapan'].map((label,i)=><div key={label}><small>{label}</small><b style={{display:'block'}}>{i&&!lines?'—':[money(g.budget),money(g.cash),money(g.pendingUM),money(g.pjum),money(g.kpb),money(g.actual),money(g.budget-g.actual),percent(g.actual,g.budget)][i]}</b></div>)}
  </div>
  {lines&&<div>{!g.docs.length?'Belum ada dokumen tertaut':g.open?'Masih ada laporan atau pembayaran tertunda':'Realisasi tercatat'}{g.actual>g.budget&&<strong role="alert"> · Melebihi pagu {money(g.actual-g.budget)}</strong>}</div>}
  <details><summary style={{cursor:'pointer',padding:'10px 0'}}>{g.items.length} komponen · {schedule(g.months)}</summary>
