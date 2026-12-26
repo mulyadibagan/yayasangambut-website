@@ -180,6 +180,29 @@ export async function install(db){
 
 const escape=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const revision='SELECT coalesce(max(seq),0) AS rev FROM yg_book_log';
+function managerQueue(register,issues,waiting,now=Date.now()){
+ const requests=register.projects?.flatMap(p=>p.requests).filter(r=>r.paid&&r.amount>0&&Array.isArray(r.reports)&&!r.reports.some(x=>x.submitted||x.status==='Perlu Revisi'));
+ const reports=register.projects?.flatMap(p=>p.requests.flatMap(r=>
+  r.paid&&r.amount>0?(r.reports||[]).filter(x=>x.status==='Perlu Revisi'||(x.submitted&&!x.approved&&x.workflowStatus!=='closed')).map(x=>({...x,um:r.number||r.id})):[]));
+ const approvedNext=x=>x.workflowStatus==='pjum_checked'&&x.status!=='Perlu Revisi';
+ const reportLabel=x=>[x.number||x.id,x.um,x.status].map(escape).join(' · ');
+ const claims=register.claims?.filter(c=>c.status!=='paid');
+ const evidence=issues.filter(x=>/^Bukti belum tertaut · |^Belum ada jurnal bank$|^Mutasi Pekanbaru belum cocok/.test(x.reason));
+ const journals=issues.filter(x=>/jurnal|duplikasi|selisih nominal/i.test(x.reason));
+ const card=(title,rows,render,link,label)=>`<details style="padding:12px;border:1px solid #bad8d3;border-radius:10px;overflow-wrap:anywhere"><summary style="cursor:pointer"><b>${rows?.length??'—'}</b> · ${title}</summary>${!rows?'<p>Data belum tersedia</p>':rows.length?'<ul>'+rows.map(x=>'<li>'+render(x)+'</li>').join('')+'</ul>':'<p>Tidak ada item.</p>'}<a href="${link}">${label}</a></details>`;
+ const issue=x=>escape(x.id)+' · '+escape(x.reason);
+ return `<section aria-label="Antrean Finance Manager"><h2>Antrean Finance Manager</h2>
+ <p>UM, PJUM dan KPB mencakup seluruh register. Temuan mengikuti filter tahun di bawah. Satu temuan dapat masuk beberapa kategori. UM tanpa laporan belum tentu terlambat.</p>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px;align-items:start">
+ ${card('UM cair tanpa PJUM terkirim',requests,r=>escape(r.number||r.id)+' · '+escape(r.submitter),'/finance/advances','Buka UM dan PJUM')}
+ ${card('PJUM dalam pemeriksaan atau revisi',reports?.filter(x=>!approvedNext(x)),reportLabel,'/finance/advances','Buka UM dan PJUM')}
+ ${card('PJUM menunggu persetujuan Direktur',reports?.filter(approvedNext),reportLabel,'/finance/advances','Buka daftar PJUM')}
+ ${card('KPB selain status dibayar',claims,c=>'<a href="/finance/advances/claims/'+encodeURIComponent(c.id)+'#rincian">KPB '+escape(c.claim_number)+'</a> · '+escape(c.status),'/finance/advances/claims','Buka daftar KPB')}
+ ${card('Temuan mutasi dan bukti',evidence,issue,'#temuan-yg','Lihat rincian temuan')}
+ ${card('Jurnal, selisih dan potensi duplikasi',journals,issue,'#temuan-yg','Lihat rincian temuan')}
+ </div>
+ ${waiting.length?'<p><a href="#tenggat-pjum">'+waiting.filter(w=>now-Date.parse(w.submitted)>=48*3600000).length+' PJUM menunggu pemeriksaan ≥ 48 jam</a></p>':''}</section>`;
+}
 export async function controls(req,env,user,owner,read){
  const db=env.DB,url=new URL(req.url);
  if(url.searchParams.has('archive'))return archiveDownload(req,env,user);
@@ -293,6 +316,7 @@ export async function controls(req,env,user,owner,read){
  <title>Kontrol pembukuan YG</title><style>body{max-width:980px;margin:3% auto;padding:16px;color:#153b37;font:16px/1.55 system-ui}a{color:#00675b}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}input,button,select{font:inherit;padding:8px;margin:5px}button{background:#00584c;color:white;border:0}section{overflow:auto}</style>
  <a href="/finance/journal">Jurnal</a> · <a href="/finance/journal?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a>
  <h1>Kontrol pembukuan YG</h1>${owner?'<p><a href="/finance/controls?archive=list">Arsip lampiran</a></p>':''}<a href="#pjums">Pencocokan PJUM dan arsip terkait</a><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
+ ${managerQueue(register,visible,waiting)}
  ${waiting.length?`<section id="tenggat-pjum"><h2>Pemeriksaan PJUM</h2>
  <p>Pengingat dikirim sekali setelah 24 jam. Setelah 48 jam sistem memeriksa bukti, mutasi, akun dan duplikasi sebelum menyetujui dan membukukan realisasi.</p>
  <table><tr><th>Laporan</th><th>Menunggu</th><th>Pengingat Riena</th><th>Tahap</th></tr>${waiting.map(w=>{
@@ -300,7 +324,7 @@ export async function controls(req,env,user,owner,read){
   return `<tr><td><a href="/finance/advances?id=${encodeURIComponent(w.id)}">${escape(w.number||w.id)}</a> · Rp${w.actual.toLocaleString('id-ID')}</td><td>${h} jam</td><td>${w.sent_at?'Terkirim':w.attempts>=5?'Periksa pengiriman':h>=24?'Menunggu pengiriman':'Belum jatuh tempo'}</td><td>${h>=48?escape(w.reason||'Belum disetujui · periksa bukti, akun dan mutasi'):'Pemeriksaan Finance'}</td></tr>`;
  }).join('')}</table></section>`:''}
  <p>Diperiksa saat halaman dibuka. Cocokkan juga rekening koran asli dan isi bukti sebelum menutup bulan.</p>
- <nav><a href="?">Semua tahun (${issues.length})</a> ${years.map(y=>` · <a href="?tahun=${y}">${y==='lain'?'Tanpa tahun':y} (${issues.filter(x=>(x.year||'lain')===y).length})</a>`).join('')}</nav>
+ <nav id="temuan-yg"><a href="?">Semua tahun (${issues.length})</a> ${years.map(y=>` · <a href="?tahun=${y}">${y==='lain'?'Tanpa tahun':y} (${issues.filter(x=>(x.year||'lain')===y).length})</a>`).join('')}</nav>
  <p>${visible.length} temuan ditampilkan. Satu transaksi dapat memiliki beberapa temuan.</p>
  <p>${['Tahun berjalan atau risiko ganda','Rekonsiliasi historis','Tanggal historis'].map((label,i)=>'P'+(i+1)+' · '+label+' ('+ordered.filter(x=>priority(x)===i+1).length+')').join(' · ')}</p>
  <section><table><tr><th>Prioritas</th><th>Bulan</th><th>Referensi</th><th>Perlu diperiksa</th></tr>${ordered.map(x=>`<tr><td>P${priority(x)}</td><td>${escape(x.month||x.year)}</td><td><a href="${x.report?'#report-'+encodeURIComponent(x.report):x.claim?'/finance/advances/claims/'+x.claim+'#rincian':'/finance/journal?'+(identity(x.id)?'view=rekonsiliasi-bank&mutasi=semua#mutasi-':'view=jurnal&status=posted#')+encodeURIComponent(x.id)}">${escape(x.id)}</a></td><td>${escape(x.reason)}</td></tr>`).join('')}</table></section>
