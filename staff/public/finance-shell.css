@@ -309,3 +309,33 @@ table.yg-mobile-records a{display:inline-block;max-width:100%;white-space:normal
 main table.report-table.yg-mobile-records{min-width:0!important;width:100%!important}
 main table.report-table.yg-mobile-records :is(th,td){min-width:0!important;overflow-wrap:anywhere;padding:8px 4px;font-size:13px;white-space:normal}
 }
+
+/* Keep intrinsic table widths inside the receipts panel, including with the staff rail. */
+@media screen {
+ main.yg-history .history-panel.project-receipts {
+  grid-template-columns:minmax(0,1fr)!important;
+  min-width:0;max-width:100%;box-sizing:border-box;
+ }
+ main.yg-history .project-receipts :is(.history-scroll,.history-transactions,.project-receipts-chart,.project-receipts-header,details),
+ main.yg-history .project-receipts > * {
+  min-width:0!important;max-width:100%;box-sizing:border-box;
+ }
+ main.yg-history .project-receipts .history-scroll {overflow-x:auto}
+ main.yg-history .project-receipts .history-scroll table {width:100%;min-width:0!important}
+ main.yg-history .project-receipts .history-scroll :is(th,td) {
+  min-width:0!important;white-space:normal;overflow-wrap:anywhere;
+ }
+ main.yg-history .project-receipts .history-scroll :is(th,td):last-child {white-space:nowrap;overflow-wrap:normal}
+ main.yg-history .project-receipts .project-receipts-header {
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;
+ }
+ main.yg-history .project-receipts .project-receipts-header :is(div,label,select) {min-width:0;max-width:100%;box-sizing:border-box}
+ main.yg-history .project-receipts .project-receipts-total {font-size:clamp(20px,3vw,38px);white-space:normal;overflow-wrap:anywhere}
+ main.yg-history .project-receipts .project-receipts-chart button {width:100%;min-width:0;box-sizing:border-box}
+ @media(max-width:760px){
+  main.yg-history .project-receipts .project-receipts-header label {width:100%}
+  main.yg-history .project-receipts .project-receipts-chart button {grid-template-columns:auto minmax(0,1fr)!important;gap:6px}
+  main.yg-history .project-receipts .project-receipts-track {grid-column:1/-1;grid-row:2}
+  main.yg-history .project-receipts .project-receipts-amount {grid-column:2;grid-row:1;text-align:right;white-space:normal}
+ }
+}
