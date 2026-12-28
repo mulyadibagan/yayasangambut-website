@@ -3,9 +3,9 @@ import {useEffect,useState} from 'react';
 import {usePathname} from 'next/navigation';
 
 const money=(value:number)=>'Rp'+value.toLocaleString('id-ID');
-type Entry={kind:"UM"|"KPB",id:string|number,number:string|number,name?:string,title?:string,amount:number};
-type Stage={items:Entry[],UM:number,KPB:number,total:number,count:number};
-type Report={review:Stage,director:Stage,ready:Stage,total:number,asOf:string,verify:number};
+type Entry={kind:"UM"|"KPB"|"Gaji",id:string|number,number:string|number,name?:string,title?:string,amount:number};
+type Stage={items:Entry[],UM:number,KPB:number,Gaji:number,total:number,count:number};
+type Report={review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
 const stages=[['review','Menunggu pemeriksaan'],['director','Menunggu persetujuan Direktur'],['ready','Siap dicairkan']] as const;
 
 export default function Disbursement(){
@@ -27,7 +27,8 @@ export default function Disbursement(){
     if(!res.ok)throw Error();
     const data=await res.json();
     if(!stages.every(([key])=>Number.isFinite(data[key]?.total)&&Array.isArray(data[key].items)))throw Error();
-    if(!controller.signal.aborted){setReport(data);setFailed(false);}
+    if(!controller.signal.aborted){setReport(data);setFailed(false);
+     window.dispatchEvent(new CustomEvent('yg-payout-queue',{detail:data.ready.items.filter((i:Entry)=>i.kind==='Gaji').map((i:Entry)=>'payroll-'+i.id)}));}
    }catch{
     if(!controller.signal.aborted){setReport(null);setFailed(true);}
    }finally{busy=false;}
@@ -39,8 +40,6 @@ export default function Disbursement(){
   return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
  },[home]);
  if(!home)return null;
- if(report&&report.total===0&&report.verify===0&&stages.every(([k])=>report[k].items.length===0&&report[k].count===0&&report[k].total===0))
-  return <div style={{fontSize:13,margin:'4px auto',width:'96%',maxWidth:1200,color:'#215648'}}>Tidak ada antrean pencairan UM dan KPB · <a href="/finance/advances">Lihat pengajuan</a></div>;
  return <section aria-label="Kebutuhan Pencairan Dana" className="yg-pay">
   <style>{`
    .yg-pay{margin:8px auto;width:96%;max-width:1200px;color:#173f35;font-size:13px;line-height:1.35}
@@ -59,25 +58,31 @@ export default function Disbursement(){
   `}</style>
   {!report?<span>{failed?'Data pencairan belum tersedia. Sistem akan mencoba lagi.':'Memeriksa pengajuan dan mutasi bank…'}</span>:<>
    <div className="yg-pay-grid">
-    <button type="button" aria-expanded={open==='all'} onClick={()=>toggle('all')}><span>Total pencairan UM + KPB<strong>{money(report.total)}</strong></span><span aria-hidden="true">{open==='all'?'−':'+'}</span></button>
+    <button type="button" aria-expanded={open==='all'} onClick={()=>toggle('all')}><span>Total UM + KPB + Gaji<strong>{money(report.total)}</strong></span><span aria-hidden="true">{open==='all'?'−':'+'}</span></button>
     {stages.map(([key,title])=><button type="button" key={key} aria-expanded={open===key} onClick={()=>toggle(key)}>
      <span>{title} ({report[key].count})<strong>{money(report[key].total)}</strong>
      {report.total>0&&<span className="yg-mini-bar" aria-hidden="true"><i style={{width:Math.min(100,Math.max(0,report[key].total/report.total*100))+'%'}}/></span>}</span><span aria-hidden="true">{open===key?'−':'+'}</span>
     </button>)}
    </div>
+   <div style={{display:'flex',flexWrap:'wrap',gap:'4px 18px',padding:'7px 10px',background:'#f4f8f6'}}>
+    <span>Siap cair · UM {money(report.ready.UM)} · KPB {money(report.ready.KPB)} · Gaji {money(report.ready.Gaji)}</span>
+    {report.balance!=null&&report.projected!=null?<><span>Saldo dua rekening {money(report.balance)}</span>
+     <b style={{color:report.projected<0?'#9a301d':'#164c3c'}}>Proyeksi setelah pencairan {money(report.projected)}</b>
+     <small>Saldo register · Bintaro {report.asOf} · Pekanbaru {report.pkuDate} · Hanya dikurangi dana siap cair</small></>:<span>Proyeksi menunggu saldo kedua rekening.</span>}
+   </div>
    {open&&<div className="yg-pay-list">
     {stages.filter(([key])=>open==='all'||open===key).map(([key,title])=>{
      const stage=report[key];
      return <div key={key}>
-      <div style={{padding:'6px 0'}}><b>{title}</b> · UM {money(stage.UM)} · KPB {money(stage.KPB)}</div>
+      <div style={{padding:'6px 0'}}><b>{title}</b> · UM {money(stage.UM)} · KPB {money(stage.KPB)} · Gaji {money(stage.Gaji)}</div>
       {!stage.items.length&&<p>Tidak ada pengajuan pada tahap ini.</p>}
-      {stage.items.map(item=><a key={item.kind+item.id} href={item.kind==='UM'?'/finance/advances?view=um&id='+encodeURIComponent(item.id):'/finance/advances/claims/'+encodeURIComponent(item.id)+'#rincian'}>
-       <span><b>{item.kind} {item.number||'Lihat pengajuan'}</b> · {item.name} {item.title&&' · '+item.title}</span>
+      {stage.items.map(item=><a key={item.kind+item.id} href={item.kind==='Gaji'?'/finance/payroll?id='+encodeURIComponent(item.id):item.kind==='UM'?'/finance/advances?view=um&id='+encodeURIComponent(item.id):'/finance/advances/claims/'+encodeURIComponent(item.id)+'#rincian'}>
+       <span><b>{item.kind} {item.number||'Lihat pengajuan'}</b>{item.name&&' · '+item.name} {item.title&&' · '+item.title}</span>
        <strong>{money(item.amount)} ↗</strong>
       </a>)}
      </div>;
     })}
-    <small>Mutasi Mandiri hingga {report.asOf}</small>
+
    </div>}
    {!!report.verify&&<p role="alert">{report.verify} pengajuan di luar total perlu dicocokkan sebelum pembayaran.</p>}
   </>}
