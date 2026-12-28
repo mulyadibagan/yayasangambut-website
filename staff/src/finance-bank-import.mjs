@@ -1,3 +1,4 @@
+import {collectivePayroll} from './payroll-archive.mjs';
 import {projectDocumentSummary} from './project-document-count.mjs';
 import {projectTieout,projectPostingWindow} from './project-tieout.mjs';
 import {dayunFunds} from './fund-advance.mjs';
@@ -237,7 +238,9 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    queue.verify+=blocked.size;
    if(!analysis){
     const last=JSON.parse(statement.results[0]?.setting_value||'{}').rows?.at(-1);
-    return response({...payoutSummary(queue,salaries.results,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
+    const collective=await collectivePayroll(env);
+    const pending=salaries.results.filter(r=>!collective.some(c=>c.id===r.id&&c.amount===r.total&&!r.realized));
+    return response({collective,...payoutSummary(queue,pending,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
      asOf:closing.asOf||history.to,pkuDate:last?.date});
    }
    const key=new URL(req.url).searchParams.get('project');
