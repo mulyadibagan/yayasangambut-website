@@ -88,7 +88,7 @@ export default function UnifiedBank(){
  const amountText=query.trim().replace(/^rp\s*/i,'');
  const nominal=/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(amountText)
   ?Math.round(Number(amountText.replace(/\./g,'').replace(',','.'))*100):NaN;
- const match=(r:Row)=>[r.id,r.reference,r.description,r.source,...r.projects].join(' ').toLowerCase().includes(query.trim().toLowerCase())||
+ const match=(r:Row)=>[r.id,r.reference,r.description,r.source,...(r.review?.journals||[]),...r.projects].join(' ').toLowerCase().includes(query.trim().toLowerCase())||
   (nominal>0&&(r.incoming===nominal||r.outgoing===nominal));
  const scope=period.filter(r=>tab!=='TR'||r.pair);
  const queued=scope.filter(r=>!r.review?.checked).length;
@@ -107,11 +107,20 @@ export default function UnifiedBank(){
   (!project||r.projects.includes(project))&&(!status||(status==='ok')===(r.status==='Cocok dengan jurnal'))&&
   (!kind||(kind==='in'?r.incoming:r.outgoing))&&(match(r)||!!(both&&other(r)&&match(other(r)!))));
  const invalid=!!end&&start>end;
+ // Paging only changes the viewport. CSV uses all matches, including both legs of paired transfers.
+ const exportRows=rows.flatMap(r=>{
+  const peer=both&&r.pair?other(r):undefined;
+  return peer?[r,peer]:[r];
+ });
+ const exportIds=new Set(exportRows.map(r=>r.id));
+ const exportConflict=exportIds.size!==exportRows.length||rows.some(r=>both&&r.pair&&!other(r));
+ const canExport=!invalid&&!exportConflict&&exportRows.length>0;
  function csv(){
+  if(!canExport)return;
   const cell=(v:unknown)=>'"'+String(v??'').replace(/^([\s]*[=+@-])/,"'$1").replace(/"/g,'""')+'"';
   // The API preserves statement order within each account. Expand transfer pairs before sorting.
   const sequence=new Map(data.map((r,i)=>[r,i] as const));
-  const exported=rows.flatMap(r=>both&&r.pair?[r,other(r)!]:[r]).sort((a,b)=>
+  const exported=exportRows.slice().sort((a,b)=>
    b.date.localeCompare(a.date)||b.time.localeCompare(a.time)||sequence.get(b)!-sequence.get(a)!);
   const lines=[['Tanggal','Jam','Rekening','ID','Referensi','Uraian','Proyek','Masuk','Keluar','Saldo rekening','Pasangan','Jurnal','Status','Telaah 24 Des 2026','Hasil otomatis','Alokasi kas'],...exported.map(r=>[r.date,r.time,names[r.account],r.id,r.reference,r.description,r.projects.join(', '),r.incoming/100,r.outgoing/100,r.balance/100,r.pair,r.review?.journals?.join(' | ')||r.source,r.status,r.review?.support||'',r.review?.status||'',r.allocations?.map(([p,n])=>p+' '+n/100).join(' | ')||''])];
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.map(l=>l.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='Mandiri-'+tab+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -153,7 +162,10 @@ export default function UnifiedBank(){
  <select aria-label="Tahun" value={year} onChange={e=>calendar(e.target.value,e.target.value?month:'')}><option value="">Semua tahun</option>{years.map(y=><option key={y}>{y}</option>)}</select>
  <select aria-label="Bulan" value={month} onChange={e=>calendar(year||years[0],e.target.value)}><option value="">Semua bulan</option>{Array.from({length:12},(_,i)=><option key={i} value={String(i+1).padStart(2,'0')}>{new Date(2026,i,1).toLocaleDateString('id-ID',{month:'long'})}</option>)}</select>
   <input type="search" aria-label="Cari mutasi" placeholder="Cari nominal, uraian, referensi atau jurnal" value={query} onChange={e=>search(e.target.value)}/>
- <button type="button" onClick={reset}>Atur ulang</button></nav>
+ <button type="button" onClick={reset}>Atur ulang</button>
+ <button type="button" onClick={csv} disabled={!canExport}>Ekspor CSV ({canExport?exportRows.length:0} baris)</button></nav>
+ {exportConflict&&<p role="alert">Ekspor dihentikan. Periksa ID ganda atau pasangan transfer yang belum lengkap.</p>}
+ {canExport&&exportRows.length!==rows.length&&<p>Transfer internal tampil sekali. CSV mencantumkan kedua rekening, masing-masing satu baris.</p>}
  <details open={proof?true:undefined}><summary>Filter lanjutan, bukti dan rekonsiliasi</summary>
   <p>Selisih saldo terakhir terhadap buku besar · {accounts.map(a=>names[a]+' '+(checks[a]==null?'belum terverifikasi':money(checks[a] as number))).join(' · ')}</p>
  <p aria-live="polite">Bukti transaksi · {checked} dari {scope.length} diperiksa · {passed} lengkap · {countState('waiting')} menunggu rekening koran · {countState('admin')} selisih administratif · {countState('pending')} perlu diperiksa · {queued} mengantre</p>
@@ -176,7 +188,7 @@ export default function UnifiedBank(){
   <select aria-label="Proyek" value={project} onChange={e=>pick(e.target.value)}><option value="">Semua proyek</option>{Array.from(new Set(base.flatMap(r=>r.projects))).sort().map(p=><option key={p}>{p}</option>)}</select>
  {tab!=='TR'&&<select aria-label="Arus" value={kind} onChange={e=>type(e.target.value)}><option value="">Semua arus</option><option value="in">Masuk</option><option value="out">Keluar</option></select>}
  <select aria-label="Jurnal" value={status} onChange={e=>check(e.target.value)}><option value="">Semua status</option><option value="ok">Cocok</option><option value="review">Periksa</option></select></nav>
-  <nav><button type="button" onClick={()=>reload(v=>v+1)}>Perbarui</button><button type="button" onClick={csv}>CSV Excel · satu baris per mutasi bank</button>
+  <nav><button type="button" onClick={()=>reload(v=>v+1)}>Perbarui</button>
  <a href="/finance/bank#import-btr">Impor Bintaro</a><a href="/finance/journal/pekanbaru">Impor Pekanbaru & pasangkan transfer</a><a href="/finance/journal?view=buku-besar">Buku besar</a><a href="/finance/closing-2026#rincian-project">Kas proyek</a></nav>
  </details>
   {invalid?<p>Periksa rentang tanggal.</p>:<>
