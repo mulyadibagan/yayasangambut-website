@@ -1,3 +1,4 @@
+import {notifyPayrollSubmission} from './payroll-submission.mjs';
 import {financeScreen} from './finance-screen.mjs';
 import {scanEvidence} from './bank-evidence.mjs';
 import {financeEntry,financeOrigin,financeReferrerPolicy} from './finance-sso.mjs';
@@ -465,6 +466,7 @@ export default {async scheduled(event,env,ctx){
     return;
   }
   ctx.waitUntil(scanEvidence(env).catch(()=>console.warn('Bank evidence scan unavailable')));
+  ctx.waitUntil(notifyPayrollSubmission(env));
   ctx.waitUntil(resumeReceiptJobs(env));
   ctx.waitUntil(postApproved(env,install,bookInputs,null,event.scheduledTime).catch(()=>console.warn("PJUM Director: retry scheduled")));
   ctx.waitUntil(runDeadlines(env,event.scheduledTime,install,bookInputs).finally(()=>sendPjumReviewEmails(env)));
@@ -481,4 +483,3 @@ export default {async scheduled(event,env,ctx){
   }
   if(!new URL(req.url).pathname.startsWith('/media/'))out.headers.set('Cache-Control','no-store');return out;
 }};
-

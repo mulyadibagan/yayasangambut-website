@@ -1,3 +1,4 @@
+import {notifyPayrollSubmission} from './payroll-submission.mjs';
 import {payrollTaxProfiles,savePayrollTaxProfile} from './payroll-tax-profile.mjs';
 import {staffBank,saveStaffBank} from './payroll-staff-bank.mjs';
 import {staffTerms,saveStaffTerm,staffTermsPage} from './payroll-staff.mjs';
@@ -252,6 +253,7 @@ export async function payrollRoute(req,env,u,ctx){
    snapshot.document={filename:document.filename,sha256:document.sha256};
   }
   await mutate(env,[statement,eventStatement(env,id,event,u,kind,snapshot),...(action==='approve'?[q(env,'INSERT INTO yg_payroll_documents(request_id,approval_event,object_key,filename,sha256,size,created_at) SELECT id,?,?,?,?,?,? FROM yg_payroll_requests WHERE id=? AND last_event=?',event,document.object_key,document.filename,document.sha256,document.size,at,id,event),payrollNotificationStatement(env,row,event,at,document)]:[])]);
+  if(action==='submit'&&ctx&&payrollOperator(u,env))ctx.waitUntil(notifyPayrollSubmission(env,id));
   if(action==='approve'&&ctx)ctx.waitUntil(sendPayrollNotifications(env,id));
   return Response.json(await detail(env,id));
  }
