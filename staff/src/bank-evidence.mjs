@@ -663,11 +663,11 @@ export function displayEvidence(row,source,result){
  return {...result,hits,errors,repaired:true};
 }
 
-export function evidenceState({ok,checked,statement,receipt,confirmed,support,issue,reading}){
+export function evidenceState({ok,checked,statement,receipt,confirmed,support,issue,reading,reviewed}){
  if(!checked)return 'queue';
  if(!ok)return 'pending';
  if(issue)return 'admin';
- if(!statement&&(receipt||reading))return 'waiting';
+ if(!statement&&(receipt||reading||(reviewed&&support)))return 'waiting';
  if(statement&&(confirmed||support))return 'complete';
  return 'pending';
 }
@@ -700,7 +700,7 @@ export async function attachReviews(env,report,owner,bankRows=new Map()){
   const issue=source?.matched?source.adminIssue:undefined;
   const reading=r.account==='PKU'&&r.source===t.source&&!!r.source&&clean(r.description)===clean(t.description)&&
    !result.errors?.length&&result.hits?.filter(h=>matchedText(h.reading)).length===1;
-  const state=evidenceState({ok,checked:t.checked,statement,receipt,confirmed,support,issue,reading});
+  const state=evidenceState({ok,checked:t.checked,statement,receipt,confirmed,support,issue,reading,reviewed});
   r.review={state,issue,status:result.errors?.length?'Pencarian belum lengkap':(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
    confirmed,statement,monthly,partial,reviewed,receipt,support,journals,candidateCount:result.candidateCount??result.hits?.length??0,
    recheck:!!(t.checked&&!confirmed&&!result.verified&&!receipt&&!(t.reviewVersion>=2)),hits:owner?result.hits:undefined};

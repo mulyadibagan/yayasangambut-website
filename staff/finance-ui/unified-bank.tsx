@@ -99,7 +99,7 @@ export default function UnifiedBank(){
  const passed=scope.filter(settled).length;
  const priority=(r:Row)=>category(r)==='pending'&&
   (!!r.review.errors?.length||/belum cocok|referensi|kode proyek|berubah|belum lengkap/i.test(r.review.status)||r.status!=='Cocok dengan jurnal'||checks[r.account]!==0);
- const uncovered=(r:Row)=>!r.review?.statement&&!r.review?.receipt&&!r.review?.reviewed;
+ const uncovered=(r:Row)=>category(r)!=="waiting"&&!r.review?.statement&&!r.review?.receipt&&!r.review?.reviewed;
  const fits=(r:Row)=>Object.prototype.hasOwnProperty.call(states,proof)?category(r)===proof:proof==='manual'?!!r.review?.support:proof==='uncovered'?uncovered(r):proof==='priority'?priority(r):proof==='queue'?!r.review?.checked:!!r.review&&(proof==='new'||(!!r.review.checked&&(proof==='done')===settled(r)));
  const visible=sorted.filter(r=>r.date>=start&&(!end||r.date<=end)&&(tab!=='TR'||r.pair));
  const rows=visible.filter(r=>
@@ -236,7 +236,7 @@ export default function UnifiedBank(){
  {peer&&<p>Transfer {money(r.outgoing)} · {peer.reference} · Saldo penerima {money(peer.balance)}</p>}
  <strong>{states[category(r)]}</strong>
  {r.review?.issue&&<p>{r.review.issue}</p>}
- {category(r)==='waiting'&&<p>Struk ditemukan. Cocokkan dengan rekening koran saat tersedia.</p>}
+ {category(r)==='waiting'&&<p>{r.review?.reviewed&&r.review?.support?'Bukti manual lengkap.':'Struk ditemukan.'} Cocokkan dengan rekening koran saat tersedia.</p>}
  {r.review?.checked&&<small>Hasil otomatis tersimpan</small>}<Evidence item={r.review}/>{peer?.review&&<><small>Rekening penerima</small><Evidence item={peer.review}/></>}<a href={r.account==='BTR'?'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+r.id:'/finance/journal/pekanbaru#'+(r.source||'')}>{r.status}{r.evidence!=null?' · '+r.evidence+' bukti':''}</a>{r.source&&<div>{r.source}</div>}{peer&&<a href={peer.account==='PKU'?'/finance/journal/pekanbaru#'+peer.source:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+peer.id}>Sisi penerima</a>}{canInspect&&<Inspect id={r.id}/>}
  <p><a href="/finance/journal?view=buku-besar">Buku besar</a> · <a href="/finance/#kas-proyek">Kas proyek</a></p>
  </td></tr>}</Fragment>})}</tbody></table></article></>}
