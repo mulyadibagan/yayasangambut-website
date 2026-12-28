@@ -318,3 +318,15 @@ test('Director draft submitted by Finance can be approved once after print revie
  for(const table of ['requests','documents','notifications'])assert.equal(db.prepare('SELECT COUNT(*) n FROM yg_payroll_'+table).get().n,1);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM yg_payroll_payments').get().n,0);
 });
+
+test('seven recipients fit a cover sheet and annex with Finance submission identity',async()=>{
+ const {payrollPdf}=await import('../src/payroll-pdf.mjs');
+ const {payrollPrint}=await import('../src/payroll-print.mjs');
+ const items=Array.from({length:7},(_,n)=>({...sample.items[0],name:'Penerima '+n,net:5400000,remarks:'Keterangan untuk lampiran gaji.'}));
+ const row={...sample,items,total:37800000,form_meta:{number:'UJI',applicant:'Finance'},creator_email:'creator@example.org',submission_actor:'finance@example.org',status:'submitted',submitted_at:'2026-12-28',created_at:'2026-12-10'};
+ const html=payrollPrint(row);
+ assert.match(html,/finance@example.org/);
+ assert.doesNotMatch(html,/creator@example.org/);
+ assert.match(html,/Rincian penghasilan dan potongan/);
+ assert.equal((await PDFDocument.load(await payrollPdf(row))).getPageCount(),2);
+});
