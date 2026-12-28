@@ -38,7 +38,14 @@ async function body(req,limit=150000){const reader=req.body?.getReader();if(!rea
 async function input(req){try{const value=JSON.parse(new TextDecoder().decode(await body(req)));if(!value||typeof value!=='object'||Array.isArray(value))fail(400,'Data tidak valid.');return value;}catch(e){if(e.status)throw e;fail(400,'Data tidak valid.');}}
 const serialize=r=>({...r,status:r.cancelled_at?'cancelled':r.status,items:JSON.parse(r.items),form_meta:JSON.parse(r.form_meta||'{}')});
 async function read(env,id){const r=await q(env,'SELECT * FROM yg_payroll_requests WHERE id=?',id).first();if(!r)fail(404,'Pengajuan tidak ditemukan.');return r;}
-async function detail(env,id){const notification=await payrollNotificationStatus(env,id),document=await q(env,'SELECT filename,sha256,size,created_at FROM yg_payroll_documents WHERE request_id=?',id).first();const row=await read(env,id),payments=(await q(env,'SELECT * FROM yg_payroll_payments WHERE request_id=? ORDER BY paid_date,created_at',id).all()).results.map(p=>({...p,allocations:JSON.parse(p.allocations),proof_ids:JSON.parse(p.proof_ids)})),paid=payments.reduce((s,p)=>s+p.amount,0);return {...serialize(row),document,notification,payments,paid,remaining:row.total-paid,payment_status:paid===row.total?'paid':paid?'partial':'unpaid',files:(await q(env,'SELECT id,filename,mime,size,purpose,actor_email,created_at FROM yg_payroll_files WHERE request_id=? ORDER BY created_at,id',id).all()).results,events:(await q(env,'SELECT id,actor_email,action,version,created_at,snapshot FROM yg_payroll_events WHERE request_id=? ORDER BY version',id).all()).results.map(e=>({...e,snapshot:JSON.parse(e.snapshot)}))};}
+async function submissionActor(env,row){
+ if(row.status!=='submitted')return null;
+ const event=await q(env,"SELECT actor_email,snapshot FROM yg_payroll_events WHERE request_id=? AND id=? AND version=? AND action='submitted'",row.id,row.last_event,row.version).first();
+ const email=event?.actor_email?.trim().toLowerCase();
+ if(!email || JSON.parse(event.snapshot).submitted_by?.trim().toLowerCase()!==email)return null;
+ return email;
+}
+async function detail(env,id){const notification=await payrollNotificationStatus(env,id),document=await q(env,'SELECT filename,sha256,size,created_at FROM yg_payroll_documents WHERE request_id=?',id).first();const row=await read(env,id),payments=(await q(env,'SELECT * FROM yg_payroll_payments WHERE request_id=? ORDER BY paid_date,created_at',id).all()).results.map(p=>({...p,allocations:JSON.parse(p.allocations),proof_ids:JSON.parse(p.proof_ids)})),paid=payments.reduce((s,p)=>s+p.amount,0);return {...serialize(row),submission_actor:await submissionActor(env,row),document,notification,payments,paid,remaining:row.total-paid,payment_status:paid===row.total?'paid':paid?'partial':'unpaid',files:(await q(env,'SELECT id,filename,mime,size,purpose,actor_email,created_at FROM yg_payroll_files WHERE request_id=? ORDER BY created_at,id',id).all()).results,events:(await q(env,'SELECT id,actor_email,action,version,created_at,snapshot FROM yg_payroll_events WHERE request_id=? ORDER BY version',id).all()).results.map(e=>({...e,snapshot:JSON.parse(e.snapshot)}))};}
 async function formMeta(env,u,input,data,id,old={}){
  if(!input)return old;
  const meta={number:text(input.number||old.number||'GJ-'+id.slice(0,8).toUpperCase()+'/YG-Bnd/'+data.period.slice(5)+'/'+data.period.slice(0,4),100,true),date:validDate(input.date),applicant:text(input.applicant,160,true),title:text(input.title,160,true),purpose:text(input.purpose,500,true),place:text(input.place||'',160),adjustment_note:text(input.adjustment_note||'',2000)};
@@ -226,16 +233,17 @@ export async function payrollRoute(req,env,u,ctx){
   }else{
    if(action==='submit'){editable(u,env,row);payrollInput(serialize(row));}
    else {if(!financeOwner(u))fail(403,'Hanya Direktur yang dapat menyetujui atau mengembalikan.');if(row.status!=='submitted')fail(409,'Hanya pengajuan yang sudah diajukan dapat ditinjau.');}
-   let evidence=null;
+   let evidence=null;const submitter=await submissionActor(env,row);
    if(action==='approve'){
-    if(row.creator===u.id||row.creator_email?.toLowerCase()===u.email?.toLowerCase())fail(409,'Pemisahan tugas: Direktur tidak dapat menyetujui pengajuan yang dibuat sendiri. Pengajuan untuk persetujuan Direktur harus disiapkan Finance.');
+    if(!submitter||!u.email)fail(409,'Identitas pengaju belum terverifikasi.');
+    if(submitter===u.email.trim().toLowerCase())fail(409,'Direktur tidak dapat menyetujui pengajuan yang diajukan sendiri.');
     if(data.review_confirmed!==true||typeof data.review_token!=='string')fail(409,'Buka Review formulir dan hasil cetak, lalu konfirmasikan pemeriksaan sebelum menyetujui.');
     evidence=await q(env,'SELECT * FROM yg_payroll_reviews WHERE token=? AND request_id=? AND actor_email=? AND version=?',data.review_token,id,u.email,row.version).first();
     if(!evidence?.print_opened_at)fail(409,'Buka hasil cetak dari halaman review terlebih dahulu. Jika formulir berubah, review ulang versi terbaru.');
    }
    const note=text(data.note||'',4000,action==='return'),status={submit:'submitted',approve:'approved',return:'returned'}[action];kind=status;
    const files=(await q(env,'SELECT id,filename,size FROM yg_payroll_files WHERE request_id=? ORDER BY id',id).all()).results;
-   snapshot={...serialize(row),status,review_note:note,files,review_evidence:evidence,self_approved:action==='approve'&&row.creator===u.id,submitted_by:action==='submit'?u.email:null};
+   snapshot={...serialize(row),status,review_note:note,files,review_evidence:evidence,self_approved:false,submitted_by:action==='submit'?u.email:submitter};
    statement=q(env,'UPDATE yg_payroll_requests SET status=?,review_note=?,submitted_at=?,reviewed_at=?,reviewer_email=?,version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?',status,note,action==='submit'?at:row.submitted_at,action==='submit'?null:at,action==='submit'?null:u.email,event,at,id,row.version);
   }
   if(action==='approve'){
