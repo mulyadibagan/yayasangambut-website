@@ -66,3 +66,14 @@ test('payroll only counts outstanding approved amounts against both accounts',()
  assert.equal(mixed.ready.total,43000100);
  assert.equal(mixed.projected,-42999980);
 });
+
+test('prior payroll and bank candidates are separate from payable sums',()=>{
+ const rows=['2026-10','2026-11','2026-12'].map(period=>({id:period,period,total:100,realized:0,status:'approved'}));
+ const make=bank=>payoutSummary(run([claim]),rows,900,100,bank,'2026-12-21');
+ const summary=make([]);
+ assert.deepEqual([summary.total,summary.projected,summary.payrollReview.length],[200,800,2]);
+ const review=make([{date:'2026-12-28',project:'Gaji staf',credit:0,debit:10000}]);
+ assert.equal(review.payrollReview.length,3);
+ assert.equal(review.ready.Gaji,0);
+ assert.equal(review.projected,900);
+});
