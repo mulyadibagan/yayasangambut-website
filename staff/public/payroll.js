@@ -4,7 +4,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 
 const money=n=>n===null?'Perlu rekonsiliasi':new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
 
-const labels={draft:'Draf',submitted:'Diajukan',returned:'Dikembalikan',approved:'Disetujui',cancelled:'Dibatalkan'};
+const labels={paid:'Lunas',draft:'Draf',submitted:'Diajukan',returned:'Dikembalikan',approved:'Disetujui',cancelled:'Dibatalkan'};
 
 const month=p=>new Date(p+'-01T12:00:00').toLocaleDateString('id-ID',{month:'long',year:'numeric'});
 
@@ -12,7 +12,7 @@ const date=s=>new Date(s).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WI
 
 let user,current=null,requests=[],busy=false,dirty=false,paymentDirty=false,previewMode=false,defaults=null,paymentToken=crypto.randomUUID(),bankData=null;
 
-const paymentForm=$('#payment-form'),localToday=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),staffId=i=>i.staff_id||'staff:'+i.name.trim().toLowerCase().replace(/\s+/g,'-');
+const paymentForm=$('#payment-form'),localToday=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
 
 const editable=()=>!previewMode&&(user?.operator||user?.director)&&(!current||['draft','returned'].includes(current.status)&&(user.operator||current.creator_email===user.email));
 
@@ -26,7 +26,7 @@ async function run(fn){if(busy)return;lock(true);notice('');try{await fn();}catc
 
 function badge(status){return '<span class="badge" data-status="'+status+'">'+labels[status]+'</span>';}
 
-function list(){ $('#requests').innerHTML=requests.length?requests.map(r=>'<button type="button" class="request" data-id="'+r.id+'" aria-current="'+(current?.id===r.id)+'"><strong>'+month(r.period)+'</strong><small>'+money(r.total)+'</small>'+badge(r.status)+'</button>').join(''):'<p class="muted">Belum ada pengajuan gaji.</p>'; }
+function list(){ $('#requests').innerHTML=requests.length?requests.map(r=>'<button type="button" class="request" data-id="'+r.id+'" aria-current="'+(current?.id===r.id)+'"><strong>'+month(r.period)+'</strong><small>'+money(r.total)+'</small>'+badge(r.settled?'paid':r.status)+'</button>').join(''):'<p class="muted">Belum ada pengajuan gaji.</p>'; }
 
 async function loadList(){const data=await api();user=data.user;requests=data.requests;$('#account').textContent=user.name+' · '+(user.director?'Direktur':'Finance');$('#finance-home').hidden=!user.director;$('#new-request').hidden=!(user.operator||user.director);$('#new-request').textContent='＋ Pengajuan baru';$('#preview-request').hidden=!(user.operator||user.director);$('#empty').textContent=requests.length?'Pilih pengajuan untuk melihat rincian.':'Menunggu pengajuan dari Finance. Anda dapat melihat form melalui tombol di atas.';list();}
 
@@ -50,7 +50,9 @@ function render(r){
 
  current=r;if(r)previewMode=false;dirty=false;paymentDirty=false;$('#empty').hidden=true;form.hidden=false;const edit=editable(),preview=!r&&previewMode;
 
- $('#detail-title').textContent=r?'Gaji '+month(r.period):'Pengajuan baru';$('#status').textContent=labels[r?.status||'draft'];$('#status').dataset.status=r?.status||'draft';$('#request-meta').textContent=r?'Dibuat oleh '+r.creator_email+' · '+date(r.created_at):'Draf dapat diperiksa dan dilengkapi sebelum diajukan.';
+ $('#detail-title').textContent=r?'Gaji '+month(r.period):'Pengajuan baru';const settled=r?.status==='approved'&&r.payment_status==='paid';
+ const listed=requests.find(x=>x.id===r?.id);if(listed)listed.settled=settled;
+ $('#status').textContent=settled?'Lunas':labels[r?.status||'draft'];$('#status').dataset.status=r?.status||'draft';$('#request-meta').textContent=r?'Dibuat oleh '+r.creator_email+' · '+date(r.created_at):'Draf dapat diperiksa dan dilengkapi sebelum diajukan.';
 
  if(preview){$('#detail-title').textContent='Form pengajuan gaji';$('#status').textContent='Pratinjau';$('#request-meta').textContent='Ini formulir yang digunakan Finance. Tampilan ini tidak membuat pengajuan atau mengubah data. Gunakan Pengajuan baru untuk membuat draf. Pratinjau ini menampilkan form Finance.';}
 
@@ -71,17 +73,17 @@ function render(r){
 
  $('#files').innerHTML=r?.files?.some(f=>f.purpose!=='payment')?r.files.filter(f=>f.purpose!=='payment').map(f=>'<div class="file"><a href="'+base+'/'+r.id+'/files/'+f.id+'">'+esc(f.filename)+'</a><small>'+Math.ceil(f.size/1024)+' KB · '+esc(f.actor_email)+'</small></div>').join(''):'<p class="muted">Belum ada dokumen pendukung.</p>';
 
- const submitted=r?.status==='submitted';
+ const showSummary=r?.status==='submitted'||r?.status==='approved';
  const reviewer=r?.events?.filter(e=>e.action==='submitted'&&e.version===r.version).at(-1)?.actor_email?.trim().toLowerCase();
- form.classList.toggle('salary-review',submitted);
+ form.classList.toggle('salary-review',showSummary);
  const summary=$('#salary-summary');
- summary.hidden=!submitted;
+ summary.hidden=!showSummary;
  summary.replaceChildren();
- if(submitted){
+ if(showSummary){
   $('#request-meta').textContent='Pembuat draf · '+r.creator_email+' · '+date(r.created_at);
-  summary.innerHTML=`<div class="salary-head"><div>Pengaju · ${esc(r.submission_actor||'Belum terverifikasi')}<br><small>${date(r.submitted_at)} · Versi ${r.version}</small></div><div>${r.items.length} penerima<strong>${money(r.total)}</strong></div></div>
+  summary.innerHTML=`<div class="salary-head"><div>Pengaju · ${esc(r.submission_actor||r.events?.filter(e=>e.action==='submitted').at(-1)?.actor_email||r.form_meta?.applicant||'—')}<br><small>${date(r.submitted_at)} · Versi ${r.version}</small></div><div>${r.items.length} penerima<strong>${money(r.total)}</strong></div></div>
    <div class="report-scroll"><table class="report-table"><thead><tr><th>Penerima dan rincian</th><th>Gaji pokok</th><th>Tambahan</th><th>Potongan</th><th>Bersih</th></tr></thead>
-   <tbody>${r.items.map(i=>`<tr><th><details><summary>${esc(i.name)}</summary><p>${esc(i.bank)} · ${esc(i.account)}<br>a.n. ${esc(i.account_name)}<br>${esc([i.program,i.budget_code,i.description,i.remarks].filter(Boolean).join(' · '))}</p></details></th><td>${money(i.base)}</td><td>${money(i.allowance)}</td><td>${money(i.deduction)}</td><td><b>${money(i.net)}</b></td></tr>`).join('')}</tbody></table></div>
+   <tbody>${r.items.map(i=>`<tr><th><details><summary>${esc(i.name)}</summary><p>${esc(i.bank)} · ${esc(i.account)}<br>a.n. ${esc(i.account_name)}<br>${esc([i.program,i.budget_code,i.description,i.remarks].filter(Boolean).join(' · '))}</p></details></th><td>${money(i.base)}</td><td>${money(i.allowance)}</td><td>${money(i.deduction)}</td><td><b>${money(i.net)}</b>${settled?'<br><small>Lunas</small>':''}</td></tr>`).join('')}</tbody></table></div>
    ${r.form_meta?.adjustment_note?'<p>Penyesuaian · '+esc(r.form_meta.adjustment_note)+'</p>':''}${r.notes?'<details><summary>Catatan internal · tidak dicetak</summary><p>'+esc(r.notes)+'</p></details>':''}`;
  }
  const review=user.director&&r?.status==='submitted';$('#review-controls').hidden=!review;$('#approve').hidden=!review||!r.submission_actor||r.submission_actor!==reviewer||reviewer===user.email.trim().toLowerCase();$('#return').hidden=!review;$('#director-note').value='';$('#print').hidden=!r&&!preview;$('#print').textContent=r?'Cetak':'Pratinjau cetak';
@@ -96,7 +98,7 @@ function render(r){
  $('#email-result').textContent=notification?notification.status==='cancelled'?'Dihentikan karena pengajuan dibatalkan.':notification.status==='sent'?'Terkirim dan terverifikasi · '+date(notification.sent_at):notification.status==='failed'?'Belum terkonfirmasi setelah beberapa percobaan. '+notification.error:notification.status==='sending'?'Sedang mengirim email.':'Email dalam antrean pemeriksaan otomatis. '+(notification.error||''):'';
  const actions={cancelled:'Pengajuan dibatalkan',created:'Draf dibuat',updated:'Draf diperbarui',attached:'Dokumen dilampirkan',submitted:'Diajukan kepada Direktur',returned:'Dikembalikan untuk diperbaiki',approved:'Disetujui Direktur',paid:'Pembayaran dicatat'};
 
- $('#events').innerHTML=(r?.events||[]).map(e=>'<div class="event"><strong>'+actions[e.action]+(e.snapshot.self_approved?' (pengajuan sendiri)':'')+'</strong><br><small>'+esc(e.actor_email)+' · '+date(e.created_at)+' · Versi '+e.version+'</small>'+(e.snapshot.reason?'<p>'+esc(e.snapshot.reason)+'</p>':'')+(e.snapshot.review_note?'<p>'+esc(e.snapshot.review_note)+'</p>':'')+'</div>').join('');$('#history').hidden=!r;renderPayments();list();lock(busy);
+ $('#events').innerHTML=(r?.events||[]).map(e=>'<div class="event"><strong>'+actions[e.action]+(e.snapshot.self_approved?' (pengajuan sendiri)':'')+'</strong><br><small>'+esc(e.actor_email)+' · '+date(e.created_at)+' · Versi '+e.version+'</small>'+(e.snapshot.reason?'<p>'+esc(e.snapshot.reason)+'</p>':'')+(e.snapshot.review_note?'<p>'+esc(e.snapshot.review_note)+'</p>':'')+'</div>').join('');$('#history').hidden=!r;form.querySelector('.footnote')?.toggleAttribute('hidden',settled);renderPayments();list();lock(busy);
 
 }
 
@@ -148,26 +150,22 @@ function renderPayments(){
  if(!r||r.status!=='approved')return;
 
  const withdrawals=r.withdrawals||[];
- const transferStatus=r.payment_status==='paid'?'Lunas':r.payment_status==='partial'?'Dibayar sebagian':'Belum ada bukti pembayaran per staf';
+ const transferStatus=r.payment_status==='paid'?'Lunas':r.payment_status==='partial'?'Dibayar sebagian':'Menunggu pencairan kolektif';
  $('#payment-summary').textContent=transferStatus+' · Pembayaran tercatat '+money(r.paid||0)+' · Sisa '+money(r.remaining??r.total);
  if(r.archiveLocked){
   const box=$('#payment-summary'),c=r.collective;
-  box.textContent=c?'Penarikan kolektif · '+money(c.amount)+' · '+c.date+' · Cek '+c.check+' · ':'Jurnal penarikan perlu diperiksa. Pencairan ulang dikunci.';
+  box.textContent=c?'Lunas · Pencairan kolektif · '+money(c.amount)+' · '+c.date+' · Cek '+c.check+' · ':'Jurnal penarikan perlu diperiksa. Pencairan ulang dikunci.';
   if(c){
    const link=document.createElement('a');
    link.href='/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+encodeURIComponent(c.bankId);
    link.textContent=c.source+' · Lihat mutasi dan bukti';
    box.append(link);
   }
-  const info=document.createElement('strong');
-  info.textContent='Penerimaan per staf';
-  box.append(document.createElement('br'),info);
-  for(const i of r.items){
-   const line=document.createElement('span');
-   const received=(r.payments||[]).some(p=>p.allocations.some(a=>a.staff_id===staffId(i)));
-   line.textContent=i.name+' · '+money(i.net)+(received?' · Lihat rincian transfer':' · Bukti penerimaan belum tertaut');
-   box.append(document.createElement('br'),line);
-  }
+ }
+ if(r.payment_status==='paid'){
+  const info=document.createElement('p');
+  info.textContent=r.items.length+' penerima lunas sesuai rincian formulir.';
+  $('#payment-summary').append(info);
  }
  for(const withdrawal of r.archiveLocked?[]:withdrawals){
   const entry=document.createElement('p');
@@ -179,13 +177,12 @@ function renderPayments(){
 
  paymentForm.reset();paymentForm.elements.paid_date.value=localToday();paymentForm.elements.source_account.value=bankData?.account||defaults?.bankAccount||'';
 
- $('#payment-allocations').innerHTML=r.items.map(i=>{const id=staffId(i),paid=(r.payments||[]).flatMap(p=>p.allocations).filter(a=>a.staff_id===id).reduce((s,a)=>s+a.amount,0),left=i.net-paid;return '<label>'+esc(i.name)+' · Sisa '+money(left)+'<input data-payment-staff="'+esc(id)+'" type="number" min="0" max="'+left+'" step="1" value="0"></label>';}).join('');
-
+ $('#payment-allocations').textContent='Seluruh sisa gaji pada formulir ini akan dilunasi sekaligus.';
  const used=new Set((r.payments||[]).flatMap(p=>p.proof_ids));$('#payment-proofs').innerHTML=(r.files||[]).filter(f=>f.purpose==='payment').map(f=>'<label class="proof-choice"><input type="checkbox" value="'+f.id+'"'+(!used.has(f.id)?' checked':'')+'><span>'+esc(f.filename)+(used.has(f.id)?' (sudah pernah ditautkan)':'')+'</span></label>').join('')||'<p class="muted">Unggah bukti transfer sebelum menyimpan pembayaran.</p>';paymentSum();
 
 }
 
-function paymentSum(){const total=[...$('#payment-allocations').querySelectorAll('input')].reduce((s,i)=>s+Number(i.value||0),0);$('#payment-total').textContent=money(total);return total;}
+function paymentSum(){const total=current?.remaining??0;$('#payment-total').textContent=money(total);return total;}
 
 paymentForm.oninput=()=>{paymentDirty=true;paymentSum();};
 
@@ -197,12 +194,12 @@ paymentForm.elements.bank_entry_id.onchange=()=>{const entry=bankData?.entries.f
 
 $('#payment-file').onchange=()=>{const file=$('#payment-file').files[0];if(!file)return;run(async()=>{try{
 
- if(file.size>5*1024*1024)throw Error('Ukuran maksimal 5 MB.');const saved=Object.fromEntries(['paid_date','source_account','reference','notes','bank_entry_id'].map(k=>[k,paymentForm.elements[k].value])),amounts=[...$('#payment-allocations').querySelectorAll('input')].map(i=>i.value);
+ if(file.size>5*1024*1024)throw Error('Ukuran maksimal 5 MB.');const saved=Object.fromEntries(['paid_date','source_account','reference','notes','bank_entry_id'].map(k=>[k,paymentForm.elements[k].value]));
 
- const r=await fetch(base+'/'+current.id+'/files',{method:'POST',headers:{'Content-Type':file.type,'X-Filename':encodeURIComponent(file.name),'X-Payroll-Version':String(current.version),'X-File-Purpose':'payment'},body:file});const data=await r.json();if(!r.ok)throw Error(data.error);render(data);for(const [k,v] of Object.entries(saved))paymentForm.elements[k].value=v;[...$('#payment-allocations').querySelectorAll('input')].forEach((i,n)=>i.value=amounts[n]||0);paymentSum();paymentDirty=true;notice('Bukti transfer tersimpan. Lengkapi rincian lalu simpan pembayaran.');
+ const r=await fetch(base+'/'+current.id+'/files',{method:'POST',headers:{'Content-Type':file.type,'X-Filename':encodeURIComponent(file.name),'X-Payroll-Version':String(current.version),'X-File-Purpose':'payment'},body:file});const data=await r.json();if(!r.ok)throw Error(data.error);render(data);for(const [k,v] of Object.entries(saved))paymentForm.elements[k].value=v;paymentSum();paymentDirty=true;notice('Bukti kolektif tersimpan. Periksa referensi dan konfirmasi pencairan.');
 
  }finally{$('#payment-file').value='';}});};
 
-paymentForm.onsubmit=e=>{e.preventDefault();const amount=paymentSum();if(amount<=0)return notice('Isi nominal pembayaran pada penerima yang ditransfer.',true);if(!confirm('Catat pembayaran '+money(amount)+' sesuai bukti transfer?'))return;const data={id:paymentToken,version:current.version,...Object.fromEntries(['paid_date','source_account','reference','notes','bank_entry_id'].map(k=>[k,paymentForm.elements[k].value])),allocations:[...$('#payment-allocations').querySelectorAll('input')].filter(i=>Number(i.value)>0).map(i=>({staff_id:i.dataset.paymentStaff,amount:Number(i.value)})),proof_ids:[...$('#payment-proofs').querySelectorAll('input:checked')].map(i=>i.value)};run(async()=>{render(await api('/'+current.id+'/payments','POST',data));notice('Pembayaran dan bukti transfer tercatat di laporan pembayaran gaji.');});};
+paymentForm.onsubmit=e=>{e.preventDefault();const amount=paymentSum();if(amount<=0)return notice('Tidak ada sisa gaji untuk dicairkan.',true);if(!confirm('Konfirmasi pencairan kolektif '+money(amount)+' untuk '+month(current.period)+'? Seluruh rincian akan ditandai lunas.'))return;const data={id:paymentToken,version:current.version,...Object.fromEntries(['paid_date','source_account','reference','notes','bank_entry_id'].map(k=>[k,paymentForm.elements[k].value])),collective:true,amount,proof_ids:[...$('#payment-proofs').querySelectorAll('input:checked')].map(i=>i.value)};run(async()=>{render(await api('/'+current.id+'/payments','POST',data));notice('Lunas. Pencairan kolektif tercatat di Riwayat Pembayaran Gaji.');});};
 
 run(async()=>{await loadList();try{await loadBank();}catch(e){notice(e.message,true);}const requested=new URLSearchParams(location.search).get('id');if(requested&&requests.some(r=>r.id===requested))render(await api('/'+requested));else if(requests.length)render(await api('/'+requests[0].id));else if(user.operator||user.director)await newForm(localToday().slice(0,7),user.director);});
