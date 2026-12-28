@@ -1,6 +1,7 @@
 'use client';
 import {Fragment,useEffect,useState,useRef} from 'react';
-type Review={support?:string,journals?:string[],partial?:boolean,reviewed?:string,monthly?:boolean,statement?:boolean,receipt?:boolean,recheck?:boolean,candidateCount?:number,gmail?:string,status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string,name?:string,reading?:string}[]};
+const states={complete:'Bukti lengkap',waiting:'Menunggu rekening koran',admin:'Selisih administratif',pending:'Perlu diperiksa',queue:'Mengantre'};
+type Review={state?:keyof typeof states,issue?:string,support?:string,journals?:string[],partial?:boolean,reviewed?:string,monthly?:boolean,statement?:boolean,receipt?:boolean,recheck?:boolean,candidateCount?:number,gmail?:string,status:string,confirmed?:boolean,checked?:number,errors?:string[],hits?:{url:string,source:string,name?:string,reading?:string}[]};
 function Evidence({item}:{item:Review|undefined}){
  if(!item)return null;
  return <details className="yg-proof" data-ok={!!item.confirmed}>
@@ -92,12 +93,14 @@ export default function UnifiedBank(){
  const scope=period.filter(r=>tab!=='TR'||r.pair);
  const queued=scope.filter(r=>!r.review?.checked).length;
  const checked=scope.filter(r=>r.review?.checked).length;
- const settled=(r:Row)=>!!(r.review?.confirmed||r.review?.support);
+ const category=(r:Row)=>r.review?.state||(!r.review?.checked?'queue':'pending');
+ const settled=(r:Row)=>category(r)==='complete';
+ const countState=(k:string)=>scope.filter(r=>category(r)===k).length;
  const passed=scope.filter(settled).length;
- const priority=(r:Row)=>!!r.review?.checked&&!settled(r)&&
+ const priority=(r:Row)=>category(r)==='pending'&&
   (!!r.review.errors?.length||/belum cocok|referensi|kode proyek|berubah|belum lengkap/i.test(r.review.status)||r.status!=='Cocok dengan jurnal'||checks[r.account]!==0);
  const uncovered=(r:Row)=>!r.review?.statement&&!r.review?.receipt&&!r.review?.reviewed;
- const fits=(r:Row)=>proof==='manual'?!!r.review?.support:proof==='uncovered'?uncovered(r):proof==='priority'?priority(r):proof==='queue'?!r.review?.checked:!!r.review&&(proof==='new'||(!!r.review.checked&&(proof==='done')===settled(r)));
+ const fits=(r:Row)=>Object.prototype.hasOwnProperty.call(states,proof)?category(r)===proof:proof==='manual'?!!r.review?.support:proof==='uncovered'?uncovered(r):proof==='priority'?priority(r):proof==='queue'?!r.review?.checked:!!r.review&&(proof==='new'||(!!r.review.checked&&(proof==='done')===settled(r)));
  const visible=sorted.filter(r=>r.date>=start&&(!end||r.date<=end)&&(tab!=='TR'||r.pair));
  const rows=visible.filter(r=>
   (!proof||fits(r)||!!(both&&other(r)&&fits(other(r)!)))&&
@@ -153,7 +156,7 @@ export default function UnifiedBank(){
  <button type="button" onClick={reset}>Atur ulang</button></nav>
  <details open={proof?true:undefined}><summary>Filter lanjutan, bukti dan rekonsiliasi</summary>
   <p>Selisih saldo terakhir terhadap buku besar · {accounts.map(a=>names[a]+' '+(checks[a]==null?'belum terverifikasi':money(checks[a] as number))).join(' · ')}</p>
- <p aria-live="polite">Bukti transaksi · {checked} dari {scope.length} diperiksa · {passed} cocok atau ditelaah · {checked-passed} perlu dicek · {queued} mengantre</p>
+ <p aria-live="polite">Bukti transaksi · {checked} dari {scope.length} diperiksa · {passed} lengkap · {countState('waiting')} menunggu rekening koran · {countState('admin')} selisih administratif · {countState('pending')} perlu diperiksa · {queued} mengantre</p>
  <div className="yg-audit-counts">
  <span>Cocok otomatis <b>{scope.filter(r=>r.review?.confirmed).length}</b></span>
  <span>Jurnal cocok <b>{scope.filter(r=>r.status==='Cocok dengan jurnal').length}</b></span>
@@ -164,7 +167,7 @@ export default function UnifiedBank(){
  </div>
  <small>Setiap mutasi dihitung sekali. Kategori bukti bisa tumpang tindih. Telaah bukti transaksi tidak menyetujui PJUM, rincian gaji atau pengakuan pendapatan.</small>
  <nav className="yg-proof-actions"  aria-label="Bukti mutasi">
- {Object.entries({'':'Semua mutasi',manual:'Telaah dokumen ('+scope.filter(r=>r.review?.support).length+')',new:'Pemeriksaan otomatis',queue:'Mengantre',uncovered:'Belum cocok dengan bukti bank ('+scope.filter(uncovered).length+')',priority:'Prioritas ('+scope.filter(priority).length+')',pending:'Perlu dicek ('+(checked-passed)+')',done:'Bukti cocok atau ditelaah'}).map(([key,label])=><button type="button" key={key} aria-pressed={proof===key} onClick={()=>setProof(key)}>{label}</button>)}
+ {Object.entries({'':'Semua mutasi',manual:'Telaah dokumen ('+scope.filter(r=>r.review?.support).length+')',new:'Pemeriksaan otomatis',uncovered:'Belum cocok dengan bukti bank ('+scope.filter(uncovered).length+')',priority:'Prioritas ('+scope.filter(priority).length+')',...Object.fromEntries(Object.entries(states).map(([k,v])=>[k,v+' ('+countState(k)+')']))}).map(([key,label])=><button type="button" key={key} aria-pressed={proof===key} onClick={()=>setProof(key)}>{label}</button>)}
  <button type="button" onClick={()=>{reset()}}>Atur ulang filter</button>
  </nav>
  {canInspect&&<details><summary>Gmail Direktur · akses baca</summary><p>Google akan meminta akses baca Gmail. Finance mencari lampiran dengan referensi mutasi dan membaca gambar bukti melalui Cloudflare AI. Pencarian tidak mengirim email atau membuat jurnal.</p><a href="https://staff.yayasangambut.org/bank-gmail-connect">Hubungkan Gmail untuk Cari Bukti</a></details>}
@@ -220,7 +223,8 @@ export default function UnifiedBank(){
  return <Fragment key={r.id}><tr className="mb-row" data-bank-id={r.id} onClick={toggle}>
  <td data-label="Tanggal">{fmt.format(new Date(r.date+'T00:00:00Z'))}</td>
  {both&&<td data-label="Rekening">{names[r.account]}{peer&&' → '+names[peer.account]}</td>}
- <td data-label="Uraian"><button type="button" aria-expanded={detail===r.id}>{r.pair?'Transfer internal · ':''}{r.description||r.projects.join(', ')||r.id}</button></td>
+ <td data-label="Uraian"><button type="button" aria-expanded={detail===r.id}>{r.pair?'Transfer internal · ':''}{r.description||r.projects.join(', ')||r.id}</button>
+ {proof&&category(r)!=='complete'&&<small>{states[category(r)]}</small>}</td>
  <td data-label="Referensi">{r.reference||'—'}</td>
  <td data-label="Debit" data-flow="out" data-empty={!!peer||!r.outgoing}>{!peer&&r.outgoing?amount(r.outgoing):'—'}</td>
  <td data-label="Kredit" data-flow="in" data-empty={!!peer||!r.incoming}>{!peer&&r.incoming?amount(r.incoming):'—'}</td>
@@ -230,6 +234,9 @@ export default function UnifiedBank(){
  <b>{names[r.account]} · {r.time} · {r.id}</b>
  <p>{r.allocations?.map(([p,v])=>p+' '+money(v)).join(' · ')||r.projects.join(', ')} · Saldo rekening {money(r.balance)}</p>
  {peer&&<p>Transfer {money(r.outgoing)} · {peer.reference} · Saldo penerima {money(peer.balance)}</p>}
+ <strong>{states[category(r)]}</strong>
+ {r.review?.issue&&<p>{r.review.issue}</p>}
+ {category(r)==='waiting'&&<p>Struk ditemukan. Cocokkan dengan rekening koran saat tersedia.</p>}
  {r.review?.checked&&<small>Hasil otomatis tersimpan</small>}<Evidence item={r.review}/>{peer?.review&&<><small>Rekening penerima</small><Evidence item={peer.review}/></>}<a href={r.account==='BTR'?'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+r.id:'/finance/journal/pekanbaru#'+(r.source||'')}>{r.status}{r.evidence!=null?' · '+r.evidence+' bukti':''}</a>{r.source&&<div>{r.source}</div>}{peer&&<a href={peer.account==='PKU'?'/finance/journal/pekanbaru#'+peer.source:'/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+peer.id}>Sisi penerima</a>}{canInspect&&<Inspect id={r.id}/>}
  <p><a href="/finance/journal?view=buku-besar">Buku besar</a> · <a href="/finance/#kas-proyek">Kas proyek</a></p>
  </td></tr>}</Fragment>})}</tbody></table></article></>}
