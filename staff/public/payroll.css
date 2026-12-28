@@ -22,3 +22,13 @@ select{font:inherit;width:100%;min-width:0;border:1px solid #cddbcf;border-radiu
 @media(max-width:900px){.payroll-page .workspace{grid-template-columns:1fr}.payroll-page aside{padding:14px 18px}.payroll-page .topbar nav{justify-content:flex-start}.payroll-page #account{width:auto;text-align:left}.payroll-page .heading>.actions{max-width:none}.payroll-page .source-note{flex-wrap:wrap}.payroll-page .panel{padding:22px}}
 @media(max-width:600px){.payroll-page main{padding:22px 14px 36px}.payroll-page .topbar{padding:16px;gap:14px}.payroll-page .topbar nav{gap:4px 15px}.payroll-page .topbar nav a{font-size:12px}.payroll-page #account{display:none}.payroll-page .heading{flex-direction:column;gap:16px}.payroll-page h1{font-size:26px}.payroll-page .heading>.actions{width:100%;justify-content:flex-start}.payroll-page .heading .actions button{flex:1;min-width:130px}.payroll-page .panel{padding:18px 14px}.payroll-page .detail-heading{align-items:flex-start}.payroll-page .detail-heading h2{font-size:19px}.payroll-page .form-meta{grid-template-columns:1fr}.payroll-page .recipient-grid{grid-template-columns:1fr}.payroll-page .recipient-grid label{grid-column:1!important}.payroll-page .amounts{grid-template-columns:1fr;gap:4px}.payroll-page .totals{align-items:flex-start;gap:7px}.payroll-page .totals strong{font-size:22px}.payroll-page .source-note{padding:12px}.payroll-page .attachments{padding:15px}.payroll-page #cancel-request{margin-left:0}.payroll-page .form-actions>*{flex:1 1 160px;text-align:center}}
 @media print{.payroll-page .topbar{background:white}.payroll-page .brand{color:#183e31}.payroll-page main{padding:0}.payroll-page .panel{border:0;box-shadow:none;padding:0}.payroll-page .form-actions{display:none}.payroll-page .recipient{break-inside:avoid}}
+#payroll-form.salary-review > :is(.form-section,.source-note,.section-heading,#items,.totals,.notes-grid){display:none!important}
+#salary-summary{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.salary-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding:16px;background:#edf6f2;border-radius:12px;margin:14px 0}
+.salary-head strong{display:block;font-size:1.35rem;color:#12543e}
+#salary-summary .report-scroll{overflow:auto}
+#salary-summary table{width:100%;min-width:620px;font-variant-numeric:tabular-nums}
+#salary-summary :is(td,th){padding:12px 8px;text-align:right;white-space:nowrap;vertical-align:top}
+#salary-summary th:first-child{white-space:normal;text-align:left;min-width:155px;max-width:270px}
+#salary-summary summary{cursor:pointer;color:#12543e}
+#salary-summary p{font-weight:400;white-space:pre-wrap;line-height:1.5}

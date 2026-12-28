@@ -303,3 +303,18 @@ test('funding amendments preserve salary history and affect future defaults with
  assert.throws(()=>db.exec("UPDATE yg_payroll_staff_funding_amendments SET funding_source='Changed'"));
  assert.throws(()=>db.exec('DELETE FROM yg_payroll_staff_funding_amendments'));
 });
+
+test('Director draft submitted by Finance can be approved once after print review',async()=>{
+ const {env,db}=await setup();bindSource(env);
+ const draft=await call(env,'','director','POST',sample,201);
+ const path='/'+draft.id;
+ const r=await call(env,path+'/submit','finance','POST',{version:draft.version});
+ assert.equal(r.submission_actor,env.PAYROLL_FINANCE_EMAIL);
+ const decision={version:r.version,review_confirmed:true,review_token:await reviewToken(env,r)};
+ const result=await call(env,path+'/approve','director','POST',decision);
+ assert.equal(result.status,'approved');
+ assert.equal(result.events.at(-1).snapshot.self_approved,false);
+ await call(env,path+'/approve','director','POST',decision,409);
+ for(const table of ['requests','documents','notifications'])assert.equal(db.prepare('SELECT COUNT(*) n FROM yg_payroll_'+table).get().n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM yg_payroll_payments').get().n,0);
+});

@@ -71,7 +71,20 @@ function render(r){
 
  $('#files').innerHTML=r?.files?.some(f=>f.purpose!=='payment')?r.files.filter(f=>f.purpose!=='payment').map(f=>'<div class="file"><a href="'+base+'/'+r.id+'/files/'+f.id+'">'+esc(f.filename)+'</a><small>'+Math.ceil(f.size/1024)+' KB · '+esc(f.actor_email)+'</small></div>').join(''):'<p class="muted">Belum ada dokumen pendukung.</p>';
 
- const review=user.director&&r?.status==='submitted';$('#review-controls').hidden=!review;$('#approve').hidden=!review||r.creator_email?.toLowerCase()===user.email?.toLowerCase();$('#return').hidden=!review;$('#director-note').value='';$('#print').hidden=!r&&!preview;$('#print').textContent=r?'Cetak':'Pratinjau cetak';
+ const submitted=r?.status==='submitted';
+ const reviewer=r?.events?.filter(e=>e.action==='submitted'&&e.version===r.version).at(-1)?.actor_email?.trim().toLowerCase();
+ form.classList.toggle('salary-review',submitted);
+ const summary=$('#salary-summary');
+ summary.hidden=!submitted;
+ summary.replaceChildren();
+ if(submitted){
+  $('#request-meta').textContent='Pembuat draf · '+r.creator_email+' · '+date(r.created_at);
+  summary.innerHTML=`<div class="salary-head"><div>Pengaju · ${esc(r.submission_actor||'Belum terverifikasi')}<br><small>${date(r.submitted_at)} · Versi ${r.version}</small></div><div>${r.items.length} penerima<strong>${money(r.total)}</strong></div></div>
+   <div class="report-scroll"><table class="report-table"><thead><tr><th>Penerima dan rincian</th><th>Gaji pokok</th><th>Tambahan</th><th>Potongan</th><th>Bersih</th></tr></thead>
+   <tbody>${r.items.map(i=>`<tr><th><details><summary>${esc(i.name)}</summary><p>${esc(i.bank)} · ${esc(i.account)}<br>a.n. ${esc(i.account_name)}<br>${esc([i.program,i.budget_code,i.description,i.remarks].filter(Boolean).join(' · '))}</p></details></th><td>${money(i.base)}</td><td>${money(i.allowance)}</td><td>${money(i.deduction)}</td><td><b>${money(i.net)}</b></td></tr>`).join('')}</tbody></table></div>
+   ${r.form_meta?.adjustment_note?'<p>Penyesuaian · '+esc(r.form_meta.adjustment_note)+'</p>':''}${r.notes?'<p>'+esc(r.notes)+'</p>':''}`;
+ }
+ const review=user.director&&r?.status==='submitted';$('#review-controls').hidden=!review;$('#approve').hidden=!review||!r.submission_actor||r.submission_actor!==reviewer||reviewer===user.email.trim().toLowerCase();$('#return').hidden=!review;$('#director-note').value='';$('#print').hidden=!r&&!preview;$('#print').textContent=r?'Cetak':'Pratinjau cetak';
 
  $('#cancel-request').hidden=!r||r.status==='cancelled'||r.paid>0;
  $('#cancellation-notice').hidden=r?.status!=='cancelled';$('#cancellation-notice').textContent=r?.cancelled_at?'Dibatalkan oleh '+r.cancelled_by+' · '+date(r.cancelled_at)+'. Alasan: '+r.cancellation_reason+'. Riwayat tetap tersimpan.':'';
