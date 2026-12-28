@@ -13,9 +13,10 @@ export function connectArchive(doc,win){
  const byLabel=new Map(buttons.map(b=>[b.textContent.trim().replace(/\s+/g,' '),b]));
  const targets=new Map(Array.from(routes,([hash,label])=>[hash,byLabel.get(label)]));
  const links=Array.from(bar.querySelectorAll('a[href^="/finance/#"]'));
+ const bank=bar.querySelector('a[href="/finance/bank"]');
  const hashOf=a=>a.getAttribute('href').slice('/finance/'.length);
  if(buttons.length!==routes.size||nav.querySelector('a,input,select,[role=link]')||
-    [...targets].some(([hash,b])=>!b||b.disabled||!links.some(a=>hashOf(a)===hash)))return;
+    [...targets].some(([hash,b])=>!b||b.disabled||(!links.some(a=>hashOf(a)===hash)&&!(hash==='#riwayat-mutasi'&&bank))))return;
  function sync(){
   for(const a of links){
    if(targets.get(hashOf(a))?.getAttribute('aria-current')==='page')a.setAttribute('aria-current','page');
@@ -23,6 +24,10 @@ export function connectArchive(doc,win){
   }
  }
  function show(hash){
+  if(hash==='#riwayat-mutasi'&&bank){
+   win.location.replace(bank.getAttribute('href'));
+   return;
+  }
   const b=targets.get(hash===aprilRoute?'#kas-proyek':hash);
   if(!b)return;
   if(b.getAttribute('aria-current')!=='page')b.click();
