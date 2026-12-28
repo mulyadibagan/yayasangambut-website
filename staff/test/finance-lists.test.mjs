@@ -26,7 +26,7 @@ test('Bank list: page, search, reset, and repeat rendering never duplicate a row
  const rows=Array.from({length:163},(_,i)=>'<tr class="mb-row"><td>ref-'+i+'!</td><td>Mandiri</td></tr>'+(i===26?'<tr><td colspan="2">Bukti</td></tr>':'')).join('');
  const {document:d,refresh}=page('<article class="bank-list"><table><thead><tr><th>Tanggal</th><th>Uraian</th></tr></thead><tbody>'+rows+'</tbody></table></article>');
  const visible=()=>d.querySelectorAll('.mb-row:not(.yg-off-page)').length;
- const search=d.querySelector('input');
+ assert.equal(d.querySelector('.yg-pages input'),null);
  d.querySelector('select').querySelector('option').selected=true;
  refresh();
  assert.equal(visible(),25);
@@ -34,8 +34,6 @@ test('Bank list: page, search, reset, and repeat rendering never duplicate a row
  assert.ok(d.querySelector('tbody tr:not(.mb-row)').classList.contains('yg-off-page'));
  d.querySelector('.yg-pages button:last-child').click();
  assert.ok(!d.querySelector('tbody tr:not(.mb-row)').classList.contains('yg-off-page'));
- search.value='ref-162!';search.oninput();assert.equal(visible(),1);
- search.value='';search.oninput();
  for(const n of [50,100,0]){
   Object.defineProperty(d.querySelector('select'),'value',{value:String(n),configurable:true});
   d.querySelector('select').onchange();assert.equal(visible(),n||163);
@@ -47,4 +45,15 @@ test('Reverse ledger presentation preserves opening, closing and running balance
  refresh();
  assert.deepEqual(Array.from(d.querySelectorAll('tbody tr'),r=>r.textContent),['Awal5','2026-02-01B15','2026-01-01A10']);
  assert.equal(d.querySelector('tfoot').textContent,'15');
+});
+
+test('Non-bank lists keep their local search and reset pagination',()=>{
+ const cards=Array.from({length:31},(_,i)=>'<div>ref-'+i+'!</div>').join('');
+ const {document:d}=page('<article class="document-archive">'+cards+'</article>');
+ const search=d.querySelector('.yg-pages input');
+ d.querySelector('select option').selected=true;
+ search.value='ref-30!';search.oninput();
+ assert.equal(d.querySelectorAll('.document-archive>div:not(.yg-off-page)').length,1);
+ search.value='';search.oninput();
+ assert.equal(d.querySelectorAll('.document-archive>div:not(.yg-off-page)').length,25);
 });

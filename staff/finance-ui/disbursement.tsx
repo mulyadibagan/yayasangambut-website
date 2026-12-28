@@ -17,7 +17,7 @@ export default function Disbursement(){
  useEffect(()=>{
   if(document.querySelector('script[src^="/finance-cards.js"]'))return;
   const script=document.createElement('script');
-  script.src='/finance-cards.js?v=3';
+  script.src='/finance-cards.js?v=4';
   document.head.append(script);
  },[]);
  const home=['','/','/finance','/finance/'].includes(path||'');

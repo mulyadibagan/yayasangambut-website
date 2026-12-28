@@ -35,7 +35,9 @@
   }
   count.setAttribute('aria-live','polite');
   const prev=make('button','Sebelumnya'),next=make('button','Berikutnya');
-  bar.append(search,size,count,prev,next);
+  // The bank page owns its search and export filter.
+  if(!host.closest('.bank-list'))bar.append(search);
+  bar.append(size,count,prev,next);
   anchor.before(bar);
   function draw(){
    const term=search.value.trim().toLowerCase();
