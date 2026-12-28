@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {disbursement} from '../src/disbursement.mjs';
+import {disbursement,payoutSummary} from '../src/disbursement.mjs';
 const um={kind:'UM',id:'a',number:'07/YG_X/12/26',amount:100,status:'submitted',from:'2026-12-01'};
 const claim={...um,kind:'KPB',number:2,status:'approved'};
 const debit={id:'1',date:'2026-12-02',credit:0,debit:10000,description:'UM 07/YG_X/12/2026'};
@@ -47,4 +47,22 @@ test('split withdrawal needs exact components and removes one financial need onl
  assert.equal(item.status,'submitted');
  for(const rows of [[row,row],[{...row,parts:[]}],[{...row,debit:10000}],[{...row,description:'other'}]])
   assert.equal(reconcileSplit([item],rows,rule,day).length,0);
+});
+
+test('payroll only counts outstanding approved amounts against both accounts',()=>{
+ const salary={id:'s',period:'2026-12',status:'approved',total:43000000,realized:0};
+ const make=(requests,bank=17200000)=>payoutSummary(run([{...um,status:'approved',amount:25650000}]),requests,716287673.19,bank);
+ const all=make([salary,{...salary}]);
+ assert.deepEqual([all.ready.count,all.ready.Gaji,all.total,all.projected],[2,43000000,68650000,664837673.19]);
+ const pending=make([{...salary,status:'submitted'}]);
+ assert.equal(pending.director.Gaji,43000000);
+ assert.equal(pending.projected,707837673.19);
+ assert.equal(make([{...salary,realized:13000000}]).ready.Gaji,30000000);
+ for(const changes of [{realized:43000000},{cancelled_at:'today'},{status:'draft'},{status:'returned'}])
+  assert.equal(make([{...salary,...changes}]).total,25650000);
+ assert.equal(make([salary,{...salary,id:'other'}]).verify,1);
+ assert.equal(make([salary],null).projected,null);
+ const mixed=payoutSummary(run([claim,um]),[salary],100,20);
+ assert.equal(mixed.ready.total,43000100);
+ assert.equal(mixed.projected,-42999980);
 });

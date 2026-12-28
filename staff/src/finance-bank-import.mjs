@@ -13,7 +13,7 @@ import {savingAudit} from './saving-audit.mjs';
 import {printLedger} from "./project-print.mjs";
 import {accountLedger,readBankNotes,bankReviewIndex,postedJournalSources,bankSummary,projectEvidenceIndex} from './finance-journal.mjs';
 import {sheetReport} from './finance-sheet.mjs';
-import {disbursement,reconcileSplit} from './disbursement.mjs';
+import {disbursement,reconcileSplit,payoutSummary} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
 import {financeProject} from './finance-integration.mjs';
 import {statementKey,pkuEntries,overlayProjects,businessDelta} from './pku-ledger.mjs';
@@ -208,9 +208,15 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   if(view==='disbursement'||view==='project-activity'){
    const analysis=view==='project-activity';
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
-   const [advances,claims]=await env.DB.batch([
+   const [advances,claims,salaries,statement]=await env.DB.batch([
     env.DB.prepare(analysis?'SELECT * FROM yg_advance_requests ORDER BY seq':'SELECT id,seq,payload,total,status,paid_date,payment_reference,created_at,creator_name FROM yg_advance_requests ORDER BY seq'),
-    env.DB.prepare('SELECT id,claim_number,amount,allocation,status,applicant_email,submitted_at,payment_date,payment_reference,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL')
+    env.DB.prepare('SELECT id,claim_number,amount,allocation,status,applicant_email,submitted_at,payment_date,payment_reference,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL'),
+    ...analysis?[]:[
+     env.DB.prepare(`SELECT r.id,r.period,r.status,r.total,
+      COALESCE((SELECT SUM(p.amount) FROM yg_payroll_payments p WHERE p.request_id=r.id),0) AS realized
+      FROM yg_payroll_requests r WHERE r.status IN ('submitted','approved') AND r.cancelled_at IS NULL ORDER BY r.period`),
+     env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(statementKey)
+    ]
    ]);
    const items=advancePaymentItems(advances.results);
    const bankRows=sheetReport(closing).rows;
@@ -229,7 +235,11 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const splitPaid=[...new Map([...reserved,...reviewed].map(i=>[i.id,i])).values()];
    const queue=disbursement([...items.filter(i=>i.kind!=='UM'||!blocked.has(i.id)),...reviewed],bank,today());
    queue.verify+=blocked.size;
-   if(!analysis)return response({...queue,asOf:history.to});
+   if(!analysis){
+    const last=JSON.parse(statement.results[0]?.setting_value||'{}').rows?.at(-1);
+    return response({...payoutSummary(queue,salaries.results,closing.bankClosing,last?.balance),
+     asOf:closing.asOf||history.to,pkuDate:last?.date});
+   }
    const key=new URL(req.url).searchParams.get('project');
    const register=overlayProjects(projectRegister(history),await pkuEntries(env));
    const project=register.projects.find(p=>p.key===key);

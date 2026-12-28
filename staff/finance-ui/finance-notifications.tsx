@@ -8,6 +8,15 @@ export default function FinanceNotifications(){
  const [error,setError]=useState(false);
  useEffect(()=>{
   let active=true,loading=false;
+  let approved:Set<string>|null=null;
+  function current(list:Notification[]){
+   return list.filter(item=>!approved||!item.id?.startsWith('payroll-')||!approved.has(item.id));
+  }
+  function sync(event:Event){
+   approved=new Set<string>((event as CustomEvent<string[]>).detail);
+   setItems(old=>old.filter(item=>!approved?.has(item.id)));
+  }
+  window.addEventListener('yg-payout-queue',sync);
   async function refresh(){
    if(loading||document.hidden)return;
    loading=true;
@@ -16,14 +25,14 @@ export default function FinanceNotifications(){
     if(!response.ok)throw Error();
     const data=await response.json();
     if(!Array.isArray(data.items))throw Error();
-    if(active){setItems(data.items);setDirector(data.director===true);setError(false);}
+    if(active){setItems(data.director?current(data.items):data.items);setDirector(data.director===true);setError(false);}
    }catch{if(active){setItems([]);setError(true);}}
    finally{loading=false;}
   }
   refresh();
-  const timer=setInterval(refresh,60000);
+  const timer=setInterval(refresh,30000);
   document.addEventListener('visibilitychange',refresh);window.addEventListener('focus',refresh);
-  return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);};
+  return ()=>{active=false;window.removeEventListener('yg-payout-queue',sync);clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);};
  },[]);
  if(error)return <p role="status" className="yg-finance-notifications">Daftar tugas belum dapat dimuat. Sistem akan mencoba lagi otomatis.</p>;
  if(director){
