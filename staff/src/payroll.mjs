@@ -248,7 +248,7 @@ export async function payrollRoute(req,env,u,ctx){
    statement=q(env,'UPDATE yg_payroll_requests SET status=?,review_note=?,submitted_at=?,reviewed_at=?,reviewer_email=?,version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?',status,note,action==='submit'?at:row.submitted_at,action==='submit'?null:at,action==='submit'?null:u.email,event,at,id,row.version);
   }
   if(action==='approve'){
-   try{document=await savePayrollPdf(env,{...serialize(row),submission_actor:submitter,status:'approved',reviewed_at:at,reviewer_email:u.email,version:row.version+1},event,at);}
+   try{document=await savePayrollPdf(env,{...serialize(row),submission_actor:snapshot.submitted_by,status:'approved',reviewed_at:at,reviewer_email:u.email,version:row.version+1},event,at);}
    catch{fail(503,'PDF formulir belum berhasil dibuat. Persetujuan belum disimpan; coba kembali.');}
    snapshot.document={filename:document.filename,sha256:document.sha256};
   }
