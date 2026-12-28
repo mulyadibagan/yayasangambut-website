@@ -61,6 +61,17 @@ export function useLiveBankHistory<T extends History>(baseline:T):T{
 
 export default function BankImport(){
  const closing=useLiveBank();
+ const [toolsOpen,showTools]=useState(false);
+ useEffect(()=>{
+  const reveal=()=>{
+   const id=window.location.hash.slice(1);
+   if(!id||id==='bukti')return;
+   showTools(true);
+   requestAnimationFrame(()=>document.getElementById(id)?.scrollIntoView());
+  };
+  reveal();window.addEventListener('hashchange',reveal);
+  return ()=>window.removeEventListener('hashchange',reveal);
+ },[]);
  const [grid,setGrid]=useState(true);
  const [version,setVersion]=useState(0);
  const [text,setText]=useState('');
@@ -97,7 +108,8 @@ export default function BankImport(){
  }
  return <main className="yg-history">
   <a className="history-back" href="/finance">← Ringkasan keuangan</a>
-  <h1>Lembar kas Mandiri</h1><UnifiedBank key={"register-"+version}/>
+  <UnifiedBank key={"register-"+version}/>
+  <details open={toolsOpen} onToggle={e=>{if(e.target===e.currentTarget)showTools(e.currentTarget.open)}}><summary>Impor Bintaro, lembar kas dan kontrol keuangan</summary>
   <FinanceControl key={version}/>
   {closing?.canTransfer&&<><SpmManagement key={'spm-'+version}/><SpmSavingReassignment key={'spm-reassignment-'+version}/><ProjectTransfer key={version}/></>}
   <h2 id="import-btr">Impor & lembar bulanan Bintaro •8440</h2>{closing&&<p>Saldo Bintaro <strong>{rupiah(balance??closing.bankClosing)}</strong></p>}
@@ -126,6 +138,7 @@ export default function BankImport(){
     <tbody>{register.map(entry=><tr key={entry.index}><td>{entry.date}</td><td>{entry.description||entry.reference}</td><td>{rupiah(entry.debit)}</td><td>{rupiah(entry.credit)}</td><td>{rupiah(entry.balance)}</td></tr>)}</tbody>
    </table></div>
   </details>}
+  </details>
  </main>;
 }
 
