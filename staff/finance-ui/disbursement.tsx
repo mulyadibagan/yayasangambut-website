@@ -14,6 +14,12 @@ export default function Disbursement(){
  const path=usePathname();
  const [report,setReport]=useState<Report|null>(null);
  const [failed,setFailed]=useState(false);
+ useEffect(()=>{
+  if(document.querySelector('script[src^="/finance-cards.js"]'))return;
+  const script=document.createElement('script');
+  script.src='/finance-cards.js?v=3';
+  document.head.append(script);
+ },[]);
  const home=['','/','/finance','/finance/'].includes(path||'');
  useEffect(()=>{
   if(!home)return;
@@ -94,3 +100,4 @@ export default function Disbursement(){
   </>}
  </section>;
 }
+

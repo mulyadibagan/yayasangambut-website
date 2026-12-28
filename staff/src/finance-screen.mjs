@@ -17,12 +17,10 @@ export async function financeScreen(req,user,result){
  const response=await result;
  if(!response.ok||!response.headers.get('content-type')?.includes('text/html')||response.headers.has('content-disposition')||typeof HTMLRewriter==='undefined')return response;
  return new HTMLRewriter()
-  .on('head',{element(el){el.append('<link rel="stylesheet" href="/finance-shell.css?v=workspace2">',{html:true});}})
+  .on('head',{element(el){el.append('<link rel="stylesheet" href="/finance-shell.css?v=lists3">'+(url.searchParams.has('archive')?'':'<script defer src="/finance-cards.js?v=3"></script>'),{html:true});}})
   .on('body',{element(el){
-   if(['advances/claims','journal','journal/pekanbaru','payroll/report','email-sync'].includes(path)){
-    el.append('<script defer src="/finance-cards.js?v=1"></script>',{html:true});
-   }
    el.setAttribute('data-yg-screen',path);
    if(financeDashboardAccess(user))el.prepend(financeRail(url),{html:true});
   }}).transform(response);
 }
+
