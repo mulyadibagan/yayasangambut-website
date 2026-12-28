@@ -49,7 +49,7 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
     return jump(financeOrigin+row.destination,[cookie('__Host-finance-proof','',0),cookie('__Host-finance-session',sid,28800)]);
   }
   if(path==='/')return req.method==='GET'?jump(financeOrigin+'/finance/'):reject(405);
-  const asset=/^\/(?:brand\/yayasan-gambut-logo\.png|favicon\.(?:ico|png)|(?:style|finance-shell|april-project-cash|advances|invoices|payroll)\.css|(?:advances|pjum-options|pjum-register|pjum-pair|document-signature|project-budget|invoice-bank|invoice-money|invoice-print|invoices|payroll|payroll-report|payroll-review|payroll-staff)\.js)$/.test(path);
+  const asset=/^\/(?:brand\/yayasan-gambut-logo\.png|favicon\.(?:ico|png)|(?:style|finance-shell|april-project-cash|advances|invoices|payroll)\.css|(?:finance-cards|advances|pjum-options|pjum-register|pjum-pair|document-signature|project-budget|invoice-bank|invoice-money|invoice-print|invoices|payroll|payroll-report|payroll-review|payroll-staff)\.js)$/.test(path);
   if(asset)return ['GET','HEAD'].includes(req.method)?env.ASSETS.fetch(req):reject(405);
   if(path==='/finance/sso'||!(path==='/finance'||path.startsWith('/finance/')))return reject(404);
   const sid=jar['__Host-finance-session'];
@@ -92,3 +92,4 @@ export function financeReferrerPolicy(path,status){
   return path.startsWith('/finance/') && path!=='/finance/sso' && status===200
     ? 'same-origin' : 'no-referrer';
 }
+
