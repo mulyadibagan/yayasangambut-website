@@ -242,11 +242,11 @@ function render(){
  if($('#payment-account'))$('#payment-account').value='BTR';$('#payment-date').value=date();$('#payment-reference').value='';$('#action-note').value='';$('#upload').value='';$('#settlement-amount').value=current?Math.abs(current.total-(current.actual??current.total)):0;totals();permissions();list();refreshPjumChoices();renderPairSummary();renderReviewSummary();
 }
 function permissions(){
- const edit=editable(),rep=reportEditable(),s=current?.status,manager=me.finance||me.director;$('#um-form').querySelectorAll('input,textarea,button').forEach(e=>e.disabled=!edit);$('#save').hidden=!edit;$('#add-um').hidden=!edit;
- $('#um-context').open=edit;$('#pair-form').hidden=!!current&&!rep;$('#upload-box').hidden=rep;
+ const edit=editable(),rep=reportEditable(),s=current?.status;$('#um-form').querySelectorAll('input,textarea,button').forEach(e=>e.disabled=!edit);$('#save').hidden=!edit;$('#add-um').hidden=!edit;
+ $('#um-context').open=edit||!!current&&new URLSearchParams(location.search).get('id')===current.id&&listScope==='um';$('#pair-form').hidden=!!current&&!rep;$('#upload-box').hidden=rep;
  $('#pjum-section').hidden=!current||!['disbursed','pjum_draft','pjum_returned','pjum_submitted','pjum_checked','settlement','closed'].includes(s);$('#pjum-form').querySelectorAll('input,textarea,button,select').forEach(e=>e.disabled=!rep);$('#save-pjum').hidden=!rep;$('#excel-import-box').hidden=!rep;$('#scan-receipts').hidden=!(rep||me.finance&&s==='pjum_submitted');$('#evidence-review-label').hidden=!(me.finance&&s==='pjum_submitted');$('#add-pjum').hidden=!rep;
  const purposes=[];if(rep&&current.total>(current.actual??current.total))purposes.push(['settlement','Bukti transfer pengembalian sisa UM (JPEG)']);if(current&&(edit||own()&&s==='submitted'))purposes.push(['um','Dokumen UM']);if(rep)purposes.push(['pjum','Bukti PJUM']);if(me.finance&&s==='approved')purposes.push(['payment','Bukti pencairan']);if(me.finance&&s==='settlement')purposes.push(['settlement','Bukti penyelesaian']);$('#purpose').replaceChildren(...purposes.map(([v,t])=>el('option',t,{value:v})));$('#upload-box').hidden=!purposes.length;
- $('#review').hidden=!(manager&&['submitted','checked','pjum_submitted','pjum_checked'].includes(s));$('#payment').hidden=!(me.finance&&['approved','settlement'].includes(s));if($('#payment-account'))$('#payment-account').parentElement.hidden=s!=='approved';$('#payment-title').textContent=s==='settlement'?(current.total>current.actual?'Catat pengembalian sisa UM':'Catat pelunasan kekurangan'):'Catat pencairan '+money(current?.total);$('#settlement-amount-label').hidden=s!=='settlement';
+ $('#review').hidden=!((me.finance&&['submitted','pjum_submitted'].includes(s))||(me.director&&['checked','pjum_checked'].includes(s)));$('#payment').hidden=!(me.finance&&['approved','settlement'].includes(s));if($('#payment-account'))$('#payment-account').parentElement.hidden=s!=='approved';$('#payment-title').textContent=s==='settlement'?(current.total>current.actual?'Catat pengembalian sisa UM':'Catat pelunasan kekurangan'):'Catat pencairan '+money(current?.total);$('#settlement-amount-label').hidden=s!=='settlement';
  $('#actions').replaceChildren();const add=(action,label)=>{const b=el('button',label);b.onclick=()=>run(()=>act(action));$('#actions').append(b);};
  if(current&&own()){if(['draft','returned'].includes(s)){add('submit','Ajukan UM');add('cancel','Batalkan draf');}if(s==='pjum_draft'&&!document.body.classList.contains('pjum-mode')){addReportSource($('#actions'));add('report_submit','Kirim PJUM ke Riena');}}
  if(own()&&s==='submitted'){
@@ -379,16 +379,24 @@ async function setupProjects(){
  for(const id of ['#project-choice','#overview-project'])$(id).replaceChildren(el('option','Pilih proyek',{value:''}),...projects.map(p=>el('option',p.name+(p.closed?' · ditutup':''),{value:p.id,disabled:id==='#project-choice'&&p.closed})));
  const params=new URLSearchParams(location.search),id=params.get('project');
  const advanceId=params.get('id');
- if(params.get('view')==='um' && advanceId && /^[a-f0-9-]{36}$/.test(advanceId)){
+ if(advanceId && /^[a-f0-9-]{36}$/.test(advanceId)){
   current=await request('/'+advanceId);
   dirty=false;
-  render();
+  const report=params.get('view')!=='um' && (!!current.report||current.status==='disbursed'&&own());
+  listScope=report?'pjum':'um';
   setMode(false);
-  $('#page-title').textContent='Detail pengajuan UM';
-  $('#detail').scrollIntoView({block:'start'});
+  render();
+  $('#page-title').textContent=(report?'PJUM':'UM')+' · '+(labels[current.status]||'Rincian pengajuan');
+  $('#page-description').textContent=current.number||'';
+  $('#submitted-pjum').hidden=true;
+  $('#view-submitted').onclick=()=>{
+   $('#submitted-pjum').hidden=false;
+   $('#submitted-pjum').scrollIntoView({block:'start'});
+  };
+  const target=report&&reportEditable()?'#quick-pjum':'#detail';
+  requestAnimationFrame(()=>$(target).scrollIntoView({block:'start'}));
   return;
  }
- const reportId=params.get('id');if(reportId&&/^[a-f0-9-]{36}$/.test(reportId)){current=await request('/'+reportId);dirty=false;const review=me.finance||me.director&&params.get('view')==='review';setMode(!review);render();if(review){$('#page-title').textContent='Pemeriksaan PJUM';$('#page-description').textContent=me.finance?'Periksa laporan, dokumen, dan catatan PJUM.':'Tampilan pemeriksaan untuk Direktur. Pemeriksaan Finance tetap dilakukan oleh Riena.';$('#pjum-manual').open=false;$('#receipt-notes').open=false;}}
  if(projects.some(p=>p.id===id)){$('#overview-project').value=id;await loadOverview();if(params.get('activity'))await chooseActivity(id,params.get('activity'));}
 }
 async function loadBudget(){
@@ -832,7 +840,7 @@ $('#pair-form').onsubmit=e=>{e.preventDefault();run(async()=>{
 });};
 
 function renderReviewSummary(){
- const box=$('#simple-pjum-review'),review=!!current?.report&&new URLSearchParams(location.search).get('view')!=='um'&&(me.finance||me.director&&new URLSearchParams(location.search).get('view')==='review')&&['pjum_submitted','pjum_checked','pjum_returned','settlement','closed'].includes(current.status);
+ const box=$('#simple-pjum-review'),review=!!current?.report&&!reportEditable()&&new URLSearchParams(location.search).get('view')!=='um'&&(me.finance||me.director&&(new URLSearchParams(location.search).get('id')===current.id||new URLSearchParams(location.search).get('view')==='review'))&&['pjum_submitted','pjum_checked','pjum_returned','settlement','closed'].includes(current.status);
  document.body.classList.toggle('pjum-review',review);document.body.classList.toggle('pjum-settlement',review&&current.status==='settlement');
  box.hidden=!review;box.replaceChildren();if(!review)return;
  $('#advanced-workspace').open=true;$('#quick-pjum').hidden=true;$('#detail').hidden=false;document.body.classList.remove('pjum-mode');
