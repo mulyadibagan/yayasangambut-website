@@ -237,7 +237,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    queue.verify+=blocked.size;
    if(!analysis){
     const last=JSON.parse(statement.results[0]?.setting_value||'{}').rows?.at(-1);
-    return response({...payoutSummary(queue,salaries.results,closing.bankClosing,last?.balance),
+    return response({...payoutSummary(queue,salaries.results,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
      asOf:closing.asOf||history.to,pkuDate:last?.date});
    }
    const key=new URL(req.url).searchParams.get('project');
