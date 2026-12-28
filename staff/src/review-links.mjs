@@ -12,13 +12,16 @@ const reviewed=new Set([
   'efdbc4633540953ed5cb332950b11d887b42c94307c31b93ffbb9ada69dc45f9',
   'c87a724d8707f6a86623e472aaa0f845ec086a54e3a05eda8a542a8948bd7b2f',
 ]);
+export function reviewedMail(bankId,id,allowed=reviewed){
+  return /^[a-f0-9]{16}$/.test(id)&&allowed.has(createHash('sha256').update(bankId+'|'+id).digest('hex'));
+}
 export function reviewLinks(note,signature,owner,allowed=reviewed){
   const {text,bankId}=note;
   if(!owner||!signature||signature!==note.signature||!note.at||typeof text!=='string')return {text};
   const known=id=>allowed.has(createHash('sha256').update(bankId+'|'+id).digest('hex'));
   if(text.startsWith('Telaah bukti 24 Des 2026 · ')){
     return {text:text.replace(/(^|\s)https:\/\/drive\.google\.com\/file\/d\/([a-f0-9]{16})\/view(?=\s|$)/g,
-      (all,space,id)=>known(id)?space+'https://mail.google.com/mail/u/0/#all/'+id:all)};
+      (all,space,id)=>reviewedMail(bankId,id,allowed)?space+'https://mail.google.com/mail/u/0/#all/'+id:all)};
   }
   if(text.startsWith('SPM-CLS 03/YG_SPMCLS/08/2026.')){
     for(const [,id] of text.matchAll(/(?:^|\s)https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]{20,100})\/edit(?=\s|$)/g)){
