@@ -66,7 +66,8 @@ export function reconcileSplit(items,rows,rule,today){
  return [{...item,paid:true}];
 }
 
-export function payoutSummary(queue,requests,bintaro,pekanbaru){
+export function payoutSummary(queue,requests,bintaro,pekanbaru,bank=[],asOf=""){
+ const payrollReview=[];
  const periods=new Map();
  for(const row of requests){
   if(row.cancelled_at||!['submitted','approved'].includes(row.status))continue;
@@ -81,6 +82,14 @@ export function payoutSummary(queue,requests,bintaro,pekanbaru){
    queue.verify++;continue;
   }
   if(!amount)continue;
+  // A missing payment in the newer workflow is not proof of an unpaid legacy salary.
+  const historical=row.period<asOf.slice(0,7)&&!row.realized;
+  const bankCandidate=bank.some(r=>r.date?.slice(0,7)===row.period&&!r.dateIssue&&r.credit===0&&
+   (r.debit===amount*100||r.debit===row.total*100)&&/^Gaji staf(?: ·|$)/i.test(r.project||''));
+  if(row.status==='approved'&&(historical||bankCandidate)){
+   payrollReview.push({id:row.id,period:row.period,amount,bankCandidate});
+   continue;
+  }
   const stage=row.status==='approved'?queue.ready:queue.director;
   stage.items.push({kind:'Gaji',id:row.id,number:row.period,amount});
   stage.Gaji+=amount;
@@ -90,5 +99,5 @@ export function payoutSummary(queue,requests,bintaro,pekanbaru){
  }
  const balance=[bintaro,pekanbaru].every(Number.isFinite)
   ?(Math.round(bintaro*100)+Math.round(pekanbaru*100))/100:null;
- return {...queue,balance,projected:balance===null?null:(Math.round(balance*100)-queue.ready.total*100)/100};
+ return {...queue,payrollReview,balance,projected:balance===null?null:(Math.round(balance*100)-queue.ready.total*100)/100};
 }
