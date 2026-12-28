@@ -326,7 +326,9 @@ test('seven recipients fit a cover sheet and annex with Finance submission ident
  const row={...sample,items,total:37800000,form_meta:{number:'UJI',applicant:'Finance'},creator_email:'creator@example.org',submission_actor:'finance@example.org',status:'submitted',submitted_at:'2026-12-28',created_at:'2026-12-10'};
  const html=payrollPrint(row);
  assert.match(html,/finance@example.org/);
- assert.doesNotMatch(html,/creator@example.org/);
+ assert.doesNotMatch(html,/creator@example.org|Keterangan untuk lampiran gaji|Contoh pengujian/);
+ const {payrollReviewPage}=await import('../src/payroll-review.mjs');
+ assert.match(payrollReviewPage({...row,files:[]},null),/Contoh pengujian/);
  assert.match(html,/Rincian penghasilan dan potongan/);
  assert.equal((await PDFDocument.load(await payrollPdf(row))).getPageCount(),2);
 });
