@@ -339,3 +339,38 @@ main table.report-table.yg-mobile-records :is(th,td){min-width:0!important;overf
   main.yg-history .project-receipts .project-receipts-amount {grid-column:2;grid-row:1;text-align:right;white-space:normal}
  }
 }
+
+
+/* Keep the payout queue on the dashboard and preserve navigation for limited roles. */
+body:has(.yg-rail a[aria-current=page]:is([href="/finance/#kas-proyek"],[href="/finance/#gaji-tim"],[href="/finance/#status-um"],[href="/finance/#arsip-transaksi"])) .yg-pay,
+body:has(.yg-rail) nav[aria-label="Menu pembukuan"]{display:none!important}
+.yg-pages{box-sizing:border-box;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0;margin:6px 0;max-width:100%;font:500 13px/1.45 system-ui;color:#34516a}
+main .yg-pages :is(input,select,button),main button.yg-explain{box-sizing:border-box;width:auto;min-width:0;max-width:100%;margin:0;border:1px solid #cbd9e2;border-radius:8px;padding:8px 12px;background:white;color:#17486b;font:inherit;min-height:38px}
+main .yg-pages input{flex:1 1 170px}
+main .yg-pages button:hover:enabled,main button.yg-explain:hover{background:#edf5ff}
+main .yg-pages button:disabled{opacity:.5;cursor:default}
+main button.yg-explain{font-size:13px;cursor:pointer}
+@media screen{
+ body main .yg-off-page,body main table tbody tr.yg-off-page,body main .yg-note-folded{display:none!important}
+ main :is(.table-wrap,.history-scroll,.activity-cashflow-table,.saving-table-scroll,.bank-list){min-width:0;max-width:100%;box-sizing:border-box}
+ main :is(.table-wrap,.history-scroll,.activity-cashflow-table,.bank-list) thead th{position:sticky;top:0;z-index:2;background:#eff4f8;color:#1a3654}
+ main :is(.table-wrap,.history-scroll,.activity-cashflow-table):has(>.yg-mobile-records>tbody>tr:nth-child(26)){max-height:70vh;overflow:auto}
+ main :is(.history-scroll,.activity-cashflow-table,.saving-table-scroll) table.yg-mobile-records{min-width:0!important;width:100%!important;table-layout:fixed}
+ main :is(.history-scroll,.activity-cashflow-table,.saving-table-scroll) table.yg-mobile-records :is(td,th){min-width:0!important;white-space:normal!important;overflow-wrap:anywhere;padding:9px 6px;font-variant-numeric:tabular-nums}
+}
+@media screen and (max-width:1100px){
+ main :is(.activity-cashflow-table,.history-scroll,.saving-table-scroll,.table-wrap) table.yg-mobile-records,
+ main :is(.activity-cashflow-table,.history-scroll,.saving-table-scroll,.table-wrap) table.yg-mobile-records :is(tbody,tfoot,tr,td,th){
+ display:block;width:100%!important;min-width:0!important;max-width:100%;box-sizing:border-box;white-space:normal!important;text-align:left!important;overflow-wrap:anywhere}
+ main :is(.activity-cashflow-table,.history-scroll,.saving-table-scroll,.table-wrap) table.yg-mobile-records thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ main :is(.activity-cashflow-table,.history-scroll,.saving-table-scroll,.table-wrap) table.yg-mobile-records tr{border:1px solid #d6e1e7;border-radius:12px;background:white;margin:0 0 12px;padding:7px 12px}
+ main :is(.activity-cashflow-table,.history-scroll,.saving-table-scroll,.table-wrap) table.yg-mobile-records [data-caption]:before{display:block;content:attr(data-caption);font:600 12px/1.5 system-ui;color:#45695f}
+ main :is(.history-scroll,.table-wrap,.activity-cashflow-table):has(>table.yg-mobile-records){max-height:none!important;overflow:visible}
+}
+@media screen and (max-width:540px){
+ main .yg-pages input{flex-basis:100%}
+ main .yg-pages span{flex:1;text-align:right}
+ main .yg-pages button{flex:1 1 44%;min-height:44px}
+}
+@media print{.yg-pages,.yg-explain{display:none!important}}
+@media screen{main article.document-archive.yg-dated{display:flex;flex-direction:column;min-width:0}}
