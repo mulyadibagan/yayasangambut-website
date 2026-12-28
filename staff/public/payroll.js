@@ -82,7 +82,7 @@ function render(r){
   summary.innerHTML=`<div class="salary-head"><div>Pengaju · ${esc(r.submission_actor||'Belum terverifikasi')}<br><small>${date(r.submitted_at)} · Versi ${r.version}</small></div><div>${r.items.length} penerima<strong>${money(r.total)}</strong></div></div>
    <div class="report-scroll"><table class="report-table"><thead><tr><th>Penerima dan rincian</th><th>Gaji pokok</th><th>Tambahan</th><th>Potongan</th><th>Bersih</th></tr></thead>
    <tbody>${r.items.map(i=>`<tr><th><details><summary>${esc(i.name)}</summary><p>${esc(i.bank)} · ${esc(i.account)}<br>a.n. ${esc(i.account_name)}<br>${esc([i.program,i.budget_code,i.description,i.remarks].filter(Boolean).join(' · '))}</p></details></th><td>${money(i.base)}</td><td>${money(i.allowance)}</td><td>${money(i.deduction)}</td><td><b>${money(i.net)}</b></td></tr>`).join('')}</tbody></table></div>
-   ${r.form_meta?.adjustment_note?'<p>Penyesuaian · '+esc(r.form_meta.adjustment_note)+'</p>':''}${r.notes?'<p>'+esc(r.notes)+'</p>':''}`;
+   ${r.form_meta?.adjustment_note?'<p>Penyesuaian · '+esc(r.form_meta.adjustment_note)+'</p>':''}${r.notes?'<details><summary>Catatan internal · tidak dicetak</summary><p>'+esc(r.notes)+'</p></details>':''}`;
  }
  const review=user.director&&r?.status==='submitted';$('#review-controls').hidden=!review;$('#approve').hidden=!review||!r.submission_actor||r.submission_actor!==reviewer||reviewer===user.email.trim().toLowerCase();$('#return').hidden=!review;$('#director-note').value='';$('#print').hidden=!r&&!preview;$('#print').textContent=r?'Cetak':'Pratinjau cetak';
 
