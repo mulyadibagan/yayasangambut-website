@@ -355,3 +355,23 @@ test('signed bank rows use sen without a second conversion, including split cheq
  assert.equal(matchesReview(note(split),{...debit,outgoing:12301}),false);
  assert.equal(matchesReview(note([split[0],split[0]]),{...debit,outgoing:4000}),false);
 });
+
+import {displayEvidence,evidenceState} from '../src/bank-evidence.mjs';
+test('Review categories separate statements from administrative follow-up without changing records',()=>{
+ const ok={checked:1,ok:true,statement:true,support:'review'};
+ assert.equal(evidenceState(ok),'complete');
+ assert.equal(evidenceState({...ok,issue:'Kurs'}),'admin');
+ assert.equal(evidenceState({...ok,ok:false}),'pending');
+ assert.equal(evidenceState({...ok,checked:null}),'queue');
+ assert.equal(evidenceState({...ok,statement:false,reading:true}),'waiting');
+ assert.equal(evidenceState({...ok,statement:false,receipt:true}),'waiting');
+ assert.equal(evidenceState({...ok,statement:false}),'pending');
+ assert.equal(evidenceState({...ok,support:null,reading:true}),'pending');
+});
+test('Unreviewed Gmail-like IDs cannot replace an unavailable archive',()=>{
+ const row={account:'BTR',id:'2026:11'};
+ const id='0123456789abcdef';
+ const source={id:row.id,matched:true,documents:new Map([['https://mail.google.com/mail/u/0/#all/'+id,{}]])};
+ const result={errors:['Arsip tidak aktif'],hits:[{source:'Drive',name:'Arsip tidak aktif · periksa',url:'https://drive.google.com/open?id='+id}]};
+ assert.equal(displayEvidence(row,source,result),result);
+});
