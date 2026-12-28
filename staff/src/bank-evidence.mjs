@@ -1,3 +1,4 @@
+import {reviewedMail} from './review-links.mjs';
 import {checkSupport,linkKey} from './support-review.mjs';
 import {restoreTime,statementTime,originalRole} from './statement-clock.mjs';
 import {createHash} from 'node:crypto';
@@ -134,6 +135,7 @@ async function archived(env,t){
  const docs=[];
  for(const {txt} of [...notes.results,...history.results]){
   for(const m of String(txt).matchAll(/https:\/\/(?:mail\.google\.com\/mail\/(?:u\/\d+\/)?#(?:all|inbox|sent)\/([a-f0-9]{12,32})|(?:drive|docs)\.google\.com\/(?:open\?id=|(?:file|document|spreadsheets)\/d\/)([\w-]{12,150}))/gi)){
+   if(m[2]&&reviewedMail(t.id,m[2]))m[1]=m[2];
    docs.push({source:m[1]?'Email':'Drive',name:'Arsip mutasi · periksa',linked:true,text:'',url:m[1]?'https://mail.google.com/mail/u/0/#all/'+m[1]:'https://drive.google.com/open?id='+m[2]});
   }
  }
@@ -643,6 +645,33 @@ export function hasReviewedReplacement(row,result){
  return inactive.length===1&&inactive[0].source==='Drive'&&linkKey(inactive[0].url)===draft&&
    hits.some(h=>h.source==='Drive'&&h.name===archiveLabels.support&&linkKey(h.url)===final);
 }
+// Correct only a reviewed legacy Gmail ID that is still linked in the live journal.
+export function displayEvidence(row,source,result){
+ if(row.account!=='BTR'||!source?.matched||source.id!==row.id||!Array.isArray(result.hits))return result;
+ let repaired=false;
+ const hits=result.hits.map(hit=>{
+  const id=hit.url?.match(/^https:\/\/drive\.google\.com\/open\?id=([a-f0-9]{16})$/)?.[1];
+  if(!id||hit.source!=='Drive'||hit.name!==archiveLabels.unavailable||!reviewedMail(row.id,id))return hit;
+  const url='https://mail.google.com/mail/u/0/#all/'+id;
+  if(!source.documents?.has(url))return hit;
+  repaired=true;
+  return {...hit,url,source:'Email',name:'Email sumber tertaut'};
+ });
+ if(!repaired)return result;
+ const unresolved=hits.some(h=>h.name===archiveLabels.unavailable);
+ const errors=(result.errors||[]).filter(e=>unresolved||e!=='Arsip tidak aktif');
+ return {...result,hits,errors,repaired:true};
+}
+
+export function evidenceState({ok,checked,statement,receipt,confirmed,support,issue,reading}){
+ if(!checked)return 'queue';
+ if(!ok)return 'pending';
+ if(issue)return 'admin';
+ if(!statement&&(receipt||reading))return 'waiting';
+ if(statement&&(confirmed||support))return 'complete';
+ return 'pending';
+}
+
 export async function attachReviews(env,report,owner,bankRows=new Map()){
  const months=reconciledMonths(report.rows);
  const notes=report.rows.some(r=>r.account==='BTR'&&/^2026:15[789]$/.test(r.id))?
@@ -655,19 +684,24 @@ export async function attachReviews(env,report,owner,bankRows=new Map()){
   if(!t)continue;
   if(t.historical&&t.time==='00:00:00'&&restoreTime(t).time===r.time&&r.time!==t.time&&same(restoreTime(t),r)){r.review={status:'Jam bank dipulihkan · menunggu verifikasi ulang'};continue}
   if(!same(r,t)||(t.historical||t.result?.receiptMatch)&&((r.source||'')!==(t.source||'')||clean(r.description)!==clean(t.description))){r.review={status:'Mutasi berubah · periksa ulang'};continue}
-  const result=t.result||{status:'Menunggu pemeriksaan otomatis'};
+  const source=bankRows.get(r.id);
+  const result=displayEvidence(r,source,t.result||{status:'Menunggu pemeriksaan otomatis'});
   const ok=r.status==='Cocok dengan jurnal'&&report.checks[r.account]===0;
   const monthly=r.account==='BTR'&&months.has(r.date.slice(0,7));
   const partial=dec.partial.has(r),reviewed=dec.reviewed.get(r);
   const statement=partial||monthly||result.statementRows===1||!!result.verified;
   const receipt=!!result.receiptMatch;
   // This review is read-only and separate from automatic confirmation and file import.
-  const source=bankRows.get(r.id);
+
   const journals=source?.matched?[...new Set(source.matches.map(m=>m.source).filter(Boolean))]:undefined;
   const support=t.checked&&ok&&(!result.errors?.includes('Arsip tidak aktif')||hasReviewedReplacement(r,result))?
    checkSupport(r,source,monthly||partial||!!reviewed,ok):undefined;
-  const confirmed=!!((result.verified||receipt)&&ok&&!result.errors?.length);
-  r.review={status:result.errors?.length?'Pencarian belum lengkap':(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
+  const confirmed=!!((result.verified||receipt)&&ok&&!t.result?.errors?.length);
+  const issue=source?.matched?source.adminIssue:undefined;
+  const reading=r.account==='PKU'&&r.source===t.source&&!!r.source&&clean(r.description)===clean(t.description)&&
+   !result.errors?.length&&result.hits?.filter(h=>matchedText(h.reading)).length===1;
+  const state=evidenceState({ok,checked:t.checked,statement,receipt,confirmed,support,issue,reading});
+  r.review={state,issue,status:result.errors?.length?'Pencarian belum lengkap':(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
    confirmed,statement,monthly,partial,reviewed,receipt,support,journals,candidateCount:result.candidateCount??result.hits?.length??0,
    recheck:!!(t.checked&&!confirmed&&!result.verified&&!receipt&&!(t.reviewVersion>=2)),hits:owner?result.hits:undefined};
  }
