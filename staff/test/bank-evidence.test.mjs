@@ -375,3 +375,14 @@ test('Unreviewed Gmail-like IDs cannot replace an unavailable archive',()=>{
  const result={errors:['Arsip tidak aktif'],hits:[{source:'Drive',name:'Arsip tidak aktif · periksa',url:'https://drive.google.com/open?id='+id}]};
  assert.equal(displayEvidence(row,source,result),result);
 });
+
+test('Complete manual evidence awaits statement without overriding discrepancies or missing support',()=>{
+ const manual={checked:1,ok:true,reviewed:'Transfer ditelaah',support:'Rincian alokasi cocok',statement:false};
+ assert.equal(evidenceState(manual),'waiting');
+ assert.equal(evidenceState({...manual,statement:true}),'complete');
+ assert.equal(evidenceState({...manual,support:null}),'pending');
+ assert.equal(evidenceState({...manual,reviewed:null}),'pending');
+ assert.equal(evidenceState({...manual,ok:false}),'pending');
+ assert.equal(evidenceState({...manual,issue:'Selisih'}),'admin');
+ assert.equal(evidenceState({...manual,checked:null}),'queue');
+});
