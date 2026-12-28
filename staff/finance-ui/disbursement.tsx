@@ -5,7 +5,7 @@ import {usePathname} from 'next/navigation';
 const money=(value:number)=>'Rp'+value.toLocaleString('id-ID');
 type Entry={kind:"UM"|"KPB"|"Gaji",id:string|number,number:string|number,name?:string,title?:string,amount:number};
 type Stage={items:Entry[],UM:number,KPB:number,Gaji:number,total:number,count:number};
-type Report={payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
+type Report={collective?:{id:string,period:string,amount:number,check:string,source:string}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
 const stages=[['review','Menunggu pemeriksaan'],['director','Menunggu persetujuan Direktur'],['ready','Siap dicairkan']] as const;
 
 export default function Disbursement(){
@@ -84,6 +84,11 @@ export default function Disbursement(){
     })}
 
    </div>}
+   {!!report.collective?.length&&<details className="yg-pay-list">
+    <summary style={{cursor:'pointer'}}>Gaji kolektif sudah dibukukan · {money(report.collective.reduce((sum,row)=>sum+row.amount,0))} · Di luar antrean</summary>
+    {report.collective.map(row=><a key={row.id} href={'/finance/payroll?id='+encodeURIComponent(row.id)}>
+     <span>{row.period} · Cek {row.check} · {row.source} · Periksa bukti staf</span><strong>{money(row.amount)} ↗</strong></a>)}
+   </details>}
    {!!report.payrollReview?.length&&<details className="yg-pay-list">
     <summary style={{cursor:'pointer',color:'#795115'}}>Perlu verifikasi · {report.payrollReview.length} pengajuan gaji di luar total dan proyeksi</summary>
     {report.payrollReview.map(row=><a key={row.id} href={'/finance/payroll?id='+encodeURIComponent(row.id)}>
