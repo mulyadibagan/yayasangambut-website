@@ -41,7 +41,7 @@ test('generated finance panel includes THR in the payroll coverage calculation',
  const output=integrateAdditionalSalaryRows(input);
  parse(liveDonationSalary(output),{sourceType:'module',plugins:['typescript','jsx']});
  assert.match(output,/import \{ estimateStaffThr, thrPaymentDate \}/);
- assert.match(output,/funds-thrReserve-Number\(otherReserve\)/);
+ assert.match(output,/available-thrReserve-Number\(otherReserve\)/);
  assert.match(output,/payrollEffectiveMonth:effectiveSalaryStaff/);
 });
 

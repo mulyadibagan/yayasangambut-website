@@ -52,7 +52,42 @@ type CoverageStaff = {staff:string; active:boolean; monthlySalary:number|null; p
 function payrollFunds(general:number,saving?:number|null){
   return Math.max(0,general??NaN)+(saving??NaN);
 }
+type PlanRow={name:string,amount:number,from:string,to:string,holiday:string};
+function projectTeam(rows:PlanRow[],first:string,budget:number,extend:boolean,annualMonth:string){
+  if(!rows.length)return {months:[] as {period:string,people:number,salary:number,bonus:number,balance:number}[],count:0,remaining:budget,shortfall:0};
+  const team=rows.map(row=>({...row}));
+  for(const [name,pattern] of [["Hamidi",/^(?:k?hamidi|hamidy)\\b/i],["Rasyid",/^rasy?id\\b/i]] as const){
+    if(!team.some(row=>pattern.test(row.name.trim())))
+      team.push({name,amount:3000000,from:"2027-03",to:"",holiday:"2027-03"});
+  }
+  let remaining=budget,shortfall=0;
+  const months:{period:string,people:number,salary:number,bonus:number,balance:number}[]=[];
+  for(let i=0;i<600;i++){
+    const period=new Date(Date.UTC(Number(first.slice(0,4)),Number(first.slice(5))-1+i,1)).toISOString().slice(0,7);
+    let salary=0,bonus=0,people=0;
+    for(const row of team){
+      if(period<row.from)continue;
+      const ended=!!row.to&&period>row.to;
+      if(ended&&!(extend&&/^raja\\b/i.test(row.name.trim())))continue;
+      const wage=ended?2000000:row.amount;
+      people++;
+      salary+=wage;
+      // The first holiday is already reserved separately, including paid exemptions.
+      if(period>="2028-01"&&period.slice(0,4)>(row.holiday||"2027").slice(0,4)&&period.slice(5)===annualMonth)bonus+=wage;
+    }
+    if(!people&&!team.some(r=>r.from>period))break;
+    const balance=remaining-salary-bonus;
+    months.push({period,people,salary,bonus,balance});
+    if(balance<0){shortfall=-balance;break;}
+    remaining=balance;
+  }
+  const count=months.length-Number(shortfall>0);
+  return {months,count,remaining,shortfall};
+}
 function PayrollCoverage({funds,general,staff,month}:{funds:number,general:number,staff:CoverageStaff[],month:string}){
+  const [minimum,setMinimum]=useState(0);
+  const [extend,setExtend]=useState(false);
+  const [annualMonth,setAnnualMonth]=useState("01");
   const [first,setFirst]=useState(month);
   const [otherReserve,setOtherReserve]=useState("");
   const [inputs,setInputs]=useState<Record<string,Record<string,string>>>({});
@@ -107,30 +142,44 @@ function PayrollCoverage({funds,general,staff,month}:{funds:number,general:numbe
   const formatDate=(date:string)=>new Date(date+"T00:00:00Z").toLocaleDateString("id-ID",{
     day:"numeric",month:"long",year:"numeric",timeZone:"UTC",
   });
-  let remaining=funds-thrReserve-Number(otherReserve),count=0,last="",shortfall=0;
-  while(valid&&count<600){
-    const date=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+count,1));
-    const period=date.toISOString().slice(0,7);
-    const cost=coverageStaff.reduce((sum,row)=>sum+(!row.terms.end||period<=row.terms.end.slice(0,7)?(row.monthlySalary??0):0),0);
-    if(cost===0)break;
-    if(cost>remaining){shortfall=cost-remaining;break;}
-    remaining-=cost;
-    last=dateLabel(date);
-    count++;
-  }
+  const available=funds-Math.min(minimum,Math.max(0,general));
+  const plan=coverageStaff.map(row=>({name:row.name,from:row.terms.start.slice(0,7),
+    to:row.terms.end.slice(0,7),amount:row.monthlySalary??0,holiday:row.terms.holiday}));
+  const {months,count,remaining,shortfall}=projectTeam(valid?plan:[],valid?first:"2026-12",
+    available-thrReserve-Number(otherReserve),extend,annualMonth);
+  const labelMonth=(period:string)=>dateLabel(new Date(period+"-01T00:00:00Z"));
+  const last=count?labelMonth(months[count-1].period):"";
   return <section className="salary-planning-card yg-runway" aria-label="Proyeksi penggajian">
     <header><div><h3>Dana tersedia untuk gaji</h3></div>
     <strong>{valid?(count?"Cukup sampai "+last:"Belum cukup untuk "+dateLabel(start)):"Menunggu data gaji dan saldo"}</strong></header>
-    <p>Kas umum tersedia untuk simulasi <b>{Number.isFinite(general)?idr(Math.max(0,general)):"—"}</b></p>
+    <div className="coverage-inputs">
+      <label>Kas minimum YG<select value={minimum} onChange={e=>setMinimum(Number(e.target.value))}>
+        <option value={0}>Tanpa batas minimum</option><option value={300000000}>Rp300 juta</option>
+      </select></label>
+      <label>Raja setelah kontrak<select value={extend?"yes":"no"} onChange={e=>setExtend(e.target.value==="yes")}>
+        <option value="no">Berakhir sesuai tanggal terakhir</option><option value="yes">Lanjut Rp2 juta per bulan</option>
+      </select></label>
+      <label>Bulan cadangan THR tahunan mulai 2028<select value={annualMonth} onChange={e=>setAnnualMonth(e.target.value)}>
+        {Array.from({length:12},(_,i)=><option key={i} value={String(i+1).padStart(2,"0")}>{new Date(Date.UTC(2028,i,1)).toLocaleDateString("id-ID",{month:"long",timeZone:"UTC"})}</option>)}
+      </select></label>
+    </div>
+    <p>Kas umum untuk simulasi <b>{Number.isFinite(general)?idr(Math.max(0,general-minimum)):"—"}</b></p>
+    {general<minimum&&<p role="alert">Kas umum di bawah minimum sebesar {idr(minimum-general)}. Hanya saving gaji digunakan.</p>}
+    <p>Rencana Maret 2027 · Hamidi dan Rasyid masing-masing Rp3 juta per bulan. Data aktif menggantikan rencana. Perubahan skenario hanya untuk simulasi.</p>
     {valid&&<div className="salary-planning-grid">
       <div><span>Periode terdanai</span><strong>{count} bulan penuh</strong>
         <span className="yg-months" aria-hidden="true">{Array.from({length:12},(_,i)=><i key={i} data-funded={i<count}/>)}</span><small>12 bulan pertama</small></div>
-      <div><span>Dana sebelum THR dan kewajiban</span><strong>{idr(funds)}</strong></div>
+      <div><span>Dana sebelum THR dan kewajiban</span><strong>{idr(available)}</strong></div>
       <div><span>Cadangan THR berikutnya</span><strong>{idr(thrReserve)}</strong>{thrDates.length>0&&<small>{thrDates.map(formatDate).join(", ")}</small>}</div>
       <div><span>Sisa dana</span><strong>{idr(Math.max(0,remaining))}</strong></div>
       {shortfall>0&&<div className="yg-shortfall"><span>Kekurangan bulan berikutnya</span><strong>{idr(shortfall)}</strong></div>}
     </div>}
-    <details><summary>Dasar simulasi</summary><small>Proyeksi memakai saving gaji dan seluruh kas umum tersedia setelah talangan. THR dan kewajiban lain dikurangi satu kali. Penerimaan yang masih ditunggu dan dana kegiatan proyek dikecualikan.</small></details>
+    {valid&&<details><summary>Proyeksi bulanan dan THR lanjutan</summary>
+      <p>Saldo awal setelah cadangan THR pertama dan kewajiban lain {idr(available-thrReserve-Number(otherReserve))}. Baris terakhir yang minus menunjukkan kekurangan.</p>
+      <div style={{overflowX:"auto"}}><table><thead><tr><th>Bulan</th><th>Staf</th><th>Gaji</th><th>THR lanjutan</th><th>Sisa</th></tr></thead>
+      <tbody>{months.map(m=><tr key={m.period}><td>{labelMonth(m.period)}</td><td>{m.people}</td><td>{idr(m.salary)}</td><td>{idr(m.bonus)}</td><td>{idr(m.balance)}</td></tr>)}</tbody></table></div>
+    </details>}
+    <details><summary>Dasar simulasi</summary><small>Saving gaji ditambah kas umum setelah talangan dan batas minimum. THR pertama dicadangkan di awal. Tahun selanjutnya memakai estimasi satu bulan gaji staf aktif pada bulan cadangan. Penerimaan yang masih ditunggu dan dana kegiatan proyek dikecualikan.</small></details>
     {review&&<p>Cadangan sementara memakai satu bulan upah untuk staf dengan data THR yang perlu diperiksa.</p>}
     <details><summary>Asumsi penggajian dan rincian THR</summary>
       <p>Gaji dijadwalkan setiap tanggal 28. THR dijadwalkan pada tanggal 28 bulan sebelum hari raya atau lebih awal agar memenuhi tenggat H-7. Bila tersedia, bulan efektif gaji dipakai sebagai perkiraan awal masa kerja. Sesuaikan bila bulan efektif berasal dari perubahan gaji. Periksa tanggal mulai kerja berkelanjutan, hari raya masing-masing staf, dan ketentuan kontrak. Dasar THR memakai upah tanpa tunjangan atau upah pokok ditambah tunjangan tetap. Nilai di bawah merupakan THR sebelum pajak.</p>
