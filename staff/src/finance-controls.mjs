@@ -360,9 +360,16 @@ export async function controls(req,env,user,owner,read){
  };
  const archived=rows.filter(r=>r.glReference).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id,'id',{numeric:true}));
  const log=(await db.prepare('SELECT stamp,actor,ref,operation FROM yg_book_log ORDER BY seq DESC LIMIT 50').all()).results;
- return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
- <title>Kontrol pembukuan YG</title><style>body{max-width:980px;margin:3% auto;padding:16px;color:#153b37;font:16px/1.55 system-ui}a{color:#00675b}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}input,button,select{font:inherit;padding:8px;margin:5px}button{background:#00584c;color:white;border:0}section{overflow:auto}</style>
- <a href="/finance/journal">Jurnal</a> · <a href="/finance/journal?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a>
+ return new Response(`<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Kontrol pembukuan YG</title><style>
+ main.controls{min-width:0;padding-block:20px;overflow-wrap:anywhere}
+ .controls a{color:#00675b}
+ .controls table{width:100%;border-collapse:collapse}
+ .controls :is(td,th){padding:9px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:anywhere}
+ .controls :is(input,button,select){font:inherit;padding:8px;margin:5px;max-width:calc(100% - 10px);box-sizing:border-box}
+ .controls button{background:#00584c;color:white;border:0}
+ .controls section{max-width:100%;overflow:auto}
+ </style></head><body><main class="controls">
  <h1>Kontrol pembukuan YG</h1>${owner?'<p><a href="/finance/controls?archive=list">Arsip lampiran</a></p>':''}<a href="#pjums">Pencocokan PJUM dan arsip terkait</a><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
  ${managerQueue(register,visible,waiting)}
  ${closingOverview({months,closed,eligible,current,issues,due,rows,entries,documents,register})}
@@ -396,5 +403,5 @@ export async function controls(req,env,user,owner,read){
  <h2>Tutup buku</h2><p>Penguncian berlaku pada jurnal tersimpan, baris Mandiri dan saldo awal tahun terkait. Tidak ada pembukaan ulang melalui halaman ini.</p>
  ${owner&&months.some(eligible)?`<form method="post"><input type="hidden" name="rev" value="${rev}"><select name="month" required><option value="">Pilih bulan</option>${months.filter(eligible).map(m=>'<option>'+m+'</option>').join('')}</select><label>Ketik ulang bulan <input name="confirm" required placeholder="YYYY-MM"></label><button>Kunci bulan</button></form>`:''}
  ${closed.map(c=>`<p>${escape(c.month)} · ${escape(c.actor)} · ${escape(c.stamp)} UTC · ${c.total} baris</p>`).join('')}
- <h2>50 perubahan terakhir</h2><section><table><tr><th>Waktu UTC</th><th>Pelaksana</th><th>Aksi</th><th>Referensi</th></tr>${log.map(l=>`<tr>${[l.stamp,l.actor,l.operation,l.ref].map(x=>'<td>'+escape(x)+'</td>').join('')}</tr>`).join('')}</table></section></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'private, no-store'}});
+ <h2>50 perubahan terakhir</h2><section><table><tr><th>Waktu UTC</th><th>Pelaksana</th><th>Aksi</th><th>Referensi</th></tr>${log.map(l=>`<tr>${[l.stamp,l.actor,l.operation,l.ref].map(x=>'<td>'+escape(x)+'</td>').join('')}</tr>`).join('')}</table></section></main></body></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'private, no-store'}});
 }
