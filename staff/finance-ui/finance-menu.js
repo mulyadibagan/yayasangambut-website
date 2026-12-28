@@ -8,7 +8,7 @@ export const sections=[
   ['/donations','Donasi'],['/invoices','Invoice'],['/payroll','Pengajuan gaji']
  ]],
  ['Bank & Rekonsiliasi',[
-  ['/bank','Lembar Kas'],['/journal?view=rekonsiliasi-bank','Rekonsiliasi mutasi'],['/journal/pekanbaru','Mandiri Pekanbaru'],['/#riwayat-mutasi','Riwayat mutasi'],['/closing-2026','Rekonsiliasi']
+  ['/bank','Mutasi Rekening'],['/journal?view=rekonsiliasi-bank','Rekonsiliasi mutasi'],['/closing-2026','Rekonsiliasi']
  ]],
  ['Akuntansi',[
   ['/journal','Jurnal Umum'],['/journal?view=buku-besar','Buku besar'],['/journal?view=saldo#saldo-awal','Saldo awal & akun'],['/controls','Kontrol pembukuan']
