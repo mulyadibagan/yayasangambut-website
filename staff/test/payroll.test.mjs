@@ -332,3 +332,15 @@ test('seven recipients fit a cover sheet and annex with Finance submission ident
  assert.match(html,/Rincian penghasilan dan potongan/);
  assert.equal((await PDFDocument.load(await payrollPdf(row))).getPageCount(),2);
 });
+
+test('print uses Finance submission day in WIB for both dates even after approval',async()=>{
+ const {payrollPrint,payrollSubmissionDate}=await import('../src/payroll-print.mjs');
+ const r={...sample,status:'submitted',created_at:'2026-12-09',submitted_at:'2026-12-27T17:01:00.000Z',form_meta:{date:'2026-12-09',place:'Tangerang Selatan'},total:5400000};
+ assert.equal(payrollSubmissionDate({...r,submitted_at:null}),'2026-12-09');
+ for(const status of ['submitted','approved']){
+  const html=payrollPrint({...r,status,reviewed_at:'2026-12-29T09:00:00Z'});
+  assert.equal(html.split('28 Desember 2026').length,3);
+  assert.match(html,/Tangerang Selatan, 28 Desember 2026/);
+  assert.doesNotMatch(html,/9 Desember 2026/);
+ }
+});

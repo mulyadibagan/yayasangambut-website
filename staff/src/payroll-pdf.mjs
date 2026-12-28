@@ -1,6 +1,6 @@
 import {documentSignature,signatureEligible} from './document-signature.mjs';
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
-import {terbilang} from './payroll-print.mjs';
+import {terbilang,payrollSubmissionDate} from './payroll-print.mjs';
 const clean=s=>String(s??'').replace(/\u00a0/g,' ').replace(/[–—−]/g,'-').replace(/\r/g,'');
 const money=n=>new Intl.NumberFormat('id-ID',{maximumFractionDigits:0}).format(n);
 const date=s=>new Date(String(s).slice(0,10)+'T12:00:00+07:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Jakarta'});
@@ -22,7 +22,7 @@ export async function payrollPdf(r,logoBytes,signatureBytes){
  const headings=['No','Kode\nAnggaran','Penerima','Rekening tujuan','Bersih (Rp)'];
  const actor=r.submission_actor||'';
  const compact=r.items.length>3;
- newPage();identity('No. Formulir',m.number||r.id);identity('Tanggal pengajuan',date(m.date||r.created_at));identity('Nama pengaju',m.applicant||actor);identity('Jabatan',m.title||'Finance');identity('Keperluan',m.purpose||'Pembayaran gaji '+r.period);y-=8;tableRow(headings,true);
+ newPage();identity('No. Formulir',m.number||r.id);identity('Tanggal pengajuan',date(payrollSubmissionDate(r)));identity('Nama pengaju',m.applicant||actor);identity('Jabatan',m.title||'Finance');identity('Keperluan',m.purpose||'Pembayaran gaji '+r.period);y-=8;tableRow(headings,true);
  for(const [index,i] of r.items.entries()){
   const detail=(i.description||'Gaji '+i.name)+'\nPeriode '+r.period+(i.allowance||i.deduction?'\nPokok '+money(i.base)+' + tambahan '+money(i.allowance)+' - potongan '+money(i.deduction):'');
   const values=[String(index+1),i.budget_code||'-',compact?i.name:i.name+'\n'+detail,(i.bank||'')+' '+(i.account||'')+'\na.n. '+(i.account_name||i.name),money(i.net)];
@@ -34,7 +34,7 @@ export async function payrollPdf(r,logoBytes,signatureBytes){
  }
  ensure(34);tableRow(['','','TOTAL',r.items.length+' penerima',money(r.total)],true);y-=16;
  paragraph('Dalam huruf: '+terbilang(r.total).replace(/\s+/g,' ').trim().replace(/^./,c=>c.toUpperCase())+' rupiah.',10,bold);
- y-=12;ensure(155);paragraph((m.place?m.place+', ':'')+date(m.date||r.created_at),10);y-=10;
+ y-=12;ensure(155);paragraph((m.place?m.place+', ':'')+date(payrollSubmissionDate(r)),10);y-=10;
  const signatures=[['Diajukan oleh',m.applicant||actor,m.title||'Finance'],['Diperiksa oleh','Mulyadi, S.P.','Direktur'],['Disetujui oleh','Mulyadi, S.P.','Direktur']];
  for(const [index,[label,name,title]] of signatures.entries()){const x=left+index*178;draw(label+',',x,y,9);if(index===2&&signature)page.drawImage(signature,{x,y:y-60,...signature.scaleToFit(105,46)});else{draw(r.status==='approved'?(index?'Persetujuan melalui akun':'Pengajuan melalui akun'):'Belum disetujui',x,y-23,8);const email=index?r.reviewer_email:actor;wrap(email||'',155,7).forEach((t,j)=>draw(t,x,y-36-j*10,7));}wrap(name,155,9,bold).forEach((t,j)=>draw(t,x,y-65-j*12,9,bold));draw(title,x,y-94,8);}
  y-=114;if(r.status==='approved')paragraph('Disetujui pada '+new Date(r.reviewed_at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB.',8);
