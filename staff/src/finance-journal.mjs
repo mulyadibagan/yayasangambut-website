@@ -1106,6 +1106,16 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
         const owner=financeOwner({role:'admin',email:n.by});
         if(n.signature!==sig||!n.at||!owner)continue;
         const {text,sheet}=reviewLinks(n,sig,owner);
+        // Only a current, signed review can flag or close an administrative discrepancy.
+        if(typeof summaryOnly==='function'&&/^Pembaruan verifikasi /i.test(text)){
+          const issue=/selisih .*masih memerlukan/i.test(text)?'Selisih nilai kirim dan kredit bank':
+            /kurs dan potongan .*belum dikonfirmasi/i.test(text)?'Kurs dan potongan transfer belum dikonfirmasi':
+            /selisih administratif selesai\b/i.test(text)?'closed':null;
+          if(issue&&(!row.adminAt||n.at>row.adminAt)){
+            row.adminAt=n.at;
+            row.adminIssue=issue==='closed'?null:issue;
+          }
+        }
         if(sheet&&!Array.from(row.documents.keys()).some(h=>URL.parse(h)?.pathname===URL.parse(sheet).pathname))
           addBankDocument(row.documents,{url:sheet,label:'Rincian pengembalian UM · '+n.at.slice(0,10)},url);
         if(!(/^(?:Pembaruan verifikasi .*Salinan final .*telah diperiksa\.|Telaah bukti 24 Des 2026 · )/i.test(text)))continue;
