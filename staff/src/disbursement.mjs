@@ -1,6 +1,6 @@
 const rank={submitted:1,checked:2,reviewed:2,approved:3};
 const normalize=s=>String(s||'').trim().toUpperCase().replace(/^UM[ -]*/,'').replace(/\s+/g,'').replace(/\/20(\d\d)$/,'/$1');
-const bucket=()=>({UM:0,KPB:0,count:0,total:0,items:[]});
+const bucket=()=>({UM:0,KPB:0,Gaji:0,count:0,total:0,items:[]});
 
 // Only workflow records carry an actionable state. Never sum the email archive.
 export function disbursement(items,bank,today){
@@ -64,4 +64,31 @@ export function reconcileSplit(items,rows,rule,today){
  const item=candidates[0];
  if(['draft','returned','rejected','cancelled'].includes(item.status))return [];
  return [{...item,paid:true}];
+}
+
+export function payoutSummary(queue,requests,bintaro,pekanbaru){
+ const periods=new Map();
+ for(const row of requests){
+  if(row.cancelled_at||!['submitted','approved'].includes(row.status))continue;
+  if(!periods.has(row.period))periods.set(row.period,new Map());
+  periods.get(row.period).set(row.id,row);
+ }
+ for(const entries of periods.values()){
+  if(entries.size!==1){queue.verify++;continue;}
+  const [row]=entries.values();
+  const amount=row.total-row.realized;
+  if(!Number.isSafeInteger(row.total)||!Number.isSafeInteger(row.realized)||row.realized<0||amount<0){
+   queue.verify++;continue;
+  }
+  if(!amount)continue;
+  const stage=row.status==='approved'?queue.ready:queue.director;
+  stage.items.push({kind:'Gaji',id:row.id,number:row.period,amount});
+  stage.Gaji+=amount;
+  stage.count++;
+  stage.total+=amount;
+  queue.total+=amount;
+ }
+ const balance=[bintaro,pekanbaru].every(Number.isFinite)
+  ?(Math.round(bintaro*100)+Math.round(pekanbaru*100))/100:null;
+ return {...queue,balance,projected:balance===null?null:(Math.round(balance*100)-queue.ready.total*100)/100};
 }
