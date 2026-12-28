@@ -212,8 +212,9 @@ export default function UnifiedBank(){
  .yg-mutations .bank-list :is(.mb-row td,th):nth-last-child(-n+3){text-align:right;white-space:nowrap}
  }
  `}</style>
- <article className="bank-list" style={{overflow:'auto',maxHeight:'68vh'}}><table><thead><tr>{columns.map(x=><th key={x}>{x}</th>)}</tr></thead>
- <tbody>{rows.map(r=>{
+ <article key={JSON.stringify([tab,start,end,query,kind,status,proof,project])} className="bank-list" style={{overflow:'auto',maxHeight:'68vh'}}><table><thead><tr>{columns.map(x=><th key={x}>{x}</th>)}</tr></thead>
+ {/* Reverse only the display. Running balances and CSV keep their own order. */}
+ <tbody>{rows.slice().reverse().map(r=>{
  const peer=both?other(r):undefined;
  const toggle=()=>expand(detail===r.id?'':r.id);
  return <Fragment key={r.id}><tr className="mb-row" data-bank-id={r.id} onClick={toggle}>
