@@ -14,9 +14,9 @@ export function BankBalances({bank}:{bank:Snapshot|null}){
  return <section aria-label="Saldo rekening yayasan" style={{margin:'12px 0 18px'}}>
  <div className="yg-bank-grid" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,205px),1fr))',gap:10}}>
  {([
- ['Total dua rekening',combinedBank,'Periksa rekonsiliasi →','/finance/closing-2026#temuan-rekonsiliasi'],
- ['Mandiri Bintaro · 8440',bankClosing,''+date(bank.asOf)+' · '+bank.transactionCount+' mutasi →','/finance/journal?view=rekonsiliasi-bank&mutasi=semua'],
- ['Mandiri Pekanbaru Nangka · 9894',pekanbaruBalance,''+date(pekanbaruDate)+' · '+bank.pekanbaruCount+' mutasi →','/finance/journal/pekanbaru']
+ ['Total dua rekening',combinedBank,'Lihat semua mutasi →','/finance/bank?rekening=ALL'],
+ ['Mandiri Bintaro · 8440',bankClosing,''+date(bank.asOf)+' · '+bank.transactionCount+' mutasi →','/finance/bank?rekening=BTR'],
+ ['Mandiri Pekanbaru Nangka · 9894',pekanbaruBalance,''+date(pekanbaruDate)+' · '+bank.pekanbaruCount+' mutasi →','/finance/bank?rekening=PKU']
  ] as const).map(([label,amount,note,href],i)=><a key={label} href={href}  style={{display:'grid',gap:3,padding:10,borderRadius:10,background:i===0?'#104b40':'#edf6f3',color:i===0?'white':'#104b40',textDecoration:'none'}}>
  <span>{label}</span><strong style={{fontSize:'clamp(17px,2vw,22px)',overflowWrap:'anywhere'}}>{money.format(amount)}</strong><small>{note}</small>
  {combinedBank>0&&bankClosing>=0&&pekanbaruBalance>=0&&<span className="yg-mini-bar" aria-hidden="true">
