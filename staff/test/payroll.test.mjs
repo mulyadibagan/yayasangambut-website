@@ -345,3 +345,24 @@ test('print uses Finance submission day in WIB for both dates even after approva
   assert.doesNotMatch(html,/9 Desember 2026/);
  }
 });
+
+test('Finance confirms one collective withdrawal for two staff, retry cannot debit twice',async()=>{
+ const {env,db}=await setup();bindSource(env);
+ let r=await call(env,'','finance','POST',{...sample,items:[sample.items[0],{...sample.items[0],name:'Staf Kedua',account:'008001',base:3000000}]},201);
+ r=await call(env,'/'+r.id+'/submit','finance','POST',{version:r.version});
+ r=await reviewedApprove(env,r);
+ r=await proof(env,r);
+ assert.equal(r.paid,0);
+ const url='/'+r.id+'/payments';
+ const body={...payment(r),collective:true,amount:r.total};delete body.allocations;
+ await call(env,url,'director','POST',body,403);
+ await call(env,url,'finance','POST',{...body,amount:r.total-1},409);
+ await call(env,url,'finance','POST',{...body,proof_ids:[]},400);
+ const paid=await call(env,url,'finance','POST',body,201);
+ assert.equal(paid.payment_status,'paid');assert.equal(paid.remaining,0);
+ assert.deepEqual(paid.payments[0].allocations.map(i=>i.amount),r.items.map(i=>i.net));
+ assert.equal((await call(env,url,'finance','POST',body)).paid,r.total);
+ await call(env,url,'finance','POST',{...body,id:crypto.randomUUID(),version:paid.version},409);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM yg_payroll_payments').get().n,1);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM yg_payroll_events WHERE action='paid'").get().n,1);
+});

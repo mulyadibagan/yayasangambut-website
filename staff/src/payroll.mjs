@@ -47,8 +47,10 @@ async function submissionActor(env,row){
  if(!email || JSON.parse(event.snapshot).submitted_by?.trim().toLowerCase()!==email)return null;
  return email;
 }
-async function detail(env,id){const notification=await payrollNotificationStatus(env,id),document=await q(env,'SELECT filename,sha256,size,created_at FROM yg_payroll_documents WHERE request_id=?',id).first();const row=await read(env,id),payments=(await q(env,'SELECT * FROM yg_payroll_payments WHERE request_id=? ORDER BY paid_date,created_at',id).all()).results.map(p=>({...p,allocations:JSON.parse(p.allocations),proof_ids:JSON.parse(p.proof_ids)})),paid=payments.reduce((s,p)=>s+p.amount,0);const archiveLocked=row.status==='approved'&&archivedRequest(id);
+async function detail(env,id){const notification=await payrollNotificationStatus(env,id),document=await q(env,'SELECT filename,sha256,size,created_at FROM yg_payroll_documents WHERE request_id=?',id).first();const row=await read(env,id),payments=(await q(env,'SELECT * FROM yg_payroll_payments WHERE request_id=? ORDER BY paid_date,created_at',id).all()).results.map(p=>({...p,allocations:JSON.parse(p.allocations),proof_ids:JSON.parse(p.proof_ids)}));const archiveLocked=row.status==='approved'&&archivedRequest(id);
  const collective=archiveLocked?(await collectivePayroll(env)).find(x=>x.id===id):null;
+ // A matched historical journal settles the request without creating a second payment.
+ const paid=collective?.amount??payments.reduce((s,p)=>s+p.amount,0);
  return {...serialize(row),archiveLocked,collective,submission_actor:await submissionActor(env,row),document,notification,payments,paid,remaining:row.total-paid,payment_status:paid===row.total?'paid':paid?'partial':'unpaid',files:(await q(env,'SELECT id,filename,mime,size,purpose,actor_email,created_at FROM yg_payroll_files WHERE request_id=? ORDER BY created_at,id',id).all()).results,events:(await q(env,'SELECT id,actor_email,action,version,created_at,snapshot FROM yg_payroll_events WHERE request_id=? ORDER BY version',id).all()).results.map(e=>({...e,snapshot:JSON.parse(e.snapshot)}))};}
 async function formMeta(env,u,input,data,id,old={}){
  if(!input)return old;
@@ -144,7 +146,13 @@ export async function payrollRoute(req,env,u,ctx){
   }
   return new Response(payrollPrint(r,signatureDataUrl(await documentSignature(env,r))),{headers:{'Content-Type':'text/html; charset=utf-8'}});
  }
- if(path===prefix&&req.method==='GET')return Response.json({user:{name:u.name,email:u.email,director:financeOwner(u),operator:payrollOperator(u,env)},requests:(await q(env,'SELECT id,period,CASE WHEN cancelled_at IS NOT NULL THEN \'cancelled\' ELSE status END AS status,total,creator_email,version,created_at,updated_at,cancelled_at FROM yg_payroll_requests ORDER BY period DESC,created_at DESC LIMIT 500').all()).results});
+ if(path===prefix&&req.method==='GET'){
+  const history=new Map((await collectivePayroll(env)).map(c=>[c.id,c.amount]));
+  const rows=(await q(env,`SELECT id,period,CASE WHEN cancelled_at IS NOT NULL THEN 'cancelled' ELSE status END AS status,total,creator_email,version,created_at,updated_at,cancelled_at,
+    COALESCE((SELECT SUM(p.amount) FROM yg_payroll_payments p WHERE p.request_id=r.id),0) AS realized
+    FROM yg_payroll_requests r ORDER BY period DESC,created_at DESC LIMIT 500`).all()).results;
+  return Response.json({user:{name:u.name,email:u.email,director:financeOwner(u),operator:payrollOperator(u,env)},requests:rows.map(r=>({...r,settled:r.status==='approved'&&r.total>0&&(r.realized===r.total||(!r.realized&&history.get(r.id)===r.total))}))});
+ }
  if(path===prefix&&req.method==='POST'){
   if(!payrollAccess(u,env))fail(403,'Pengajuan dibuat oleh Finance atau Direktur.');
   const raw=await input(req),data=payrollInput(raw),id=uuid(),event=uuid(),at=now(),meta=await formMeta(env,u,raw.form_meta,data,id);
@@ -190,20 +198,34 @@ export async function payrollRoute(req,env,u,ctx){
  if(action==='payments'&&!fileId&&req.method==='POST'){
   if(!payrollOperator(u,env))fail(403,'Pembayaran dicatat oleh Finance.');if(row.status!=='approved')fail(409,'Pengajuan harus disetujui terlebih dahulu.');
   const data=await input(req),pid=text(data.id,36,true);if(!/^[a-f0-9-]{36}$/.test(pid))fail(400,'ID pembayaran tidak valid.');
-  const prior=await q(env,'SELECT * FROM yg_payroll_payments WHERE id=?',pid).first();if(prior){if(prior.request_id!==id||prior.paid_date!==data.paid_date||prior.source_account!==data.source_account||prior.reference!==String(data.reference||'').trim()||prior.notes!==String(data.notes||'').trim()||JSON.stringify(JSON.parse(prior.allocations).map(a=>({staff_id:a.staff_id,amount:a.amount})))!==JSON.stringify(data.allocations)||JSON.stringify(JSON.parse(prior.proof_ids))!==JSON.stringify(data.proof_ids))fail(409,'ID pembayaran telah digunakan dengan rincian berbeda.');return Response.json(await detail(env,id));}
+  const collective=data.collective===true;
+  const prior=await q(env,'SELECT * FROM yg_payroll_payments WHERE id=?',pid).first();if(prior){
+   if(collective){
+    if(data.amount!==prior.amount||data.allocations!==undefined)fail(409,'Konfirmasi pencairan berbeda.');
+    data.allocations=JSON.parse(prior.allocations).map(({staff_id,amount})=>({staff_id,amount}));
+   }
+   if(prior.request_id!==id||prior.paid_date!==data.paid_date||prior.source_account!==data.source_account||prior.reference!==String(data.reference||'').trim()||prior.notes!==String(data.notes||'').trim()||JSON.stringify(JSON.parse(prior.allocations).map(a=>({staff_id:a.staff_id,amount:a.amount})))!==JSON.stringify(data.allocations)||JSON.stringify(JSON.parse(prior.proof_ids))!==JSON.stringify(data.proof_ids))fail(409,'ID pembayaran telah digunakan dengan rincian berbeda.');return Response.json(await detail(env,id));}
   version(row,data.version);const paymentDate=validDate(data.paid_date);if(paymentDate>today())fail(400,'Tanggal pembayaran tidak boleh di masa depan.');
   const reference=text(data.reference,140,true);if(['-','0'].includes(reference))fail(400,'Isi nomor referensi transfer yang sebenarnya.');
   const source=await payrollSource(env,u);if(data.source_account!==source.bank.account)fail(400,'Rekening sumber harus sesuai rekening pada register keuangan.');
   const current=await detail(env,id),approved=new Map(current.items.map(i=>[i.staff_id||staffKey(i.name),i]));
+  if(collective){
+   if(current.remaining<=0||data.amount!==current.remaining||data.allocations!==undefined)fail(409,'Nominal pencairan harus sama dengan seluruh sisa formulir.');
+   const settled=new Map();
+   for(const p of current.payments)for(const a of p.allocations)settled.set(a.staff_id,(settled.get(a.staff_id)||0)+a.amount);
+   data.allocations=[...approved].map(([staff_id,i])=>({staff_id,amount:i.net-(settled.get(staff_id)||0)})).filter(a=>a.amount!==0);
+   if(data.allocations.reduce((sum,a)=>sum+a.amount,0)!==data.amount)fail(409,'Rincian tidak cocok dengan sisa formulir.');
+  }
   if(!Array.isArray(data.allocations)||!data.allocations.length||data.allocations.length>100)fail(400,'Pilih penerima dan nominal pembayaran.');
   let total=0;const seen=new Set(),allocations=data.allocations.map(a=>{const i=approved.get(a.staff_id);if(!i||seen.has(a.staff_id)||!Number.isSafeInteger(a.amount)||a.amount<=0)fail(400,'Alokasi pembayaran tidak valid.');seen.add(a.staff_id);const paid=current.payments.flatMap(p=>p.allocations).filter(x=>x.staff_id===a.staff_id).reduce((s,x)=>s+x.amount,0);if(paid+a.amount>i.net)fail(400,'Pembayaran melebihi gaji yang disetujui untuk '+i.name+'.');total+=a.amount;return {staff_id:a.staff_id,name:i.name,amount:a.amount};});
   const proofs=data.proof_ids;if(!Array.isArray(proofs)||!proofs.length||proofs.length>10||new Set(proofs).size!==proofs.length)fail(400,'Lampirkan minimal satu bukti transfer.');
   for(const fid of proofs)if(!current.files.some(f=>f.id===fid&&f.purpose==='payment'))fail(400,'Bukti transfer tidak sesuai pengajuan.');
+  if(collective&&current.payments.some(p=>p.proof_ids.some(id=>proofs.includes(id))))fail(409,'Bukti sudah digunakan pada pembayaran sebelumnya.');
   const linked=data.bank_entry_id||null,payment={source_account:source.bank.account,paid_date:paymentDate,amount:total,reference,bank_entry_id:linked};
   const resolved=resolveBank(source,payment);if(resolved.issue)fail(409,resolved.issue+' Pilih mutasi yang benar sebelum mencatat pembayaran.');
   if(linked&&!resolved.entry)fail(400,'Mutasi tidak ditemukan.');
   const bankEntry=resolved.entry?bankId(source,resolved.entry):null;
-  const event=uuid(),at=now(),notes=text(data.notes||'',2000),snapshot={...payment,id:pid,allocations,proof_ids:proofs,notes};
+  const event=uuid(),at=now(),notes=text(data.notes||'',2000),snapshot={...payment,collective,id:pid,allocations,proof_ids:proofs,notes};
   await mutate(env,[q(env,"UPDATE yg_payroll_requests SET version=version+1,last_event=?,updated_at=? WHERE id=? AND version=? AND status='approved'",event,at,id,row.version),q(env,'INSERT INTO yg_payroll_payments(id,request_id,paid_date,source_account,reference,amount,allocations,proof_ids,bank_entry_id,notes,actor_email,created_at) SELECT ?,id,?,?,?,?,?,?,?,?,?,? FROM yg_payroll_requests WHERE id=? AND last_event=?',pid,paymentDate,source.bank.account,reference,total,JSON.stringify(allocations),JSON.stringify(proofs),bankEntry,notes,u.email,at,id,event),eventStatement(env,id,event,u,'paid',snapshot)]);
   return Response.json(await detail(env,id),{status:201});
  }
