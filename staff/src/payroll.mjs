@@ -1,3 +1,4 @@
+import {archivedRequest,collectivePayroll} from './payroll-archive.mjs';
 import {notifyPayrollSubmission} from './payroll-submission.mjs';
 import {payrollTaxProfiles,savePayrollTaxProfile} from './payroll-tax-profile.mjs';
 import {staffBank,saveStaffBank} from './payroll-staff-bank.mjs';
@@ -46,7 +47,9 @@ async function submissionActor(env,row){
  if(!email || JSON.parse(event.snapshot).submitted_by?.trim().toLowerCase()!==email)return null;
  return email;
 }
-async function detail(env,id){const notification=await payrollNotificationStatus(env,id),document=await q(env,'SELECT filename,sha256,size,created_at FROM yg_payroll_documents WHERE request_id=?',id).first();const row=await read(env,id),payments=(await q(env,'SELECT * FROM yg_payroll_payments WHERE request_id=? ORDER BY paid_date,created_at',id).all()).results.map(p=>({...p,allocations:JSON.parse(p.allocations),proof_ids:JSON.parse(p.proof_ids)})),paid=payments.reduce((s,p)=>s+p.amount,0);return {...serialize(row),submission_actor:await submissionActor(env,row),document,notification,payments,paid,remaining:row.total-paid,payment_status:paid===row.total?'paid':paid?'partial':'unpaid',files:(await q(env,'SELECT id,filename,mime,size,purpose,actor_email,created_at FROM yg_payroll_files WHERE request_id=? ORDER BY created_at,id',id).all()).results,events:(await q(env,'SELECT id,actor_email,action,version,created_at,snapshot FROM yg_payroll_events WHERE request_id=? ORDER BY version',id).all()).results.map(e=>({...e,snapshot:JSON.parse(e.snapshot)}))};}
+async function detail(env,id){const notification=await payrollNotificationStatus(env,id),document=await q(env,'SELECT filename,sha256,size,created_at FROM yg_payroll_documents WHERE request_id=?',id).first();const row=await read(env,id),payments=(await q(env,'SELECT * FROM yg_payroll_payments WHERE request_id=? ORDER BY paid_date,created_at',id).all()).results.map(p=>({...p,allocations:JSON.parse(p.allocations),proof_ids:JSON.parse(p.proof_ids)})),paid=payments.reduce((s,p)=>s+p.amount,0);const archiveLocked=row.status==='approved'&&archivedRequest(id);
+ const collective=archiveLocked?(await collectivePayroll(env)).find(x=>x.id===id):null;
+ return {...serialize(row),archiveLocked,collective,submission_actor:await submissionActor(env,row),document,notification,payments,paid,remaining:row.total-paid,payment_status:paid===row.total?'paid':paid?'partial':'unpaid',files:(await q(env,'SELECT id,filename,mime,size,purpose,actor_email,created_at FROM yg_payroll_files WHERE request_id=? ORDER BY created_at,id',id).all()).results,events:(await q(env,'SELECT id,actor_email,action,version,created_at,snapshot FROM yg_payroll_events WHERE request_id=? ORDER BY version',id).all()).results.map(e=>({...e,snapshot:JSON.parse(e.snapshot)}))};}
 async function formMeta(env,u,input,data,id,old={}){
  if(!input)return old;
  const meta={number:text(input.number||old.number||'GJ-'+id.slice(0,8).toUpperCase()+'/YG-Bnd/'+data.period.slice(5)+'/'+data.period.slice(0,4),100,true),date:validDate(input.date),applicant:text(input.applicant,160,true),title:text(input.title,160,true),purpose:text(input.purpose,500,true),place:text(input.place||'',160),adjustment_note:text(input.adjustment_note||'',2000)};
@@ -104,7 +107,7 @@ export async function payrollRoute(req,env,u,ctx){
  if(path===prefix+'/email-service'&&req.method==='GET')return Response.json(await payrollEmailService(env));
  if(path==='/finance/payroll/report'&&req.method==='GET')return new Response(payrollReportPage(),{headers:{'Content-Type':'text/html; charset=utf-8'}});
  if(path===prefix+'/defaults'&&req.method==='GET')return Response.json(await payrollDefaults(env,u,url.searchParams.get('period')));
- if(path===prefix+'/report'&&req.method==='GET')return Response.json(await payrollReport(env,u));
+ if(path===prefix+'/report'&&req.method==='GET')return Response.json({...await payrollReport(env,u),collective:await collectivePayroll(env)});
  if(path===prefix+'/bank'&&req.method==='GET'){
   const source=await payrollSource(env,u),used=(await q(env,'SELECT bank_entry_id FROM yg_payroll_payments WHERE bank_entry_id IS NOT NULL').all()).results.map(x=>x.bank_entry_id);
   return Response.json({account:source.bank.account,asOf:source.asOf,entries:source.entries.filter(e=>e.debit>0&&!used.includes(bankId(source,e))).map(e=>({id:bankId(source,e),date:dateKey(e.date),reference:e.reference,amount:e.debit,description:e.description}))});
@@ -163,6 +166,8 @@ export async function payrollRoute(req,env,u,ctx){
     AND json_extract(entry.value,'$.row.debit')>0 ORDER BY json_extract(entry.value,'$.row.archiveIndex')`,id).all();
   return Response.json({...request,withdrawals});
  }
+ if(req.method==='POST'&&archivedRequest(id)&&['payments','cancel'].includes(action))
+  fail(409,'Penarikan gaji kolektif sudah dibukukan. Periksa jurnal sebelum melakukan perubahan.');
  if(action==='cancel'&&req.method==='POST'&&!fileId){
   if(row.cancelled_at)return Response.json(await detail(env,id));
   const data=await input(req);version(row,data.version);const reason=text(data.reason||'',1000,true),event=uuid(),at=now();

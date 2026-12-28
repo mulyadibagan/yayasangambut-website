@@ -86,7 +86,7 @@ function render(r){
  }
  const review=user.director&&r?.status==='submitted';$('#review-controls').hidden=!review;$('#approve').hidden=!review||!r.submission_actor||r.submission_actor!==reviewer||reviewer===user.email.trim().toLowerCase();$('#return').hidden=!review;$('#director-note').value='';$('#print').hidden=!r&&!preview;$('#print').textContent=r?'Cetak':'Pratinjau cetak';
 
- $('#cancel-request').hidden=!r||r.status==='cancelled'||r.paid>0;
+ $('#cancel-request').hidden=!r||r.status==='cancelled'||r.paid>0||!!r.archiveLocked;
  $('#cancellation-notice').hidden=r?.status!=='cancelled';$('#cancellation-notice').textContent=r?.cancelled_at?'Dibatalkan oleh '+r.cancelled_by+' · '+date(r.cancelled_at)+'. Alasan: '+r.cancellation_reason+'. Riwayat tetap tersimpan.':'';
  const downloadPdf=$('#download-approved-pdf');
  downloadPdf.hidden=!r?.document||r.status==='cancelled';
@@ -143,14 +143,33 @@ window.addEventListener('beforeunload',e=>{if(dirty||paymentDirty){e.preventDefa
 
 function renderPayments(){
 
- const r=current;$('#payments').hidden=!r||r.status!=='approved';paymentForm.hidden=!r||r.status!=='approved'||!user.operator||r.remaining===0;paymentToken=crypto.randomUUID();
+ const r=current;$('#payments').hidden=!r||r.status!=='approved';paymentForm.hidden=!r||r.status!=='approved'||!user.operator||r.remaining===0||!!r.archiveLocked;paymentToken=crypto.randomUUID();
 
  if(!r||r.status!=='approved')return;
 
  const withdrawals=r.withdrawals||[];
  const transferStatus=r.payment_status==='paid'?'Lunas':r.payment_status==='partial'?'Dibayar sebagian':'Belum ada bukti pembayaran per staf';
  $('#payment-summary').textContent=transferStatus+' · Pembayaran tercatat '+money(r.paid||0)+' · Sisa '+money(r.remaining??r.total);
- for(const withdrawal of withdrawals){
+ if(r.archiveLocked){
+  const box=$('#payment-summary'),c=r.collective;
+  box.textContent=c?'Penarikan kolektif · '+money(c.amount)+' · '+c.date+' · Cek '+c.check+' · ':'Jurnal penarikan perlu diperiksa. Pencairan ulang dikunci.';
+  if(c){
+   const link=document.createElement('a');
+   link.href='/finance/journal?view=rekonsiliasi-bank&mutasi=semua#mutasi-'+encodeURIComponent(c.bankId);
+   link.textContent=c.source+' · Lihat mutasi dan bukti';
+   box.append(link);
+  }
+  const info=document.createElement('strong');
+  info.textContent='Penerimaan per staf';
+  box.append(document.createElement('br'),info);
+  for(const i of r.items){
+   const line=document.createElement('span');
+   const received=(r.payments||[]).some(p=>p.allocations.some(a=>a.staff_id===staffId(i)));
+   line.textContent=i.name+' · '+money(i.net)+(received?' · Lihat rincian transfer':' · Bukti penerimaan belum tertaut');
+   box.append(document.createElement('br'),line);
+  }
+ }
+ for(const withdrawal of r.archiveLocked?[]:withdrawals){
   const entry=document.createElement('p');
   entry.textContent='Penarikan bank · '+withdrawal.postedAt+' · '+money(withdrawal.amount)+' · '+withdrawal.description;
   $('#payment-summary').append(entry);
