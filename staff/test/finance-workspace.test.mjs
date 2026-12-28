@@ -48,3 +48,18 @@ test('All client screen components compile as TSX',()=>{
   parse(src,{sourceType:'module',plugins:['typescript','jsx']});
  }
 });
+
+test('Controls and attachment list expose one document shell for the shared navigation',()=>{
+ const paths=sections.flatMap(([,items])=>items.map(([path])=>'/finance'+path));
+ for(const name of ['finance-controls','finance-archive-download']){
+  const src=readFileSync(new URL('../src/'+name+'.mjs',import.meta.url),'utf8');
+  const html=src.match(/<!doctype html>[^]*?<\/html>/i)[0];
+  assert.match(html,/<head>[^]*<\/head><body><main/);
+  assert.match(html,/<\/main><\/body><\/html>/);
+  assert.doesNotMatch(html,/yg-rail|<a href="\/finance\/journal">Jurnal<\/a> ·/);
+  const {document}=parseHTML(html.replace('<body>','<body>'+financeRail(new URL('/finance/controls',host))));
+  assert.equal(document.querySelectorAll('nav.yg-rail').length,1);
+  assert.deepEqual(Array.from(document.querySelectorAll('#yg-nav-items a'),a=>a.getAttribute('href')),paths);
+  assert.equal(document.querySelector('[aria-current=page]').textContent,'Kontrol pembukuan');
+ }
+});
