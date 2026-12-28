@@ -319,7 +319,7 @@ test('Director draft submitted by Finance can be approved once after print revie
  assert.equal(db.prepare('SELECT COUNT(*) n FROM yg_payroll_payments').get().n,0);
 });
 
-test('seven recipients fit a cover sheet and annex with Finance submission identity',async()=>{
+test('seven recipients fit a single transfer sheet with Finance submission identity',async()=>{
  const {payrollPdf}=await import('../src/payroll-pdf.mjs');
  const {payrollPrint}=await import('../src/payroll-print.mjs');
  const items=Array.from({length:7},(_,n)=>({...sample.items[0],name:'Penerima '+n,net:5400000,remarks:'Keterangan untuk lampiran gaji.'}));
@@ -329,8 +329,9 @@ test('seven recipients fit a cover sheet and annex with Finance submission ident
  assert.doesNotMatch(html,/creator@example.org|Keterangan untuk lampiran gaji|Contoh pengujian/);
  const {payrollReviewPage}=await import('../src/payroll-review.mjs');
  assert.match(payrollReviewPage({...row,files:[]},null),/Contoh pengujian/);
- assert.match(html,/Rincian penghasilan dan potongan/);
- assert.equal((await PDFDocument.load(await payrollPdf(row))).getPageCount(),2);
+ assert.doesNotMatch(html,/Rincian penghasilan dan potongan|Pokok Rp|Tambahan Rp|Potongan Rp/);
+ assert.match(payrollReviewPage({...row,files:[]},null),/Gaji pokok/);
+ assert.equal((await PDFDocument.load(await payrollPdf(row))).getPageCount(),1);
 });
 
 test('print uses Finance submission day in WIB for both dates even after approval',async()=>{

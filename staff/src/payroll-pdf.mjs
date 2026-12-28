@@ -21,11 +21,9 @@ export async function payrollPdf(r,logoBytes,signatureBytes){
  function tableRow(values,heading=false){const lines=values.map((v,i)=>wrap(v,cols[i]-10,9,heading?bold:font)),height=Math.max(...lines.map(v=>v.length))*12+10;ensure(height);let x=left;for(let i=0;i<cols.length;i++){page.drawRectangle({x,y:y-height,width:cols[i],height,borderWidth:.35,borderColor:line,...(heading?{color:rgb(.94,.96,.95)}:{})});lines[i].forEach((t,j)=>{const tx=i===4?x+cols[i]-5-(heading?bold:font).widthOfTextAtSize(t,9):x+5;draw(t,tx,y-6-j*12,9,heading?bold:font);});x+=cols[i];}y-=height;}
  const headings=['No','Kode\nAnggaran','Penerima','Rekening tujuan','Bersih (Rp)'];
  const actor=r.submission_actor||'';
- const compact=r.items.length>3;
  newPage();identity('No. Formulir',m.number||r.id);identity('Tanggal pengajuan',date(payrollSubmissionDate(r)));identity('Nama pengaju',m.applicant||actor);identity('Jabatan',m.title||'Finance');identity('Keperluan',m.purpose||'Pembayaran gaji '+r.period);y-=8;tableRow(headings,true);
  for(const [index,i] of r.items.entries()){
-  const detail=(i.description||'Gaji '+i.name)+'\nPeriode '+r.period+(i.allowance||i.deduction?'\nPokok '+money(i.base)+' + tambahan '+money(i.allowance)+' - potongan '+money(i.deduction):'');
-  const values=[String(index+1),i.budget_code||'-',compact?i.name:i.name+'\n'+detail,(i.bank||'')+' '+(i.account||'')+'\na.n. '+(i.account_name||i.name),money(i.net)];
+  const values=[String(index+1),i.budget_code||'-',i.name,(i.bank||'')+' '+(i.account||'')+'\na.n. '+(i.account_name||i.name),money(i.net)];
   const height=Math.max(...values.map((v,n)=>wrap(v,cols[n]-10).length))*12+12;
   if(y-height<60 && height<610){newPage();tableRow(headings,true);}
   // Split exceptionally long rows across pages without truncating document fields.
@@ -38,19 +36,6 @@ export async function payrollPdf(r,logoBytes,signatureBytes){
  const signatures=[['Diajukan oleh',m.applicant||actor,m.title||'Finance'],['Diperiksa oleh','Mulyadi, S.P.','Direktur'],['Disetujui oleh','Mulyadi, S.P.','Direktur']];
  for(const [index,[label,name,title]] of signatures.entries()){const x=left+index*178;draw(label+',',x,y,9);if(index===2&&signature)page.drawImage(signature,{x,y:y-60,...signature.scaleToFit(105,46)});else{draw(r.status==='approved'?(index?'Persetujuan melalui akun':'Pengajuan melalui akun'):'Belum disetujui',x,y-23,8);const email=index?r.reviewer_email:actor;wrap(email||'',155,7).forEach((t,j)=>draw(t,x,y-36-j*10,7));}wrap(name,155,9,bold).forEach((t,j)=>draw(t,x,y-65-j*12,9,bold));draw(title,x,y-94,8);}
  y-=114;if(r.status==='approved')paragraph('Disetujui pada '+new Date(r.reviewed_at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB.',8);
- if(compact){
-  newPage();
-  paragraph('Lampiran   /   Rincian penghasilan dan potongan',13,bold);
-  y-=10;
-  for(const [n,i] of r.items.entries()){
-   const items=[i.description,'Pokok Rp '+money(i.base)+'   +   Tambahan Rp '+money(i.allowance)+'   -   Potongan Rp '+money(i.deduction)+'   =   Bersih Rp '+money(i.net)].filter(Boolean);
-   const h=items.reduce((v,t)=>v+wrap(t,width,9).length*14,32);
-   ensure(Math.min(h,650));
-   paragraph((n+1)+'.   '+i.name,10,bold);
-   for(const t of items)paragraph(t);
-   y-=10;
-  }
- }
  const pages=doc.getPages();for(const [i,p] of pages.entries())p.drawText('YG Finance | '+clean(m.number||r.id)+' | Halaman '+(i+1)+'/'+pages.length,{x:left,y:25,size:7,font,color:rgb(.4,.4,.4)});
  return doc.save();
 }
