@@ -26,7 +26,7 @@ test('Finance pilot requires staff, binds code to browser and revokes on staff l
   assert.equal((await call(f+'/finance/bank/api')).status,401);
   assert.equal((await call(f+'/finance/','','POST')).status,401);
   env.ASSETS={fetch:r=>new Response(new URL(r.url).pathname)};
-  for(const path of ['/advances.js','/pjum-options.js','/advances.css','/brand/yayasan-gambut-logo.png']){
+  for(const path of ['/finance-cards.js','/advances.js','/pjum-options.js','/advances.css','/brand/yayasan-gambut-logo.png']){
     assert.equal(await (await call(f+path+'?v=1')).text(),path);
     assert.equal((await call(f+path,'','POST')).status,405);
   }
@@ -100,3 +100,4 @@ test('Finance form pages retain same-origin POSTs and isolate SSO redirects',asy
   }
   assert.ok(src.includes("req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Permintaan lintas situs ditolak.')"));
 });
+
