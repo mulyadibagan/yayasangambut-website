@@ -9,7 +9,6 @@ const archiveLinks:Record<string,ReactElement>={
  '/#kas-proyek':<a href="/finance/#kas-proyek">Kas Proyek</a>,
  '/#gaji-tim':<a href="/finance/#gaji-tim">Gaji Tim</a>,
  '/#status-um':<a href="/finance/#status-um">Status UM dan PJUM</a>,
- '/#riwayat-mutasi':<a href="/finance/#riwayat-mutasi">Riwayat mutasi</a>,
  '/#arsip-transaksi':<a href="/finance/#arsip-transaksi">Arsip transaksi</a>
 };
 export default function FinanceStaffTools(){
@@ -37,6 +36,7 @@ export default function FinanceStaffTools(){
    </section>)}
   </div>
   <style>{`
+  .archive-app .archive-sidebar:has(>nav[data-unified="true"]):not(:has(.archive-side-note :is(a,button,input,select))){display:none!important}
   .archive-app .archive-sidebar>nav[data-unified="true"]{display:none!important}
   .archive-app .archive-sidebar:has(>nav[data-unified="true"]):not(:has(.archive-side-note a))>.archive-brand{display:none!important}
   .archive-app .archive-sidebar:has(>nav[data-unified="true"]){min-height:0!important;height:auto!important;margin:0!important;padding:0!important}
