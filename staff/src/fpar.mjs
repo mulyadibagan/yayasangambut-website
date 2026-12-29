@@ -1,40 +1,30 @@
+import {escape,terbilang,formPDStyle} from './payroll-print.mjs';
 import {fail} from './core.mjs';
 const prefix='fpar_draft:';
 const valid=/^FPAR-\d{8}-BTR-PKU-[1-9]\d{0,11}$/;
 const money=v=>'Rp'+(v/100).toLocaleString('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
-function words(n){
- const small='nol satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas'.split(' ');
- if(n<12)return small[n];
- if(n<20)return words(n-10)+' belas';
- for(const [k,label] of [[1e9,'miliar'],[1e6,'juta'],[1000,'ribu'],[100,'ratus'],[10,'puluh']]){
-  if(n>=k)return (n<2*k&&(k===100||k===1000)?'se'+label:words(Math.floor(n/k))+' '+label)+(n%k?' '+words(n%k):'');
- }
-}
+const register=/^PD-[A-F0-9]{8}\/YG-Bnd\/(0[1-9]|1[0-2])\/20\d\d$/;
 export function form(d){
  if(!valid.test(d.id)||!Number.isSafeInteger(d.amount)||d.amount<=0||d.amount>999999999999)fail(400,'Draf tidak valid.');
  const date=new Date(d.date+'T00:00:00Z').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
  const n=d.amount*100;
- const row=(name,x,y)=>'<tr><td>'+name+'</td><td>'+money(x)+'</td><td>'+money(y)+'</td></tr>';
- return `<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${d.id}</title>
-<style>
-@page{size:A4;margin:16mm 17mm}*{box-sizing:border-box}body{font:11pt/1.45 Arial,sans-serif;color:#192e42;margin:0 auto;max-width:176mm}header,footer,section{display:flex;align-items:center;justify-content:space-between}header{border-bottom:2pt solid;padding-bottom:12px}img{width:57px;margin-right:14px}header div{flex:1}small,footer{font-size:9pt;color:#455769}h1{font-size:17pt;line-height:1.2;margin:26px 0 6px}h2{font-size:10pt;text-transform:uppercase;letter-spacing:1px;margin:22px 0 8px}p{margin:7px 0}table{width:100%;border-collapse:collapse;font-size:10pt}th,td{border-bottom:1px solid #bdc7d0;padding:9px 5px;text-align:right}th:first-child,td:first-child{text-align:left}tr:last-child,th{font-weight:bold}article{border:1px solid #91a3b2;padding:12px 16px;margin-top:18px}strong{font-size:18pt}section{margin:22px 0 14px;align-items:flex-start}section div{width:47%;text-align:center}section b{display:block;padding-top:73px;border-bottom:1px solid #9babb9;padding-bottom:3px;margin-bottom:4px}footer{margin-top:23px;border-top:1px solid;padding-top:9px}
-@media screen{body{padding:22px;max-width:190mm}aside{margin:0 0 20px;background:#edf3f6;padding:10px}}@media print{aside{display:none}}
-</style><aside>Gunakan Ctrl+P atau menu Cetak untuk mencetak atau menyimpan PDF ukuran A4.</aside>
-<header><img src="/brand/yayasan-gambut-logo.png" alt=""><div><b>YAYASAN GAMBUT</b><br><small>YG Finance &nbsp; / &nbsp; Administrasi Keuangan</small></div><small>INTERNAL &nbsp; · &nbsp; MENUNGGU TANDA TANGAN</small></header>
-<h1>Formulir Pemindahbukuan Antar Rekening</h1>
-<small>Referensi draf &nbsp; ${d.id} &nbsp; · &nbsp; ${date}</small>
-<article>Jumlah yang diajukan<br><strong>${money(n)}</strong><br><i>${words(d.amount).replace(/^./,c=>c.toUpperCase())} rupiah</i></article>
-<h2>Rincian pemindahbukuan</h2>
-<p>Dari &nbsp; <b>Bank Mandiri Bintaro · •••• 8440</b><br>Ke &nbsp;&nbsp;&nbsp; <b>Bank Mandiri KCP Pekanbaru Nangka · •••• 9894</b></p>
-<p>Kedua rekening atas nama Yayasan Gambut.</p>
-<p>Yayasan mengajukan pemindahbukuan untuk menyediakan dana operasional di Pekanbaru. Alokasi dana proyek, saving gaji, dan saving umum tetap sama.</p>
-<h2>Proyeksi saldo per ${date}</h2>
-<table><tr><th>Rekening</th><th>Sebelum transfer</th><th>Setelah transfer</th></tr>
-${row('Mandiri Bintaro',d.b,d.b-n)}${row('Mandiri Pekanbaru',d.p,d.p+n)}${row('Total saldo bank',d.b+d.p,d.b+d.p)}</table>
-<p><small>Proyeksi belum memperhitungkan biaya bank. Periksa nomor rekening lengkap, saldo tersedia, kewajiban yang belum dibayar, dan ketentuan donor sebelum transfer.</small></p>
-<section><div>Diajukan dan diverifikasi oleh<b>Ir. Riena Rachmatillah P.</b>Finance Manager<br><br>Tanggal __________________</div><div>Disetujui oleh<b>Mulyadi</b>Direktur<br><br>Tanggal __________________</div></section>
-<p><small>Formulir ini belum membuktikan pelaksanaan transfer. Setelah dana diterima, lampirkan bukti transfer dan cocokkan kedua mutasi sebelum pembukuan.</small></p>
-<footer><span>YG Finance &nbsp; / &nbsp; Pemindahbukuan internal</span><span>Belum dibukukan &nbsp; · &nbsp; 1 / 1</span></footer></html>`;
+ const number=register.test(d.number)?d.number:'Belum terdaftar';
+ const row=(name,x,y)=>'<tr><td>'+name+'</td><td class="amount">'+money(x)+'</td><td class="amount">'+money(y)+'</td></tr>';
+ const words=(terbilang(d.amount).trim().replace(/\s+/g,' ')+' rupiah.').replace(/^./,c=>c.toUpperCase());
+ return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${number} · Form PD</title><style>${formPDStyle}
+ .signatures{grid-template-columns:repeat(2,1fr);text-align:center;gap:56px}.signature-space{height:84px}.balances .amount{width:30%}.paper .lines td{vertical-align:middle}.date-line{margin-top:24px}.lines .sum{text-align:right} @media print{.paper{max-width:none}.signatures{break-inside:avoid}}
+ </style></head><body><div class="toolbar"><a href="/finance/bank">Kembali ke mutasi</a>Gunakan Ctrl+P untuk mencetak atau menyimpan PDF.</div>
+ <article class="paper"><div class="heading"><img class="logo" src="/brand/yayasan-gambut-logo.png" alt="Yayasan Gambut"><div><b>YAYASAN GAMBUT</b><h1>Formulir Permintaan Dana</h1><p class="state">PEMINDAHBUKUAN ANTAR REKENING · MENUNGGU TANDA TANGAN</p></div></div>
+ <table class="identity"><tbody>${[['No. Formulir',number],['Tanggal Dokumen',date],['Bendahara','Ir. Riena Rachmatillah P.'],['Jabatan','Bendahara / Finance Manager'],['Keperluan','Pemindahbukuan dana operasional Yayasan Gambut dari Mandiri Bintaro ke Mandiri Pekanbaru Nangka.']].map(([k,v])=>'<tr><td>'+k+'</td><td>: '+escape(v)+'</td></tr>').join('')}</tbody></table>
+ <p><b>Rincian Permintaan:</b></p><table class="lines"><thead><tr><th class="number">No.</th><th class="code">Kode Anggaran</th><th>Rincian Keperluan</th><th class="amount">Perkiraan Biaya (Rp)</th><th class="remarks">Keterangan</th></tr></thead>
+ <tbody><tr><td class="number">1</td><td>—</td><td>Pemindahbukuan internal dari Bank Mandiri Bintaro •••• 8440<br>a.n. Yayasan Gambut</td><td class="amount">${d.amount.toLocaleString('id-ID')}</td><td>Tujuan: Bank Mandiri KCP Pekanbaru Nangka •••• 9894<br>a.n. Yayasan Gambut</td></tr></tbody>
+ <tfoot><tr><td colspan="3" class="sum">Total</td><td class="amount">${d.amount.toLocaleString('id-ID')}</td><td></td></tr></tfoot></table>
+ <p class="words"><b>Dalam Huruf:</b> ${words}</p>
+ <p><b>Proyeksi saldo rekening</b></p><table class="lines balances"><thead><tr><th>Rekening</th><th class="amount">Sebelum transfer</th><th class="amount">Setelah transfer</th></tr></thead>
+ <tbody>${row('Mandiri Bintaro',d.b,d.b-n)}${row('Mandiri Pekanbaru',d.p,d.p+n)}</tbody><tfoot>${row('Total saldo bank',d.b+d.p,d.b+d.p)}</tfoot></table>
+ <p class="small">Alokasi dana proyek dan saving tetap. Proyeksi belum termasuk biaya bank. Cocokkan nomor rekening lengkap dengan data bank sebelum transfer.</p>
+ <div class="approval-block"><p class="date-line">Tangerang Selatan, ${date}</p><div class="signatures"><div>Bendahara,<div class="signature-space"></div><b>Ir. Riena Rachmatillah P.</b><p>Finance Manager</p></div><div>Persetujuan rincian,<div class="signature-space"></div><b>Mulyadi, S.P.</b><p>Direktur</p></div></div>
+ <p class="small">Belum dibukukan. Lampirkan bukti transfer dan cocokkan mutasi kedua rekening sebelum pembukuan.</p></div></article></body></html>`;
 }
 export async function drafts(env,id){
  if(id){
@@ -43,8 +33,8 @@ export async function drafts(env,id){
   if(!r)fail(404,'Draf tidak ditemukan.');
   return new Response(form(JSON.parse(r.setting_value)),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'}});
  }
- const list=await env.DB.prepare("SELECT setting_key FROM finance_settings WHERE setting_key GLOB 'fpar_draft:*' ORDER BY setting_key DESC LIMIT 30").all();
- return Response.json(list.results.map(r=>r.setting_key.slice(prefix.length)).filter(v=>valid.test(v)),{headers:{'Cache-Control':'private, no-store'}});
+ const list=await env.DB.prepare("SELECT setting_key, json_extract(setting_value,'$.number') AS number FROM finance_settings WHERE setting_key GLOB 'fpar_draft:*' ORDER BY setting_key DESC LIMIT 30").all();
+ return Response.json(list.results.map(r=>({id:r.setting_key.slice(prefix.length),number:r.number})).filter(v=>valid.test(v.id)),{headers:{'Cache-Control':'private, no-store'}});
 }
 export async function saveDraft(env,user,amount,b,statementKey){
  const r=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(statementKey).first();
@@ -52,7 +42,16 @@ export async function saveDraft(env,user,amount,b,statementKey){
  if(!Number.isSafeInteger(amount)||amount<1||amount>999999999999||!Number.isFinite(b)||!Number.isFinite(p)||amount>b)fail(400,'Periksa nominal dan saldo rekening.');
  const date=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
  const id='FPAR-'+date.replaceAll('-','')+'-BTR-PKU-'+amount;
- const draft={id,date,amount,b:Math.round(b*100),p:Math.round(p*100),createdBy:user.email};
- await env.DB.prepare('INSERT INTO finance_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO NOTHING').bind(prefix+id,JSON.stringify(draft)).run();
- return Response.json({id},{headers:{'Cache-Control':'private, no-store'}});
+ const number='PD-'+crypto.randomUUID().slice(0,8).toUpperCase()+'/YG-Bnd/'+date.slice(5,7)+'/'+date.slice(0,4);
+ const draft={id,date,number,amount,b:Math.round(b*100),p:Math.round(p*100),createdBy:user.email};
+ // The registered form is itself the draft. Only backfill legacy unnumbered drafts.
+ const persisted=await env.DB.prepare(`INSERT INTO finance_settings(setting_key,setting_value)
+ SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM finance_settings WHERE setting_key GLOB 'fpar_draft:*' AND json_extract(setting_value,'$.number')=?)
+ ON CONFLICT(setting_key) DO UPDATE SET setting_value=json_set(finance_settings.setting_value,'$.number',?)
+ WHERE json_extract(finance_settings.setting_value,'$.number') IS NULL
+ RETURNING setting_value`).bind(prefix+id,JSON.stringify(draft),number,number).first();
+ const saved=persisted||await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(prefix+id).first();
+ const registered=JSON.parse(saved?.setting_value||'{}');
+ if(!register.test(registered.number)||registered.id!==id||registered.amount!==amount)fail(409,'Periksa kembali nomor register.');
+ return Response.json({id,number:registered.number},{headers:{'Cache-Control':'private, no-store'}});
 }
