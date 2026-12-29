@@ -1,0 +1,18 @@
+import {DatabaseSync} from 'node:sqlite';
+import assert from 'node:assert/strict';
+import {saveDraft,drafts} from '../src/fpar.mjs';
+const db=new DatabaseSync(':memory:');
+db.exec("CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT)");
+const env={DB:{prepare(sql){const s=db.prepare(sql);return {bind:(...args)=>({first:()=>s.get(...args),run:()=>s.run(...args)}),all:()=>({results:s.all()})}}}};
+db.prepare('INSERT INTO finance_settings VALUES(?,?)').run('pku',JSON.stringify({rows:[{balance:20}]}));
+const save=n=>saveDraft(env,{email:'test@example.invalid'},n,300,'pku');
+await assert.rejects(save(301));await assert.rejects(save(-1));
+const {id}=await (await save(200)).json();
+await save(200);
+assert.deepEqual(await (await drafts(env,null)).json(),[id]);
+const html=await (await drafts(env,id)).text();
+assert.match(html,/Dua ratus rupiah/);
+assert.match(html,/Rp220,00/);
+assert.match(html,/Belum dibukukan/);
+assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_settings').get().n,2);
+db.close();

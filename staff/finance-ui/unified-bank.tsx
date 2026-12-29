@@ -158,6 +158,7 @@ export default function UnifiedBank(){
  <details><summary>Impor mutasi</summary><a href="/finance/bank#import-btr">Bintaro</a> · <a href="/finance/journal/pekanbaru">Pekanbaru</a></details>
  <a href={tab==='PKU'?'/finance/journal/pekanbaru':'/finance/journal?view=rekonsiliasi-bank'}>Rekonsiliasi</a></div>
   <nav>{Object.entries(names).map(([k,v])=><button type="button" key={k} aria-pressed={tab===k} onClick={()=>{reset();choose(k);const url=new URL(location.href);url.searchParams.set('rekening',k);window.history.replaceState(null,'',url)}}>{v}</button>)}</nav>
+ <DraftFPAR/>
  <nav aria-label="Filter mutasi">
  <select aria-label="Tahun" value={year} onChange={e=>calendar(e.target.value,e.target.value?month:'')}><option value="">Semua tahun</option>{years.map(y=><option key={y}>{y}</option>)}</select>
  <select aria-label="Bulan" value={month} onChange={e=>calendar(year||years[0],e.target.value)}><option value="">Semua bulan</option>{Array.from({length:12},(_,i)=><option key={i} value={String(i+1).padStart(2,'0')}>{new Date(2026,i,1).toLocaleDateString('id-ID',{month:'long'})}</option>)}</select>
@@ -253,4 +254,33 @@ export default function UnifiedBank(){
  <p><a href="/finance/journal?view=buku-besar">Buku besar</a> · <a href="/finance/#kas-proyek">Kas proyek</a></p>
  </td></tr>}</Fragment>})}</tbody></table></article></>}
  </section>;
+}
+
+function DraftFPAR(){
+ const [ids,list]=useState<string[]>([]),[busy,wait]=useState(false),[message,note]=useState(''),[amount,change]=useState('');
+ const url='/finance/bank/api?view=fpar';
+ async function loadDrafts(){
+  try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error();list(await r.json());note('');}
+  catch{note('Daftar draf belum tersedia.');}
+ }
+ async function save(){
+  if(busy)return;
+  wait(true);
+  try{
+   const r=await fetch('/finance/bank/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'fpar-draft',amount:Number(amount)})});
+   const d=await r.json();
+   if(!r.ok||!d.id)throw Error(d.error||'Periksa draf.');
+   list(old=>[d.id,...old.filter(x=>x!==d.id)]);
+   note('Draf tersedia. Belum ada transfer atau pembukuan.');
+  }catch(e){note(e instanceof Error?e.message:'Periksa daftar draf.');}
+  finally{wait(false);}
+ }
+ return <details id="fpar" onToggle={e=>{if(e.currentTarget.open)void loadDrafts()}}>
+  <summary>Formulir pemindahbukuan</summary>
+  <p>Mandiri Bintaro •8440 → Mandiri Pekanbaru •9894</p>
+  <label>Nominal (Rp) <input inputMode="numeric" value={amount} onChange={e=>change(e.target.value.replace(/[^0-9]/g,''))}/></label>{' '}
+  <button type="button" disabled={busy||!Number(amount)} onClick={()=>void save()}>Simpan draf tanpa pembukuan</button>
+  <p role="status">{message}</p>
+  {ids.map(id=><p key={id}><a target="_blank" rel="noopener" href={url+'&id='+encodeURIComponent(id)}>{id} · Buka dan cetak</a></p>)}
+ </details>
 }
