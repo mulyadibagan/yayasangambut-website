@@ -72,14 +72,14 @@ export const bankId=(source,e)=>'bank:'+source.asOf.slice(0,4)+':'+e.index;
 export function resolveBank(source,payment){
  if(payment.source_account!==source.bank.account)return {entry:null,issue:'Rekening sumber berbeda dari register bank.'};
  const candidates=source.entries.filter(e=>dateKey(e.date)===payment.paid_date&&Number(e.debit)===payment.amount&&Number(e.credit)===0);
- if(payment.bank_entry_id){const selected=source.entries.find(e=>bankId(source,e)===payment.bank_entry_id);return selected&&candidates.includes(selected)&&String(selected.reference).trim()===payment.reference?{entry:selected,issue:null}:{entry:null,issue:'Mutasi yang ditautkan berubah atau tidak cocok.'};}
+ if(payment.bank_entry_id){const selected=source.entries.find(e=>bankId(source,e)===payment.bank_entry_id);return selected&&candidates.includes(selected)&&(String(selected.reference).trim()===payment.reference||(selected.allocations?.[0]?.bucket==='STAFF'&&/^\d{6,8}$/.test(payment.reference)&&selected.description?.endsWith('CA Cash Withdrawal '+payment.reference)))?{entry:selected,issue:null}:{entry:null,issue:'Mutasi yang ditautkan berubah atau tidak cocok.'};}
  const exact=candidates.filter(e=>String(e.reference).trim()===payment.reference&&!['','-'].includes(payment.reference));
  if(exact.length===1)return {entry:exact[0],issue:null};
  if(exact.length>1||candidates.length)return {entry:null,issue:'Ada kandidat mutasi. Perlu pencocokan referensi.'};
  return {entry:null,issue:payment.paid_date<=source.asOf?'Pembayaran dalam periode bank belum ditemukan pada mutasi.':null};
 }
 export function paymentReport(source,payments){
- const staff=baseStaff(source),resolved=[],issues=[],claimedEntries=new Set();let totalPaid=0,bankMatched=0,bankAdditional=0;
+ const staff=baseStaff(source),resolved=[],issues=[],claimedEntries=new Set();let totalPaid=0,bankMatched=0,bankAdditional=0,imported=0;
  const salaryAvailable=new Map();
  for(const r of source.rows){if(Number(r.year)!==Number(source.asOf.slice(0,4))||!r.paidAmount||dateKey(r.expenseDate)>source.asOf)continue;const k=dateKey(r.expenseDate)+'|'+staffKey(r.staff);salaryAvailable.set(k,(salaryAvailable.get(k)||0)+Number(r.paidAmount));}
  const initialReserve=[...staff.values()].reduce((sum,s)=>sum+Math.max(0,s.position),0);
@@ -88,17 +88,19 @@ export function paymentReport(source,payments){
   let {entry,issue}=resolveBank(source,p);if(p.paid_date.slice(0,4)!==source.asOf.slice(0,4))issue='Tahun pembayaran berbeda dari tahun sumber. Perlu rekonsiliasi lintas tahun.';const id=entry?bankId(source,entry):null;
   if(id&&claimedEntries.has(id)){issue='Satu mutasi tertaut ke lebih dari satu pembayaran.';entry=null;}if(entry)claimedEntries.add(id);
   totalPaid+=p.amount;if(entry)bankMatched+=p.amount;else bankAdditional+=p.amount;
+  const collective=entry&&p.bank_entry_id===id&&entry.allocations?.length===1&&entry.allocations[0].bucket==='STAFF'&&entry.allocations[0].amount===-p.amount&&p.notes?.startsWith('Mutasi kolektif Bintaro '+id.slice(5)+' · ');
+  if(collective)imported+=p.amount;
   for(const a of p.allocations){
    const s=staff.get(a.staff_id)||{id:a.staff_id,name:a.name,active:false,monthlySalary:null,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]};
    const key=p.paid_date+'|'+a.staff_id,available=salaryAvailable.get(key)||0;
    const recognized=entry?Math.min(a.amount,available):0;salaryAvailable.set(key,available-recognized);
    const extra=a.amount-recognized;s.paid+=extra;s.position-=extra;s.newPaid=(s.newPaid||0)+extra;staff.set(a.staff_id,s);
-   if(entry&&extra>0)issue='Mutasi sudah ada, alokasi pembayaran staf belum sepenuhnya tercakup dalam sumber saving.';
+   if(entry&&extra>0&&!collective)issue='Mutasi sudah ada, alokasi pembayaran staf belum sepenuhnya tercakup dalam sumber saving.';
   }
   if(issue)issues.push({payment_id:p.id,message:issue});resolved.push({...p,resolved_bank_id:entry?id:null,bank_status:entry?'Cocok mutasi':issue?'Perlu diperiksa':'Menunggu mutasi',issue});
  }
  const reserve=[...staff.values()].reduce((sum,s)=>sum+Math.max(0,s.position),0),reserveUsed=initialReserve-reserve;
- return {sourceAsOf:source.asOf,sourceMode:source.mode,sourceUrl:source.sourceUrl,bankAccount:source.bank.account,bankBalance:source.bank.closing,bookBalance:issues.length?null:source.bank.closing-bankAdditional,totalPaid,bankMatched,bankAdditional,staff:[...staff.values()].map(s=>issues.length?{...s,position:null,paid:null}:s),salaryReserve:issues.length?null:reserve,generalSaving:issues.length?null:source.generalSaving-(bankAdditional-reserveUsed),issues,payments:resolved};
+ return {sourceAsOf:source.asOf,sourceMode:source.mode,sourceUrl:source.sourceUrl,bankAccount:source.bank.account,bankBalance:source.bank.closing,bookBalance:issues.length?null:source.bank.closing-bankAdditional,totalPaid,bankMatched,bankAdditional,staff:[...staff.values()].map(s=>issues.length?{...s,position:null,paid:null}:s),salaryReserve:issues.length?null:reserve,generalSaving:issues.length?null:source.generalSaving-(bankAdditional+imported-reserveUsed),issues,payments:resolved};
 }
 export async function payrollReport(env,u,source){
  source ||=await payrollSource(env,u);
