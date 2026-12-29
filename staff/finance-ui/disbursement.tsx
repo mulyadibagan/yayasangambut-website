@@ -5,7 +5,7 @@ import {usePathname} from 'next/navigation';
 const money=(value:number)=>'Rp'+value.toLocaleString('id-ID');
 type Entry={kind:"UM"|"KPB"|"Gaji",id:string|number,number:string|number,name?:string,title?:string,amount:number};
 type Stage={items:Entry[],UM:number,KPB:number,Gaji:number,total:number,count:number};
-type Report={payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
+type Report={pdInbox?:{id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
 const stages=[['review','Menunggu pemeriksaan'],['director','Menunggu persetujuan Direktur'],['ready','Siap dicairkan']] as const;
 
 export default function Disbursement(){
@@ -62,6 +62,11 @@ export default function Disbursement(){
    @media(max-width:860px){.yg-pay-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.yg-pay button{padding:5px 7px;font-size:12px}.yg-pay strong{font-size:14px}}
    @media(max-width:480px){.yg-pay-list a{align-items:flex-start;flex-direction:column}}
   `}</style>
+  {report?.pdInbox?.map(pd=><aside key={pd.id} style={{padding:'12px',border:'1px solid #9abbb2',marginBottom:10}}>
+   <strong>Permintaan tanda tangan dari Direktur · {pd.number}</strong>
+   <p>Bu Riena, mohon periksa dan tanda tangani Form PD pemindahbukuan {money(pd.amount)} dari Mandiri Bintaro ke Mandiri Pekanbaru. Mohon tunggu konfirmasi transfer sebelum pembukuan.</p>
+   <a href={'/finance/bank/api?view=fpar&id='+encodeURIComponent(pd.id)} target="_blank" rel="noopener">Buka dan cetak Form PD ↗</a>
+  </aside>)}
   {!report?<span>{failed?'Data pencairan belum tersedia. Sistem akan mencoba lagi.':'Memeriksa pengajuan dan mutasi bank…'}</span>:<>
    <div className="yg-pay-grid">
     <button type="button" aria-expanded={open==='all'} onClick={()=>toggle('all')}><span>Total UM + KPB + Gaji<strong>{money(report.total)}</strong></span><span aria-hidden="true">{open==='all'?'−':'+'}</span></button>
