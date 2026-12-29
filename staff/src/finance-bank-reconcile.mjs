@@ -25,7 +25,7 @@ export function reconcileBankUpdates(bank, snapshot, updates){
    const fields=Object.assign({},...s.projects.map(emptyField));
    s.projects.push({...fields,key:'APRIL',name:'APRIL Dayun',label:'APRIL Dayun',opening:0,incoming:0,outgoing:0,balance:0,bankIndexes:[],bankTransactionCount:0});
   }
-  if(u.allocations.some(a=>!(['STAFF_PENDING','YG'].includes(a.bucket)||s.projects.some(p=>p.key===a.bucket))||!Number.isFinite(a.amount))||u.allocations.reduce((n,a)=>n+cents(a.amount),0)!==cents(r.credit)-cents(r.debit))fail();
+  if(u.allocations.some(a=>!(['STAFF_PENDING','YG'].includes(a.bucket)||(a.bucket==='STAFF'&&a.amount<0&&r.debit===-a.amount&&u.allocations.length===1)||s.projects.some(p=>p.key===a.bucket))||!Number.isFinite(a.amount))||u.allocations.reduce((n,a)=>n+cents(a.amount),0)!==cents(r.credit)-cents(r.debit))fail();
   if(new Set(u.allocations.map(a=>a.bucket)).size!==u.allocations.length)fail();
   if(r.evidence?.some(e=>typeof e.label!=='string'||!/^https:\/\/(drive|docs)\.google\.com\//.test(e.url)))fail();
   const matches=b.mutations.filter(x=>identity(x)===identity(r));
@@ -38,6 +38,11 @@ export function reconcileBankUpdates(bank, snapshot, updates){
   b.mutations.push(r);additions.push(r);
   s.entries.push({index:r.archiveIndex,date:r.postedAt,description:r.description,reference:r.reference,debit:r.debit,credit:r.credit,balance:r.balance,allocations:u.allocations});
   for(const a of u.allocations){
+   if(a.bucket==='STAFF'){
+    if(!Number.isFinite(s.staffCash)||s.staffCash < -a.amount)fail();
+    s.staffCash=(cents(s.staffCash)+cents(a.amount))/100;
+    continue;
+   }
    if(a.bucket==='STAFF_PENDING'){
     s.pendingStaffCash=(cents(s.pendingStaffCash)+cents(a.amount))/100;
     continue;
@@ -66,7 +71,7 @@ export function reconcileBankUpdates(bank, snapshot, updates){
    if(Number.isInteger(p.bankTransactionCount))p.bankTransactionCount++;
   }
   s.bankDebit=(cents(s.bankDebit)+cents(r.debit))/100;s.bankCredit=(cents(s.bankCredit)+cents(r.credit))/100;
-  s.projectCash=(cents(s.projectCash)+u.allocations.filter(a=>!['STAFF_PENDING','YG'].includes(a.bucket)).reduce((n,a)=>n+cents(a.amount),0))/100;
+  s.projectCash=(cents(s.projectCash)+u.allocations.filter(a=>!['STAFF_PENDING','YG','STAFF'].includes(a.bucket)).reduce((n,a)=>n+cents(a.amount),0))/100;
   s.calculated=(cents(s.calculated)+cents(r.credit)-cents(r.debit))/100;
   s.bankClosing=r.balance;s.transactionCount=s.entries.length;s.difference=(cents(s.bankClosing)-cents(s.calculated))/100;
   if(s.difference!==0||cents(s.bankOpening)+cents(s.bankCredit)-cents(s.bankDebit)!==cents(s.bankClosing))fail();
