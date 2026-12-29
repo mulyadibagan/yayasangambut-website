@@ -89,12 +89,11 @@ export function paymentReport(source,payments){
   if(id&&claimedEntries.has(id)){issue='Satu mutasi tertaut ke lebih dari satu pembayaran.';entry=null;}if(entry)claimedEntries.add(id);
   totalPaid+=p.amount;if(entry)bankMatched+=p.amount;else bankAdditional+=p.amount;
   const collective=entry&&p.bank_entry_id===id&&entry.allocations?.length===1&&entry.allocations[0].bucket==='STAFF'&&entry.allocations[0].amount===-p.amount&&p.notes?.startsWith('Mutasi kolektif Bintaro '+id.slice(5)+' · ');
-  if(collective)imported+=p.amount;
   for(const a of p.allocations){
    const s=staff.get(a.staff_id)||{id:a.staff_id,name:a.name,active:false,monthlySalary:null,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]};
    const key=p.paid_date+'|'+a.staff_id,available=salaryAvailable.get(key)||0;
    const recognized=entry?Math.min(a.amount,available):0;salaryAvailable.set(key,available-recognized);
-   const extra=a.amount-recognized;s.paid+=extra;s.position-=extra;s.newPaid=(s.newPaid||0)+extra;staff.set(a.staff_id,s);
+   const extra=a.amount-recognized;if(collective)imported+=extra;s.paid+=extra;s.position-=extra;s.newPaid=(s.newPaid||0)+extra;staff.set(a.staff_id,s);
    if(entry&&extra>0&&!collective)issue='Mutasi sudah ada, alokasi pembayaran staf belum sepenuhnya tercakup dalam sumber saving.';
   }
   if(issue)issues.push({payment_id:p.id,message:issue});resolved.push({...p,resolved_bank_id:entry?id:null,bank_status:entry?'Cocok mutasi':issue?'Perlu diperiksa':'Menunggu mutasi',issue});
