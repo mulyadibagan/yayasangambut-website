@@ -7,10 +7,15 @@ const env={DB:{prepare(sql){const s=db.prepare(sql);return {bind:(...args)=>({fi
 db.prepare('INSERT INTO finance_settings VALUES(?,?)').run('pku',JSON.stringify({rows:[{balance:20}]}));
 const save=n=>saveDraft(env,{email:'test@example.invalid'},n,300,'pku');
 await assert.rejects(save(301));await assert.rejects(save(-1));
-const {id}=await (await save(200)).json();
-await save(200);
-assert.deepEqual(await (await drafts(env,null)).json(),[id]);
+const {id,number}=await (await save(200)).json();
+assert.match(number,/^PD-[A-F0-9]{8}\/YG-Bnd\/\d{2}\/20\d{2}$/);
+assert.equal((await (await save(200)).json()).number,number);
+assert.deepEqual(await (await drafts(env,null)).json(),[{id,number}]);
 const html=await (await drafts(env,id)).text();
+assert.ok(html.includes(number));
+assert.match(html,/Formulir Permintaan Dana/);
+assert.match(html,/yayasan-gambut-logo.png/);
+assert.doesNotMatch(html,/Tanda tangan Mulyadi|DISETUJUI/);
 assert.match(html,/Dua ratus rupiah/);
 assert.match(html,/Rp220,00/);
 assert.match(html,/Belum dibukukan/);
