@@ -1,3 +1,4 @@
+import {inboxPD,requestPD} from './fpar-review.mjs';
 import {drafts,saveDraft} from './fpar.mjs';
 import {identify,matchDocument,postingBatch} from './bank-collective.mjs';
 import {collectivePayroll} from './payroll-archive.mjs';
@@ -210,7 +211,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const view=new URL(req.url).searchParams.get('view');
   if(view==='fpar'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
-   return drafts(env,new URL(req.url).searchParams.get('id'));
+   return drafts(env,new URL(req.url).searchParams.get('id'),financeOwner(user));
   }
   if(view==='disbursement'||view==='project-activity'){
    const analysis=view==='project-activity';
@@ -246,7 +247,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
     const last=JSON.parse(statement.results[0]?.setting_value||'{}').rows?.at(-1);
     const collective=await collectivePayroll(env);
     const pending=salaries.results.filter(r=>!collective.some(c=>c.id===r.id&&c.amount===r.total&&!r.realized));
-    return response({collective,...payoutSummary(queue,pending,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
+    return response({pdInbox:await inboxPD(env,user),collective,...payoutSummary(queue,pending,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
      asOf:closing.asOf||history.to,pkuDate:last?.date});
    }
    const key=new URL(req.url).searchParams.get('project');
@@ -435,6 +436,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const data=await payload(req);
+ if(data?.action==='fpar-signature')return response(await requestPD(env,user,data));
  if(data?.action==='fpar-draft'){
   if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
   return saveDraft(env,user,data.amount,history.closing.bankClosing,statementKey);
