@@ -57,16 +57,22 @@ test('Finance pilot requires staff, binds code to browser and revokes on staff l
   assert.equal(await (await call(staff+'/finance/advances/api')).text(),'old');
   assert.equal(await (await call(staff+'/finance/advances','','POST')).text(),'old');
   // Start without a fragment, exactly as received over HTTP.
-  for(const [path,anchor] of [['/finance/advances/claims/3','#rincian'],['/finance/advances/claims/21?from=email','#rincian'],['/finance/advances/claims',''],['/finance/advances/claims/3/files/workbook',''],['/finance/payroll?id=3','']]){
+  for(const [path,anchor] of [['/finance/advances/claims/3','#rincian'],['/finance/advances/claims/21?from=email','#rincian'],['/finance/advances/claims',''],['/finance/advances/claims/3/files/workbook',''],['/finance/payroll?id=3',''],['/finance/advances?id=1',''],['/finance/advances?id=2&view=review',''],['/finance/bank/api?view=fpar&id=FPAR-20260101-BTR-PKU-100','']]){
     const start=await call(f+path);
     const login=await call(loc(start));
-    assert.equal(loc(login),staff+'/');
+    assert.equal(loc(login),staff+(path.endsWith('/claims')||path.endsWith('/workbook')?'/':'/auth/login'));
     const saved=login.headers.get('Set-Cookie').split(';')[0].split('=')[1];
     const back=financeReturnPath(decodeURIComponent(saved));
     const resume=await call(staff+back,'__Host-yg-session=staff');
     const done=await call(loc(resume),start.headers.get('Set-Cookie').split(';')[0]);
     assert.equal(loc(done),f+path+anchor);
   }
+  const pd='/finance/bank/api?view=fpar&id=FPAR-20260101-BTR-PKU-100';
+  assert.equal(loc(await call(staff+pd)),f+pd);
+  for(const path of [pd+'&id=2',pd+'&action=sign',pd.replace('fpar','fpar-sign'),'/finance/bank/api','/finance/advances/api']){
+    assert.equal((await call(f+path)).status,401);
+  }
+  assert.equal((await call(f+pd,'','POST')).status,401);
   const review=await call(f+'/finance/advances?id=123&view=review&from=staff',sid);
   assert.equal(new URL(loc(review)).searchParams.get('next'),'/finance/advances?id=123&view=review');
   const refresh=await call(f+'/finance/?from=staff',sid);

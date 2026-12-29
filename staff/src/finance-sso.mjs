@@ -8,6 +8,20 @@ function jump(location,cookies=[]){
   for(const value of cookies) headers.append('Set-Cookie',value);
   return new Response(null,{status:303,headers});
 }
+// The bank endpoint also serves the read-only HTML view linked by PD mail.
+function pdDocument(req,url){
+  const p=url.searchParams;
+  return req.method==='GET' && url.pathname==='/finance/bank/api' &&
+    p.size===2 && p.get('view')==='fpar' && /^FPAR-\d{8}-BTR-PKU-[1-9]\d{0,11}$/.test(p.get('id')||'') &&
+    req.headers.get('Accept')?.includes('text/html') &&
+    (!req.headers.has('Sec-Fetch-Mode') || req.headers.get('Sec-Fetch-Mode')==='navigate');
+}
+function mailForm(dest){
+  const url=new URL(dest,financeOrigin);
+  return (['/finance/advances','/finance/payroll'].includes(url.pathname) && !!url.searchParams.get('id')) ||
+    /^\/finance\/advances\/claims\/[1-9]\d*$/.test(url.pathname) ||
+    (url.pathname==='/finance/bank/api' && url.searchParams.get('view')==='fpar');
+}
 export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,cookie}){
   const url=new URL(req.url), path=url.pathname, jar=cookies(req);
   const q=(sql,...args)=>env.DB.prepare(sql).bind(...args);
@@ -18,7 +32,7 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
     // Preserve previously sent links without redirecting the login handshake or API calls.
     if(env.FINANCE_SSO==='active'&&url.origin===staff&&req.method==='GET'&&
        (path==='/finance'||path.startsWith('/finance/'))&&path!=='/finance/sso'&&
-       !/[/]api(?:[/]|$)/.test(path)&&!path.startsWith('/finance/sso/')&&
+       (!/[/]api(?:[/]|$)/.test(path)||pdDocument(req,url))&&!path.startsWith('/finance/sso/')&&
        (!req.headers.has('Sec-Fetch-Dest')||req.headers.get('Sec-Fetch-Dest')==='document'||req.headers.get('Sec-Fetch-Dest')==='iframe')){
       return jump(financeOrigin+path+url.search);
     }
@@ -32,7 +46,7 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
       if(/^\/finance\/advances\/claims\/[1-9]\d*$/.test(dest.split('?')[0])&&!dest.includes('#'))
         url.searchParams.set('next',dest+'#rincian');
       const back=financeReturnPath(path+url.search);
-      return jump(staff+'/',[cookie('__Host-yg-finance-return',encodeURIComponent(back),600)]);
+      return jump(staff+(mailForm(dest)?'/auth/login':'/'),[cookie('__Host-yg-finance-return',encodeURIComponent(back),600)]);
     }
     const code=token();
     await q('DELETE FROM finance_sso WHERE expires<=?',Date.now()).run();
@@ -59,7 +73,7 @@ export async function financeEntry(req,env,ctx,route,{session,token,sha,cookies,
   if(fromStaff)url.searchParams.delete('from');
   if(!link||fromStaff){
     const dest=financeReturnPath(path+url.search);
-    if(req.method!=='GET'||dest==='/'||/\/api(?:\/|$)/.test(path)||!req.headers.get('Accept')?.includes('text/html'))return reject(401);
+    if(req.method!=='GET'||dest==='/'||(/\/api(?:\/|$)/.test(path)&&!pdDocument(req,url))||!req.headers.get('Accept')?.includes('text/html'))return reject(401);
     const proof=token();
     const back=new URL('/finance/sso',staff);
     back.searchParams.set('challenge',await sha(proof));
