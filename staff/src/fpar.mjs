@@ -21,15 +21,15 @@ export function form(d){
  <div class="approval-block"><p class="date-line">Tangerang Selatan, ${date}</p><div class="signatures"><div>Bendahara,<div class="signature-space"></div><b>Ir. Riena Rachmatillah P.</b><p>Finance Manager</p></div><div>Persetujuan rincian,<div class="signature-space"></div><b>Mulyadi, S.P.</b><p>Direktur</p></div></div>
  <p class="small">Belum dibukukan. Lampirkan bukti transfer dan cocokkan mutasi kedua rekening sebelum pembukuan.</p></div></article></body></html>`;
 }
-export async function drafts(env,id){
+export async function drafts(env,id,owner=false){
  if(id){
   if(!valid.test(id))fail(400,'Referensi tidak valid.');
   const r=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(prefix+id).first();
   if(!r)fail(404,'Draf tidak ditemukan.');
   return new Response(form(JSON.parse(r.setting_value)),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'}});
  }
- const list=await env.DB.prepare("SELECT setting_key, json_extract(setting_value,'$.number') AS number FROM finance_settings WHERE setting_key GLOB 'fpar_draft:*' ORDER BY setting_key DESC LIMIT 30").all();
- return Response.json(list.results.map(r=>({id:r.setting_key.slice(prefix.length),number:r.number})).filter(v=>valid.test(v.id)),{headers:{'Cache-Control':'private, no-store'}});
+ const list=await env.DB.prepare("SELECT setting_key, json_extract(setting_value,'$.number') AS number, json_extract(setting_value,'$.signatureRequest.at') AS sent FROM finance_settings WHERE setting_key GLOB 'fpar_draft:*' ORDER BY setting_key DESC LIMIT 30").all();
+ return Response.json(list.results.map(r=>({id:r.setting_key.slice(prefix.length),number:r.number,...(owner?{canSend:true}:{}),...(r.sent?{sent:r.sent}:{})})).filter(v=>valid.test(v.id)),{headers:{'Cache-Control':'private, no-store'}});
 }
 export async function saveDraft(env,user,amount,b,statementKey){
  const r=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(statementKey).first();
