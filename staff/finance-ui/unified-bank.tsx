@@ -257,7 +257,7 @@ export default function UnifiedBank(){
 }
 
 function DraftFPAR(){
- const [ids,list]=useState<string[]>([]),[busy,wait]=useState(false),[message,note]=useState(''),[amount,change]=useState('');
+ const [ids,list]=useState<{id:string,number?:string}[]>([]),[busy,wait]=useState(false),[message,note]=useState(''),[amount,change]=useState('');
  const url='/finance/bank/api?view=fpar';
  async function loadDrafts(){
   try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error();list(await r.json());note('');}
@@ -270,17 +270,17 @@ function DraftFPAR(){
    const r=await fetch('/finance/bank/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'fpar-draft',amount:Number(amount)})});
    const d=await r.json();
    if(!r.ok||!d.id)throw Error(d.error||'Periksa draf.');
-   list(old=>[d.id,...old.filter(x=>x!==d.id)]);
+   list(old=>[d,...old.filter(x=>x.id!==d.id)]);
    note('Draf tersedia. Belum ada transfer atau pembukuan.');
   }catch(e){note(e instanceof Error?e.message:'Periksa daftar draf.');}
   finally{wait(false);}
  }
  return <details id="fpar" onToggle={e=>{if(e.currentTarget.open)void loadDrafts()}}>
-  <summary>Formulir pemindahbukuan</summary>
+  <summary>Form PD · Pemindahbukuan</summary>
   <p>Mandiri Bintaro •8440 → Mandiri Pekanbaru •9894</p>
   <label>Nominal (Rp) <input inputMode="numeric" value={amount} onChange={e=>change(e.target.value.replace(/[^0-9]/g,''))}/></label>{' '}
   <button type="button" disabled={busy||!Number(amount)} onClick={()=>void save()}>Simpan draf tanpa pembukuan</button>
   <p role="status">{message}</p>
-  {ids.map(id=><p key={id}><a target="_blank" rel="noopener" href={url+'&id='+encodeURIComponent(id)}>{id} · Buka dan cetak</a></p>)}
+  {ids.map(({id,number})=><p key={id}><a target="_blank" rel="noopener" href={url+'&id='+encodeURIComponent(id)}>{number||id} · Buka dan cetak</a></p>)}
  </details>
 }
