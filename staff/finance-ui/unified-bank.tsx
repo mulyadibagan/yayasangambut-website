@@ -257,8 +257,19 @@ export default function UnifiedBank(){
 }
 
 function DraftFPAR(){
- const [ids,list]=useState<{id:string,number?:string}[]>([]),[busy,wait]=useState(false),[message,note]=useState(''),[amount,change]=useState('');
+ const [ids,list]=useState<{id:string,number?:string,canSend?:boolean,sent?:string}[]>([]),[busy,wait]=useState(false),[message,note]=useState(''),[amount,change]=useState('');
  const url='/finance/bank/api?view=fpar';
+ async function sendPD(id:string,number:string){
+  if(busy||!window.confirm('Kirim '+number+' ke dashboard Bu Riena untuk ditandatangani tanpa pembukuan?'))return;
+  wait(true);
+  try{
+   const r=await fetch('/finance/bank/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'fpar-signature',id,number})});
+   const d=await r.json();
+   if(!r.ok||!d.sent)throw Error(d.error||'Periksa kembali status permintaan.');
+   await loadDrafts();
+  }catch(e){note(e instanceof Error?e.message:'Periksa kembali daftar.');}
+  finally{wait(false);}
+ }
  async function loadDrafts(){
   try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error();list(await r.json());note('');}
   catch{note('Daftar draf belum tersedia.');}
@@ -281,6 +292,6 @@ function DraftFPAR(){
   <label>Nominal (Rp) <input inputMode="numeric" value={amount} onChange={e=>change(e.target.value.replace(/[^0-9]/g,''))}/></label>{' '}
   <button type="button" disabled={busy||!Number(amount)} onClick={()=>void save()}>Simpan draf tanpa pembukuan</button>
   <p role="status">{message}</p>
-  {ids.map(({id,number})=><p key={id}><a target="_blank" rel="noopener" href={url+'&id='+encodeURIComponent(id)}>{number||id} · Buka dan cetak</a></p>)}
+  {ids.map(({id,number,canSend,sent})=><p key={id}><a target="_blank" rel="noopener" href={url+'&id='+encodeURIComponent(id)}>{number||id} · Buka dan cetak</a> {sent?<span>Terkirim ke dashboard Bu Riena · {new Date(sent).toLocaleString("id-ID",{timeZone:"Asia/Jakarta"})} WIB</span>:canSend&&number?<button type="button" disabled={busy} onClick={()=>void sendPD(id,number)}>Kirim ke Bu Riena untuk tanda tangan</button>:null}</p>)}
  </details>
 }
