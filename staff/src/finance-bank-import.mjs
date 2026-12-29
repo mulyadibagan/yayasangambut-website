@@ -1,3 +1,4 @@
+import {drafts,saveDraft} from './fpar.mjs';
 import {identify,matchDocument,postingBatch} from './bank-collective.mjs';
 import {collectivePayroll} from './payroll-archive.mjs';
 import {projectDocumentSummary} from './project-document-count.mjs';
@@ -207,6 +208,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method==='GET'){
   const closing=history.closing;
   const view=new URL(req.url).searchParams.get('view');
+  if(view==='fpar'){
+   if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
+   return drafts(env,new URL(req.url).searchParams.get('id'));
+  }
   if(view==='disbursement'||view==='project-activity'){
    const analysis=view==='project-activity';
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
@@ -430,6 +435,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const data=await payload(req);
+ if(data?.action==='fpar-draft'){
+  if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
+  return saveDraft(env,user,data.amount,history.closing.bankClosing,statementKey);
+ }
  if(data?.action==='salary-reserve'){
   if(!financeOwner(user))fail(403,'Hanya Direktur.');
   if(data.revision!==await sha(rawHistory)||data.value!==28606500)fail(409,'Muat ulang posisi gaji.');
