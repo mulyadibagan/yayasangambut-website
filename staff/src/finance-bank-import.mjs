@@ -1,4 +1,4 @@
-import {inboxPD,requestPD} from './fpar-review.mjs';
+import {inboxPD,requestPD,signPD} from './fpar-review.mjs';
 import {drafts,saveDraft} from './fpar.mjs';
 import {identify,matchDocument,postingBatch} from './bank-collective.mjs';
 import {collectivePayroll} from './payroll-archive.mjs';
@@ -211,7 +211,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const view=new URL(req.url).searchParams.get('view');
   if(view==='fpar'){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
-   return drafts(env,new URL(req.url).searchParams.get('id'),financeOwner(user));
+   return drafts(env,new URL(req.url).searchParams.get('id'),financeOwner(user),user);
   }
   if(view==='disbursement'||view==='project-activity'){
    const analysis=view==='project-activity';
@@ -435,6 +435,11 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  }
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
+ if(new URL(req.url).searchParams.get('view')==='fpar-sign'){
+  if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
+  const id=await signPD(env,user,await req.formData());
+  return Response.redirect(new URL('/finance/bank/api?view=fpar&id='+encodeURIComponent(id),req.url).href,303);
+ }
  const data=await payload(req);
  if(data?.action==='fpar-signature')return response(await requestPD(env,user,data));
  if(data?.action==='fpar-draft'){

@@ -5,7 +5,7 @@ import {usePathname} from 'next/navigation';
 const money=(value:number)=>'Rp'+value.toLocaleString('id-ID');
 type Entry={kind:"UM"|"KPB"|"Gaji",id:string|number,number:string|number,name?:string,title?:string,amount:number};
 type Stage={items:Entry[],UM:number,KPB:number,Gaji:number,total:number,count:number};
-type Report={pdInbox?:{id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
+type Report={pdInbox?:{stage?:"director"|"transfer",id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
 const stages=[['review','Menunggu pemeriksaan'],['director','Menunggu persetujuan Direktur'],['ready','Siap dicairkan']] as const;
 
 export default function Disbursement(){
@@ -63,9 +63,9 @@ export default function Disbursement(){
    @media(max-width:480px){.yg-pay-list a{align-items:flex-start;flex-direction:column}}
   `}</style>
   {report?.pdInbox?.map(pd=><aside key={pd.id} style={{padding:'12px',border:'1px solid #9abbb2',marginBottom:10}}>
-   <strong>Permintaan tanda tangan dari Direktur · {pd.number}</strong>
-   <p>Bu Riena, mohon periksa dan tanda tangani Form PD pemindahbukuan {money(pd.amount)} dari Mandiri Bintaro ke Mandiri Pekanbaru. Mohon tunggu konfirmasi transfer sebelum pembukuan.</p>
-   <a href={'/finance/bank/api?view=fpar&id='+encodeURIComponent(pd.id)} target="_blank" rel="noopener">Buka dan cetak Form PD ↗</a>
+   <strong>{pd.stage==='director'?'Tugas Direktur · Tanda tangani Form PD':pd.stage==='transfer'?'Menunggu transfer · Form PD':'Permintaan tanda tangan dari Direktur'} · {pd.number}</strong>
+   <p>{pd.stage==='transfer'?'Kedua tanda tangan lengkap.':pd.stage==='director'?'Bu Riena sudah menandatangani. Mohon periksa dan tanda tangani.':'Bu Riena, mohon periksa dan tanda tangani.'} Pemindahbukuan {money(pd.amount)} dari Mandiri Bintaro ke Mandiri Pekanbaru. Mohon tunggu konfirmasi transfer sebelum pembukuan.</p>
+   <a href={'/finance/bank/api?view=fpar&id='+encodeURIComponent(pd.id)} target="_blank" rel="noopener">{pd.stage==='transfer'?'Buka dan cetak Form PD':'Buka dan tanda tangani Form PD'} ↗</a>
   </aside>)}
   {!report?<span>{failed?'Data pencairan belum tersedia. Sistem akan mencoba lagi.':'Memeriksa pengajuan dan mutasi bank…'}</span>:<>
    <div className="yg-pay-grid">
