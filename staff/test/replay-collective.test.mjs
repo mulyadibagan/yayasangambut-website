@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {replayCollective} from '../scripts/replay-collective.mjs';
+const u={asOf:'2026-12-29',row:{archiveIndex:10,credit:0,debit:100,description:'Gaji CA Cash Withdrawal 123456'},allocations:[{bucket:'STAFF',amount:-100}]};
+const p={period:'2026-12',request_id:'r',paid_date:u.asOf,reference:'123456',amount:100,total:100,items:'[{"staff_id":"a","net":100}]',allocations:'[{"staff_id":"a","amount":100}]'};
+const query=results=>async(sql,args)=>{assert.deepEqual(args,['bank:2026:10']);return [{results}]};
+const [v]=await replayCollective([u],query([p]));
+assert.equal(v.row.payrollRequestId,'r');
+assert.equal(v.allocations[0].bucket,'STAFF_PENDING');
+assert.equal(u.allocations[0].bucket,'STAFF');
+assert.equal(u.row.payrollRequestId,undefined);
+for(const bad of [[],[p,p],[{...p,amount:10}],[{...p,allocations:'[]'}],[{...p,reference:'111111'}]])await assert.rejects(replayCollective([u],query(bad)));
+await assert.rejects(replayCollective([u,u],query([p])));
+assert.deepEqual(await replayCollective([v],query([])),[v]);
