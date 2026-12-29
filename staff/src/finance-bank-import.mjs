@@ -1,3 +1,4 @@
+import {identify,matchDocument,postingBatch} from './bank-collective.mjs';
 import {collectivePayroll} from './payroll-archive.mjs';
 import {projectDocumentSummary} from './project-document-count.mjs';
 import {projectTieout,projectPostingWindow} from './project-tieout.mjs';
@@ -132,7 +133,7 @@ export function appendLiveBank(history,rows,choices,actor){
  const updates=rows.map((row,index)=>{
   const choice=choices[row.key];
   const funding=choice==='APRIL_SERVICES'?'services':choice==='APRIL_ACTIVITIES'?'activities':undefined;
-  const bucket=funding?'APRIL':choice;
+  const bucket=choice?.startsWith('PAYROLL_')?'STAFF':funding?'APRIL':choice;
   const archiveIndex=closing.entries.length+index;
   const update={expectedCount:archiveIndex,expectedBalance,asOf:row.date,period:'Mandiri hingga '+row.date,source:'Mutasi rekening Mandiri',note:'Impor Tempel Mutasi '+row.postedAt,actor,
    row:{archiveIndex,postedAt:row.postedAt,description:row.description,reference:row.reference,debit:row.debit,credit:row.credit,balance:row.balance,statementOnly:false,...(isCheck699042(row)?{funding:'activities'}:funding?{funding}:{})},
@@ -562,13 +563,43 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   row.um=combined.docs.join(' + ');
   projects.push({key:row.bucket,label:'UM gabungan · '+combined.allocations.map(a=>a.bucket+' Rp'+(-a.amount).toLocaleString('id-ID')).join(' + ')});
  }
- const revision=await sha(rawHistory);
+ const plans=[];
+ let account;
+ for(const row of draft){
+  const tag=identify(row);
+  if(!tag)continue;
+  if(!financeOwner(user)&&(!env.PAYROLL_FINANCE_EMAIL||env.PAYROLL_FINANCE_EMAIL.toLowerCase()!==user.email.toLowerCase()))fail(403,'Perlu akses Direktur atau Finance.');
+  const checkPattern=new RegExp('(?:^|\\D)0*'+tag.check+'(?:\\D|$)');
+  if(plans.some(p=>p.doc.check===tag.check)||history.closing.entries.some(e=>e.debit&&checkPattern.test(e.description+' '+e.reference)))fail(409,'Nomor cek sudah digunakan.');
+  const docs=tag.pay?(await q(env,"SELECT r.id,r.period,r.items,r.version,r.created_at,r.status,r.total,(SELECT COUNT(*) FROM yg_payroll_payments p WHERE p.request_id=r.id) payments FROM yg_payroll_requests r WHERE period=? AND status='approved' AND cancelled_at IS NULL",row.date.slice(0,7)).all()).results:advancePaymentItems(workflows.results);
+  const doc=matchDocument(row,tag,docs,staffKey);
+  if(plans.some(p=>p.doc.id===doc.id))fail(409,'Dokumen sudah digunakan.');
+  if(tag.pay){
+   projects.push({key:doc.bucket,label:'Saving gaji · '+doc.number+' · cek '+doc.check});
+  }else doc.version=workflows.results.find(r=>r.id===doc.id).version;
+  row.bucket=doc.bucket;
+  row.um=tag.pay?'Gaji kolektif '+doc.number:doc.number;
+  plans.push({row,doc});
+ }
+ const revision=plans.length?await sha(rawHistory+JSON.stringify(plans)):await sha(rawHistory);
  if(data.action==='preview')return response({rows:draft,projects,revision,balance:history.closing.bankClosing});
  if(data.revision!==revision)fail(409,'Register sudah berubah. Periksa ulang sebelum menyimpan.');
  const rows=draft.filter(row=>row.status==='new');
  if(!rows.length)return response({saved:0,balance:history.closing.bankClosing});
  if(rows.some(row=>String(data.choices?.[row.key]).startsWith('UM_GROUP_')&&(!row.combined||row.bucket!==data.choices[row.key])))fail(409,'Alokasi UM berubah. Ulangi pratinjau.');
  if(!data.choices||rows.some(row=>isCheck699042(row)?data.choices[row.key]!==check699042.key:data.choices[row.key]===check699042.key||row.debit>0&&data.choices[row.key]==='STAFF_PENDING'||!projects.some(p=>p.key===data.choices[row.key])||row.bucket&&(row.um||row.donation)&&data.choices[row.key]!==row.bucket&&!(row.bucket==='APRIL'&&['APRIL_SERVICES','APRIL_ACTIVITIES'].includes(data.choices[row.key]))))fail(400,'Pilih pos dana untuk setiap mutasi baru.');
+ for(const row of rows){
+  const plan=plans.find(p=>p.row===row);
+  if((plan&&data.choices[row.key]!==plan.doc.bucket)||(!plan&&String(data.choices[row.key]).startsWith('PAYROLL_')))fail(409,'Pos tidak sesuai dengan formulir.');
+ }
+ if(plans.length){
+  const {entries}=await postedJournalSources(env);
+  for(const plan of plans){
+   plan.index=history.closing.entries.length+rows.indexOf(plan.row);
+   if(entries.some(e=>e.requestId===plan.doc.id||e.date===plan.row.date&&e.amount===cents(plan.row.debit)&&e.credit==='1102 · Bank'))fail(409,'Pembayaran telah dijurnal. Periksa sumber.');
+  }
+  if(plans.some(p=>p.doc.pay))account=(await readPayrollBase(env,user)).bank.account;
+ }
  const previousUpdates=JSON.parse(rawUpdates);
  if(previousUpdates.some(update=>update.row.archiveIndex>=history.closing.entries.length))fail(409,'Register memiliki impor yang sedang diterapkan. Periksa kembali setelah register sinkron.');
  const result=appendLiveBank(history,rows,data.choices,user.email);
@@ -586,6 +617,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  const saved=await env.DB.batch([
   q(env,sql,historyKey,rawHistory,updatesKey,rawUpdates,historyKey,snapshot,JSON.stringify([...previousUpdates,...result.updates]),historyKey,updatesKey,donations.filter(d=>d.payload.businessAccount).length),
   q(env,"INSERT INTO audit(actor,action,target,created_at) SELECT ?, 'bank_import', ?, CURRENT_TIMESTAMP WHERE changes()=2",user.id,crypto.randomUUID()),
+  ...(plans.length?[q(env,"SELECT CASE WHEN changes()=1 THEN 1 ELSE json('stale register') END AS matched"),...postingBatch(env,user,plans,account,result.history)]:[]),
   ...links,
   queueEvidence(env,rows.map((r,i)=>ticket('BTR',r.date.slice(0,4)+':'+result.updates[i].row.archiveIndex,r)),historyKey,snapshot),
  ]);
