@@ -13,6 +13,7 @@ import {createDecipheriv,createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {replayCollective} from './replay-collective.mjs';
 import {applyPrivateBankUpdates} from './finance-bank-updates.mjs';
 import {applyPrivateSourceUpdates} from './finance-private-source-updates.mjs';
 import {applyPrivateReconciliationUpdates} from './finance-reconciliation-updates.mjs';
@@ -81,7 +82,9 @@ const originalDonationIds=new Set(donationPolicy.compileDonationRecords(original
 const bankUpdates=await query('SELECT setting_value FROM finance_settings WHERE setting_key=?',['bank_statement_updates_v1']);
 if(bankUpdates[0].results.length){
  let updates;try{updates=JSON.parse(bankUpdates[0].results[0].setting_value);}catch{throw Error('Invalid private bank update configuration.');}
- await applyPrivateBankUpdates(root,updates);
+ const replay=await replayCollective(updates,query);
+ await applyPrivateBankUpdates(root,replay);
+ bankUpdates[0].results[0].setting_value=JSON.stringify(replay);
 }
 const sourceUpdates=await query('SELECT setting_value FROM finance_settings WHERE setting_key=?',['finance_source_updates_v1']);
 if(sourceUpdates[0].results.length){
