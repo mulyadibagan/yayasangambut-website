@@ -170,12 +170,12 @@ async function officialWorkbook(env,row,submission){
 }
 export async function syncOfficialUm(env,id=null){
  if(!env.FINANCE_DRIVE_FOLDER_ID||!env.MEDIA)return;
- const rows=await q(env,`SELECT r.*,e.version AS submission FROM yg_advance_requests r JOIN yg_advance_events e ON e.request_id=r.id
+ const rows=await q(env,`SELECT r.*,(SELECT max(v.version) FROM yg_advance_events v WHERE v.request_id=r.id AND v.action IN ('submit','check','approve')) AS submission FROM yg_advance_requests r JOIN yg_advance_events e ON e.request_id=r.id
  WHERE e.action='submit' AND json_extract(e.snapshot,'$.archiveUm')=1
  AND e.version=(SELECT max(version) FROM yg_advance_events WHERE request_id=r.id AND action='submit')
  AND r.status NOT IN ('draft','returned','cancelled') AND r.legacy_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM yg_advance_files f WHERE f.request_id=r.id AND f.purpose='um' AND
- (f.storage_key='advance-print/'||r.id||'/submitted-'||e.version||'.xlsx' OR (f.mime=? AND f.storage_key NOT LIKE 'advance-print/%')))
+ (f.storage_key='advance-print/'||r.id||'/submitted-'||(SELECT max(v.version) FROM yg_advance_events v WHERE v.request_id=r.id AND v.action IN ('submit','check','approve'))||'.xlsx' OR (f.mime=? AND f.storage_key NOT LIKE 'advance-print/%')))
  AND NOT EXISTS(SELECT 1 FROM yg_advance_drive d WHERE d.request_id=r.id AND d.retry_at>?)
  `+(id?' AND r.id=?':'')+' ORDER BY e.created_at LIMIT 3',workbookMime,Date.now(),...(id?[id]:[])).all();
  for(const row of rows.results){
@@ -603,7 +603,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   if(!['um','pjum'].includes(kind))fail(400,'Pilih dokumen UM atau PJUM.');
   let file=await q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND purpose=? AND mime=? AND storage_key NOT LIKE 'advance-print/%' ORDER BY created_at DESC,id DESC LIMIT 1",id,kind,workbookMime).first();
   if(!file&&kind==='um'&&!row.legacy_id){
-   const event=await q(env,"SELECT version,snapshot FROM yg_advance_events WHERE request_id=? AND action='submit' ORDER BY version DESC LIMIT 1",id).first();
+   const event=await q(env,"SELECT (SELECT max(v.version) FROM yg_advance_events v WHERE v.request_id=r.id AND v.action IN ('submit','check','approve')) AS version,e.snapshot FROM yg_advance_requests r JOIN yg_advance_events e ON e.request_id=r.id WHERE r.id=? AND e.action='submit' ORDER BY e.version DESC LIMIT 1",id).first();
    file=await officialWorkbook(env,row,event&&JSON.parse(event.snapshot).archiveUm?event.version:null);
    if(!file)return json({preview:'/finance/advances/api/'+id+'/excel?view=sheet'});
   }
@@ -821,7 +821,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
  }
  let updated=await mutate(env,row,u,action,changes,{...snapshot,note:changes.note||''},allocation);
  if(action==='report_submit'&&ctx)ctx.waitUntil(syncAdvanceDrive(env,id).catch(()=>console.warn('Retry arsip PJUM',id)));
- if(action==='submit'&&snapshot.archiveUm&&ctx)ctx.waitUntil(syncOfficialUm(env,id).catch(()=>console.warn('Retry arsip UM',id)));
+ if(ctx&&((action==='submit'&&snapshot.archiveUm)||['check','approve'].includes(action)))ctx.waitUntil(syncOfficialUm(env,id).catch(()=>console.warn('Retry arsip UM',id)));
  if(action==='report_approve'&&updated.status==='settlement'){
   await settleApprovedReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results,updated.id);
   updated=await read(env,row.id);
