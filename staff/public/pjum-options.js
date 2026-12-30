@@ -24,7 +24,9 @@ export function pjumReadiness(row,today){
 export function pjumEmailDraft(row,reporterEmail){
  if(!row?.id||!reporterEmail||reporterEmail.toLowerCase()!==row.creator_email?.toLowerCase())return null;
  const activity=String(row.payload?.activity||'').replace(/^(?:pengajuan\s+)?(?:uang\s+muka|UM)\b[\s:–—-]*/i,'').replace(/^(Termin\s+\d+)\s*-\s*/i,'$1 · ').trim()||'Laporan kegiatan';
+ const number=row.report?.report_number||row.number||row.id;
+ const filename='PJUM_'+String(number).trim().replace(/^PJUM[ _-]+/i,'').replace(/[^A-Za-z0-9_-]+/g,'_')+'.xlsx';
  const url=new URL('https://mail.google.com/mail/');
- url.search=new URLSearchParams({authuser:reporterEmail,view:'cm',fs:'1',to:'rienaprasiddha@yayasangambut.org',su:'PJUM — '+activity+' — '+(row.number||row.id),body:['Yth. Bu Riena,','','Mohon pemeriksaan laporan PJUM '+(row.number||row.id)+'.','Kegiatan: '+activity,'','Laporan, Excel, kuitansi, dan catatan pemeriksaan tersedia di:','https://finance.yayasangambut.org/finance/advances?id='+encodeURIComponent(row.id),'','Terima kasih,',row.creator_name||reporterEmail].join('\n')});
+ url.search=new URLSearchParams({authuser:reporterEmail,view:'cm',fs:'1',to:'rienaprasiddha@yayasangambut.org',su:'PJUM — '+activity+' — '+number,body:['Yth. Bu Riena,','','Mohon pemeriksaan laporan PJUM '+number+'.','Kegiatan: '+activity,...(row.report?.report_number?['Nama file Excel: '+filename]:[]),'','Laporan, Excel, kuitansi, dan catatan pemeriksaan tersedia di:','https://finance.yayasangambut.org/finance/advances?id='+encodeURIComponent(row.id),'','Terima kasih,',row.creator_name||reporterEmail].join('\n')});
  return url.href;
 }

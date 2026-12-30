@@ -1,3 +1,4 @@
+import {reportName} from './report-archive.mjs';
 import {receiptJob} from './receipt-queue.mjs';
 import {matchPayments} from './advance-payment-match.mjs';
 import {sheetReport} from './finance-sheet.mjs';
@@ -607,6 +608,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
    if(!file)return json({preview:'/finance/advances/api/'+id+'/excel?view=sheet'});
   }
   if(!file)fail(404,'File Excel untuk dicetak belum tersedia.');
+  if(file.storage_key.startsWith('pjum-sheet/')&&['disbursed','pjum_draft','pjum_returned'].includes(row.status))return json({preview:'/finance/advances/api/'+id+'/files/'+file.id+'?view=sheet'});
   const archived=await q(env,"SELECT web_url FROM yg_advance_drive WHERE file_id=? AND status='archived'",file.id).first();
   const result=archived?{url:archived.web_url}:await archiveAdvanceFile(env,file);
   if(!result.url)fail(503,'Excel belum bisa dibuka di Google Drive. Coba lagi.');
@@ -640,11 +642,12 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   }
   if(!mime&&purpose==='pjum'&&/\.xlsx$/i.test(name)){const {importPjumExcel}=await import('./pjum-excel.mjs');importPjumExcel(bytes);mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';}
   if(!mime)fail(400,'Gunakan PDF, JPG, PNG, atau Excel (.xlsx) untuk dokumen UM atau PJUM.');if(!env.MEDIA)fail(503,'Penyimpanan lampiran belum tersedia.');
-  const similar=(await q(env,'SELECT storage_key FROM yg_advance_files WHERE request_id=? AND purpose=? AND filename=? AND size=? AND mime=? LIMIT 5',id,purpose,name,size,mime).all()).results;
+  const managed=purpose==='pjum'&&mime===workbookMime;
+  const similar=(await q(env,'SELECT storage_key FROM yg_advance_files WHERE request_id=? AND purpose=? AND (filename=? OR ?=1) AND size=? AND mime=?',id,purpose,name,managed?1:0,size,mime).all()).results;
   if(similar.length){const hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join(''),digest=await hash(bytes);for(const prior of similar){const object=await env.MEDIA.get(prior.storage_key);if(object){const old=object.arrayBuffer?await object.arrayBuffer():await new Response(object.body).arrayBuffer();if(await hash(old)===digest)return json(await detail(env,row));}}}
-  const pages=await receiptPageCount(bytes,mime);const fid=crypto.randomUUID(),key='advances/'+id+'/'+fid,event=crypto.randomUUID(),at=now();await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime}});
+  const pages=await receiptPageCount(bytes,mime);const fid=crypto.randomUUID(),key=(managed?'pjum-sheet/':'advances/')+id+'/'+fid,event=crypto.randomUUID(),at=now();await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime}});
   try{const out=await env.DB.batch([q(env,'UPDATE yg_advance_requests SET version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?',event,at,id,row.version),q(env,'INSERT INTO yg_advance_files(id,request_id,purpose,filename,mime,size,storage_key,actor_email,created_at,pages) SELECT ?,id,?,?,?,?,?,?,?,? FROM yg_advance_requests WHERE id=? AND last_event=?',fid,purpose,name,mime,size,key,u.email,at,pages,id,event),q(env,'INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,?,version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?',event,u.email,'file_added',JSON.stringify({purpose,name}),id,event)]);if(!out[0].meta.changes)fail(409,'Pengajuan berubah. Muat ulang dan unggah kembali.');}catch(e){await env.MEDIA.delete(key);throw e;}
-  if(env.FINANCE_DRIVE_FOLDER_ID)await archiveAdvanceFile(env,{id:fid,request_id:id,purpose,filename:name,mime,size,storage_key:key});
+  if(!managed&&env.FINANCE_DRIVE_FOLDER_ID)await archiveAdvanceFile(env,{id:fid,request_id:id,purpose,filename:name,mime,size,storage_key:key});
   return json(await detail(env,await read(env,id)));
  }
  if(req.method!=='POST'&&req.method!=='PUT')fail(405,'Metode tidak didukung.');
@@ -796,6 +799,15 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
    if(await q(env,"SELECT id FROM yg_advance_events WHERE action='report_submit' AND json_extract(snapshot,'$.sourceEmailId')=?",source).first())fail(409,'Pesan PJUM sudah terdaftar.');
    snapshot.sourceEmailId=source;
   }
+  const sheet=await q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND purpose='pjum' AND mime=? ORDER BY created_at DESC,id DESC LIMIT 1",id,workbookMime).first();
+  if(sheet?.storage_key.startsWith('pjum-sheet/')){
+   const {importPjumExcel}=await import('./pjum-excel.mjs');
+   const book=importPjumExcel(new Uint8Array(await (await env.MEDIA.get(sheet.storage_key)).arrayBuffer()));
+   if(!book.report_number||book.report_number!==report.report_number||book.report_number.length>120||!/[0-9]/.test(book.report_number))fail(400,'Samakan nomor PJUM pada Excel dan formulir sebelum mengirim.');
+   if(book.total!==row.actual)fail(400,'Samakan total Excel dan rincian PJUM sebelum mengirim.');
+   snapshot.pjumSheet=sheet.id;
+   snapshot.pjumFilename=reportName(book.report_number);
+  }
   snapshot.checks=data.checks;snapshot.report_date=report.report_date;
  }
  if(action==='report_check'){
@@ -808,6 +820,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   await proof(env,id,'settlement');if(amount(body.amount)!==Math.abs(row.total-row.actual))fail(400,'Nominal penyelesaian harus sama dengan selisih UM dan realisasi.');const settledDate=date(body.date);if(settledDate>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}))fail(400,'Tanggal penyelesaian tidak boleh di masa depan.');changes.settlement_reference=string(body.reference,160);Object.assign(snapshot,{amount:body.amount,date:settledDate,reference:changes.settlement_reference,direction:row.total>row.actual?'refund':'reimbursement'});
  }
  let updated=await mutate(env,row,u,action,changes,{...snapshot,note:changes.note||''},allocation);
+ if(action==='report_submit'&&ctx)ctx.waitUntil(syncAdvanceDrive(env,id).catch(()=>console.warn('Retry arsip PJUM',id)));
  if(action==='submit'&&snapshot.archiveUm&&ctx)ctx.waitUntil(syncOfficialUm(env,id).catch(()=>console.warn('Retry arsip UM',id)));
  if(action==='report_approve'&&updated.status==='settlement'){
   await settleApprovedReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results,updated.id);

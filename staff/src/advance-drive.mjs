@@ -13,6 +13,12 @@ export function verifyAdvanceArchive(meta,file,row,hash,root){
 }
 export async function archiveAdvanceFile(env,file,deps={}){
  const root=env.FINANCE_DRIVE_FOLDER_ID;if(!root)return {enabled:false};
+ const managed=file.storage_key.startsWith('pjum-sheet/');
+ if(managed){
+  const e=await q(env,`SELECT snapshot FROM yg_advance_events WHERE request_id=? AND action='report_submit' AND json_extract(snapshot,'$.pjumSheet')=? ORDER BY version DESC LIMIT 1`,file.request_id,file.id).first();
+  if(!e)return {pending:true};
+  file={...file,filename:JSON.parse(e.snapshot).pjumFilename};
+ }
  const at=now();await q(env,"INSERT INTO yg_advance_drive(file_id,request_id,root_id,updated_at) VALUES(?,?,?,?) ON CONFLICT(file_id) DO NOTHING",file.id,file.request_id,root,at).run();
  const owner=crypto.randomUUID(),lease=Date.now()+120000;
  const claim=await q(env,'UPDATE yg_advance_drive SET lease_owner=?,lease_until=? WHERE file_id=? AND lease_until<? RETURNING *',owner,lease,file.id,Date.now()).first();if(!claim)return {pending:true};
@@ -48,13 +54,23 @@ export async function archiveAdvanceFile(env,file,deps={}){
   if(!meta.etag)throw Error('Versi Drive tidak diketahui.');
  }
  const patch=official&&meta&&(meta.md5Checksum!==hash||meta.name!==file.filename);
+ if(managed&&!meta){
+  // Never create a second file with the same official name. Retain a changed submission as a labelled revision.
+  const query="'"+root+"' in parents and trashed=false and name='"+file.filename+"'";
+  const matches=await call('/drive/v3/files?fields=files(id,appProperties)&supportsAllDrives=true&includeItemsFromAllDrives=true&q='+encodeURIComponent(query));
+  if(matches.files?.length){
+   if(matches.files.some(m=>m.appProperties?.ygAdvanceRequest!==file.request_id))throw Error('Nomor PJUM telah digunakan.');
+   file={...file,filename:file.filename.replace(/\.xlsx$/,'_revisi-'+file.id.slice(0,8)+'.xlsx')};
+  }
+ }
+ if(managed&&meta?.name===file.filename.replace(/\.xlsx$/,'_revisi-'+file.id.slice(0,8)+'.xlsx'))file={...file,filename:meta.name};
  if(!meta||patch){
- const boundary='yg-pjum-'+crypto.randomUUID(),metadata=patch?{name:file.filename}:{id:driveId,name:official?file.filename:file.purpose+'-'+file.request_id.slice(0,8)+'-'+file.filename,mimeType:file.mime,parents:[root],appProperties:{ygAdvanceFile:file.id,ygAdvanceRequest:file.request_id,ygAdvancePurpose:file.purpose}};
+ const boundary='yg-pjum-'+crypto.randomUUID(),metadata=patch?{name:file.filename}:{id:driveId,name:official||managed?file.filename:file.purpose+'-'+file.request_id.slice(0,8)+'-'+file.filename,mimeType:file.mime,parents:[root],appProperties:{ygAdvanceFile:file.id,ygAdvanceRequest:file.request_id,ygAdvancePurpose:file.purpose}};
  const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+file.mime+'\r\n\r\n',bytes,'\r\n--'+boundary+'--\r\n']);
  await call('/upload/drive/v3/files'+(patch?'/'+encodeURIComponent(driveId):'')+'?uploadType=multipart&supportsAllDrives=true&fields=id',{method:patch?'PATCH':'POST',headers:{...(patch?{'If-Match':meta.etag}:{}),'Content-Type':'multipart/related; boundary='+boundary},body});
  meta=await get();if(!meta)throw Error('Arsip Drive belum terkonfirmasi.');
  }
- if(official&&meta.name!==file.filename)throw Error('Nama Excel UM berbeda.');
+ if((official||managed)&&meta.name!==file.filename)throw Error('Nama Excel berbeda.');
  const url=verifyAdvanceArchive(meta,file,claim,hash,root);
  if(previous)await q(env,'UPDATE yg_advance_files SET storage_key=?,size=?,filename=? WHERE id=? AND storage_key=?',file.storage_key,file.size,file.filename,file.id,previous.storage_key).run();
  await q(env,"UPDATE yg_advance_drive SET status='archived',web_url=?,error=NULL,retry_at=0,updated_at=? WHERE file_id=? AND lease_owner=?",url,now(),file.id,owner).run();
@@ -67,7 +83,7 @@ export async function archiveAdvanceFile(env,file,deps={}){
 }
 export async function syncAdvanceDrive(env,requestId=null){
  if(!env.FINANCE_DRIVE_FOLDER_ID)return;
- const files=(await q(env,"SELECT f.* FROM yg_advance_files f LEFT JOIN yg_advance_drive d ON d.file_id=f.id WHERE (f.storage_key NOT LIKE 'advance-print/%' OR f.storage_key LIKE 'advance-print/%/submitted-%.xlsx') AND (d.file_id IS NULL OR (d.status!='archived' AND d.retry_at<=?))"+(requestId?' AND f.request_id=?':'')+' ORDER BY f.created_at LIMIT 3',Date.now(),...(requestId?[requestId]:[])).all()).results;
+ const files=(await q(env,"SELECT f.* FROM yg_advance_files f LEFT JOIN yg_advance_drive d ON d.file_id=f.id WHERE (f.storage_key NOT LIKE 'pjum-sheet/%' OR EXISTS(SELECT 1 FROM yg_advance_events e WHERE e.request_id=f.request_id AND e.action='report_submit' AND json_extract(e.snapshot,'$.pjumSheet')=f.id)) AND (f.storage_key NOT LIKE 'advance-print/%' OR f.storage_key LIKE 'advance-print/%/submitted-%.xlsx') AND (d.file_id IS NULL OR (d.status!='archived' AND d.retry_at<=?))"+(requestId?' AND f.request_id=?':'')+' ORDER BY f.created_at LIMIT 3',Date.now(),...(requestId?[requestId]:[])).all()).results;
  for(const file of files)await archiveAdvanceFile(env,file);
 }
 
