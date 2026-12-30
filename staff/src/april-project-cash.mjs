@@ -125,6 +125,17 @@ export function aprilReceiptIndex(bytes){
   totals.set(code,(totals.get(code)||0)+amount);
  }
  if(totals.size!==4||totals.get('1.1')!==9918000||totals.get('2.1')!==11300000||totals.get('2.2')!==3356000||totals.get('3.4')!==2760000)return [];
+ const main=book.sheets.find(s=>/name="KPB"/i.test(s));
+ if(!main)return [];
+ const primary=book.readSheet(main),numbers=new Set();
+ for(let row=15;row<=90;row++){
+  const no=Number(primary.get('K'+row));
+  if(!no)continue;
+  if(!Number.isInteger(no)||no<1||no>55||numbers.has(no))return [];
+  numbers.add(no);
+  if(primary.get('A'+row)!==cells.get('D'+(no+1))||primary.get('B'+row)!==cells.get('E'+(no+1))||Number(primary.get('J'+row))!==receipts[no-1].amount)return [];
+ }
+ if(numbers.size!==55)return [];
  return receipts;
 }
 async function aprilDetails(env,expenses,claims,um,settled){
