@@ -433,6 +433,20 @@ async function chooseActivity(project,code){
 }
 function fillActivity(){
  const code=$('#activity-choice').value,a=activeBudget?.activities.find(x=>x.code===code);if(!a)return;
+ if(activeBudget.id==='JPIK-GCI-2027'){
+  const container=$('#um-items');
+  const others=[...container.children].filter(tr=>{
+   const val=k=>tr.querySelector('[data-key="'+k+'"]').value;
+   return val('activity_code')!==code&&(val('activity_code')||val('description')||Number(val('rate')));
+  });
+  if(others.length){
+   if(!confirm('Satu UM JPIK hanya untuk satu kelompok. Ganti rincian biaya yang terisi dengan kelompok '+code+'?')){
+    $('#activity-choice').value=others[0].querySelector('[data-key="activity_code"]').value;
+    return;
+   }
+   others.forEach(tr=>tr.remove());
+  }
+ }
  const f=$('#um-form'),codes=[...$('#um-items').querySelectorAll('[data-key="activity_code"]')];const lines=a.detailLines||[];
  if(lines.length){
   const blank=Array.from($('#um-items').children).filter(tr=>{
@@ -449,7 +463,7 @@ function fillActivity(){
  $('#budget-info').textContent='Pagu '+money(a.budget)+' · Terdahulu '+money(a.legacyCommitted)+' · Sedang diproses '+money(a.pending)+' · Sudah dicairkan '+money(a.disbursed)+' · Sisa '+money(a.remaining);
  if(lines.length){
   const details=el('details'),list=el('ul');details.open=true;
-  details.append(el('summary','Rincian anggaran termin · '+lines.length+' komponen'));
+  details.append(el('summary',(activeBudget.id==='JPIK-GCI-2027'?'Rincian kelompok RAB · ':'Rincian anggaran termin · ')+lines.length+' komponen'));
   for(const line of lines)list.append(el('li',line.description+' — '+line.quantity+' '+line.unit+' × '+line.times+' '+line.frequencyUnit+' × '+line.days+' '+line.durationUnit+' × '+money(line.rate)+' = '+money(line.quantity*line.times*line.days*line.rate)));
   details.append(list);$('#budget-info').append(details);
  }

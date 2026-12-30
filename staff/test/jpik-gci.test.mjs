@@ -19,4 +19,13 @@ test('JPIK GCI: one master, three ceilings, no advances created',async()=>{
  const html=await jpikCash({cashAvailable:true,projects:[]},summary).text();
  assert.match(html,/Saldo tercatat<strong>Rp0/);
  assert.match(html,/Rp56.000.000/);
+});test('GCI group previews have nine distinct items and explicit units',()=>{
+ const groups=jpikBudget();
+ assert.deepEqual(groups.map(a=>a.detailLines.length),[3,5,1]);
+ const lines=groups.flatMap(a=>a.detailLines);
+ assert.equal(new Set(lines.map(l=>l.description.split(' ')[0])).size,9);
+ for(const l of lines){
+  assert.equal(l.frequencyUnit,'kali');
+  assert.equal(l.durationUnit,'hari');
+ }
 });
