@@ -8,6 +8,7 @@ import {aprilCash, aprilFunding} from '../finance-ui/april-cash-policy.js';
 import {historyKey} from './finance-bank-import.mjs';
 import {loadBudget} from './project-budget.mjs';
 import {loadAprilClaim} from './april-activity-claims.mjs';
+import {jpikAccess} from './jpik-gci.mjs';
 import {aprilCashAccess,financeDashboardAccess} from './finance-access.mjs';
 import {fail} from './core.mjs';
 
@@ -41,7 +42,7 @@ export function projectCashMenu(req,user){
   <body class="april-project-cash"><header><a class="brand" href="/">Yayasan Gambut</a>
   <nav><a href="/finance/advances">UM &amp; PJUM</a><a href="/">Portal staf</a></nav></header>
   <main><h1>Arus Kas Proyek</h1><section class="panel"><h2>Proyek Anda</h2>
-  <div class="jump"><a href="/finance/projects/april/cash">APRIL Dayun</a></div></section></main></body></html>`,
+  <div class="jump"><a href="/finance/projects/april/cash">APRIL Dayun</a>${jpikAccess(user)?'<a href="/finance/advances/jpik">JPIK GCI · Riau</a>':''}</div></section></main></body></html>`,
   {headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 }
 

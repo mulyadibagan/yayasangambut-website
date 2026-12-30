@@ -1,7 +1,7 @@
 import {sections,activeRoute} from '../finance-ui/finance-menu.js';
 import {financeDashboardAccess} from './finance-access.mjs';
 
-const workspaces=new Set(['advances','advances/claims','advances/budget','payroll','payroll/report','payroll/staff','payroll/guide','donations','invoices','controls','journal','journal/pekanbaru','email-sync','signature','projects','projects/april/cash']);
+const workspaces=new Set(['advances','advances/jpik','advances/claims','advances/budget','payroll','payroll/report','payroll/staff','payroll/guide','donations','invoices','controls','journal','journal/pekanbaru','email-sync','signature','projects','projects/april/cash']);
 const escapeText=value=>value.replaceAll('&','&amp;');
 export function financeRail(url){
  const active=activeRoute(url.pathname,url.search);
