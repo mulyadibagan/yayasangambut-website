@@ -38,6 +38,39 @@ async function loadIndex(env){
 }
 const safe=url=>/^https:\/\/(?:drive|docs)\.google\.com\//.test(url);
 const clean=s=>String(s||'').trim().toUpperCase();
+// Page references apply only to the digest-pinned snapshot above. A page
+// or worksheet sequence is not a vendor receipt number or a new posting.
+function locate(project,code,name,row,links){
+ let file=1,page=0,note='',warning='';
+ if(project==='PENABULU'&&name==='02/YG_PPR/06/26'){
+  if(code==='1.1.1'&&row>=76&&row<=80){page=4;note='Kuitansi 2'}
+  if(code==='1.3.1'){
+   if(row===101){page=4;note='Kuitansi 2'}
+   if(row===103){page=7;note='Kuitansi 3';warning='Nota Rp285.000, rekap halaman 6 tertulis Rp265.000. Cek selisih Rp20.000.'}
+   if(row>=105&&row<=115){page=9;note='Kuitansi 4'}
+   if(row>=120&&row<=124){page=16;note='Kuitansi 8'}
+  }
+ }else if(project==='PENABULU'&&code==='II'){
+  const sets=[[157,1,'06'],[162,2,'06'],[167,3,'06'],[63,1,'05'],[100,1,'03']];
+  for(const [start,index,prefix] of sets)if(name.startsWith(prefix+'/')&&row>=start&&row<start+4){
+   file=index;page=row-start+1;note='Bukti gaji';
+  }
+ }else if(project==='SPMCLS'&&code==='2.1.2'&&name==='Domain dan hosting'&&[60,61].includes(row)){
+  page=1;note='Invoice 01226';
+ }else if(project==='RESTO'&&code==='AK-T1'&&name==='Restorasi termin 1'){
+  const sections=[[68,[2,1,3]],[73,[1,1,2,3,4,5,6,7]],[83,[1,2,3,3,3,4,4]],
+   [92,[1,2,3,4,5,6,7,8,9]],[103,[1,2,3,4,5,6,7,8,10]],[114,[1,2,3]]];
+  sections.forEach(([start,pages],i)=>{if(pages[row-start]){file=i+1;page=pages[row-start]}});
+  note=({70:'0727',73:'0728',87:'0729',100:'0731',105:'11884',106:'11887',108:'11886',109:'11882',110:'11883',111:'0730',116:'0733'})[row];
+  note=note?'Nota '+note:'';
+ }else if(project==='RESTO'&&code==='AK'&&name==='Monitoring Imbo Putui'){
+  if(row>=60&&row<=65)page=row-59;
+  if(row>=67&&row<=70){file=2;page=row-66}
+  note='Urutan PJUM '+(file===1?page:page+6);
+  if(row===62||row===67)warning='Periksa penerima. PJUM mencantumkan Ainul Azizah, bukti mencantumkan Utara.';
+ }
+ return page&&links[file-1]?{file,page,note,warning}:undefined;
+}
 export function matchArchive(rows,project,index){
  const used=new Set(),updates=new Map();
  for(const [key,code,label,amount,documents] of index){
@@ -57,7 +90,8 @@ export function matchArchive(rows,project,index){
     if(used.has(id)||!Number.isSafeInteger(value)||value<=0||!description)return false;
     used.add(id);
     const group=groups.get(no)||{no,lines:[]};
-    group.lines.push({date,description,amount:value*100});
+    const ref=no?undefined:locate(key,code,name,row,links);
+    group.lines.push({date,description,amount:value*100,...(ref?{ref}:{})});
     groups.set(no,group);
     total+=value;
    }

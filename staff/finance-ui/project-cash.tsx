@@ -284,7 +284,7 @@ export function CashStyles(){
  `}</style>;
 }
 
-type ArchiveProof={name:string;url:string;links:string[];groups:{no:string;lines:{date:string;description:string;amount:number}[]}[]};
+type ArchiveProof={name:string;url:string;links:string[];groups:{no:string;lines:{date:string;description:string;amount:number;ref?:{file:number;page:number;note:string;warning:string}}[]}[]};
 type Activity={proofs?:{archive?:ArchiveProof[];label:string;url:string;amount:number;report?:string;sheet?:string;scan?:string;receipts?:{no:string;date:string;description:string;amount:number}[]}[];kpb?:number;code:string;name:string;budget:number|null;reported:number;pending:number;reserved:number;review:number};
 type Analysis={canRecoverArchive?:boolean;pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
  claims:number;review:number;projected:number;extra:number;debt:number;after:number;warnings:string[];source:string|null;url:string|null;
@@ -670,12 +670,12 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  {f.archive.map(doc=><section key={doc.url}>
  <a href={doc.url} target="_blank" rel="noreferrer">PJUM · {doc.name} ↗</a>
  {doc.links.map((url,n)=><a key={url} href={url} target="_blank" rel="noreferrer">Bukti{doc.links.length>1?' '+(n+1):''} ↗</a>)}
- {doc.links.some(url=>url.includes('/1OG5ZqO4tqxm14tuILU9nxK7LQbVjLlZg/'))&&d.key==='SPMCLS'&&a.code==='2.1.2'?<p>Invoice Serindit 01226 · 13 Januari 2026 · satu bukti untuk hosting dan domain .org Rp3.000.000 serta domain .or.id Rp270.000.</p>:doc.groups.some(g=>!g.no)&&<small>Periksa nomor pada bukti asli · {doc.groups.filter(g=>!g.no).reduce((n,g)=>n+g.lines.length,0)} baris tanpa nomor di laporan</small>}
+ {doc.links.some(url=>url.includes('/1OG5ZqO4tqxm14tuILU9nxK7LQbVjLlZg/'))&&d.key==='SPMCLS'&&a.code==='2.1.2'?<p>Invoice Serindit 01226 · 13 Januari 2026 · satu bukti untuk hosting dan domain .org Rp3.000.000 serta domain .or.id Rp270.000.</p>:doc.groups.some(g=>!g.no)&&<small>{doc.groups.filter(g=>!g.no).reduce((n,g)=>n+g.lines.filter(l=>l.ref).length,0)} dari {doc.groups.filter(g=>!g.no).reduce((n,g)=>n+g.lines.length,0)} baris tanpa nomor memiliki rujukan halaman. Periksa catatan tiap baris.</small>}
  {doc.links.some(url=>url.includes('/15OId-fkdRj9LIX5ec1Qgip0gswZ4lTj8/'))&&doc.groups.some(g=>String(g.no)==='10')&&<p>Hotel Berlian · 6–7 Agustus 2025 · halaman 10–12. Tiga kamar berbeda masing-masing Rp317.000. Kuitansi 10 kamar 304 (folio 0027759), 11 kamar 311 (0027758), 12 kamar 310 (0027757).</p>}
  <details><summary>{doc.groups.reduce((s,g)=>s+g.lines.length,0)} baris pengeluaran · {doc.groups.filter(g=>g.no).length} nomor kuitansi</summary>
  {doc.groups.map(g=><article key={g.no}>
- <strong>{g.no?'Kuitansi '+g.no:doc.links.some(url=>url.includes('/1OG5ZqO4tqxm14tuILU9nxK7LQbVjLlZg/'))?'Invoice 01226':'Nomor kuitansi tidak tercantum'}</strong>
- {g.lines.map((line,n)=><div className="cvpair" key={n}><span>{line.date&&<small>{line.date.split(' 00:')[0]} · </small>}{line.description}</span><b>{value(line.amount)}</b></div>)}
+ <strong>{g.no?'Kuitansi '+g.no:doc.links.some(url=>url.includes('/1OG5ZqO4tqxm14tuILU9nxK7LQbVjLlZg/'))?'Invoice 01226':'Rincian tanpa nomor pada kolom kuitansi'}</strong>
+ {g.lines.map((line,n)=><div className="cvpair" key={n}><span>{line.date&&<small>{line.date.split(' 00:')[0]} · </small>}{line.description}{line.ref&&doc.links[line.ref.file-1]&&<><br/><a href={doc.links[line.ref.file-1].split("#")[0]+"#page="+line.ref.page} target="_blank" rel="noreferrer">{line.ref.note&&line.ref.note+" · "}Bukti {line.ref.file} · hlm. {line.ref.page} ↗</a>{line.ref.warning&&<strong style={{display:"block",color:"#963c19"}}>{line.ref.warning}</strong>}</>}</span><b>{value(line.amount)}</b></div>)}
  </article>)}</details></section>)}</div>:<div className="expense-doc" key={j}>
  <div className="cvpair">{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:<span>{f.label} · cek arsip</span>}<b>{value(f.amount)}</b></div>
  {f.report&&<a href={f.report} target="_blank" rel="noreferrer">Laporan PJUM ↗</a>}
