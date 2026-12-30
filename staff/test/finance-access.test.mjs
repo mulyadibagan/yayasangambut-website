@@ -109,7 +109,16 @@ test('Zamharir and Rafi enter their UM and PJUM workflow with limited finance ac
   const e=env(user);
   const landing=await worker.fetch(request('/finance'),e);
   assert.equal(landing.status,302);
-  assert.equal(landing.headers.get('location'),origin+'/finance/advances');
+  assert.equal(landing.headers.get('location'),origin+(user.id==='ariel'?'/finance/':'/finance/advances'));
+  if(user.id==='ariel'){
+   const mock=env(user);
+   mock.DB.prepare=sql=>{const stmt={bind(){return stmt},async first(){return sql.includes('JOIN users')?user:null},async all(){return {results:[]}}};return stmt};
+   const home=await worker.fetch(request('/finance/'),mock);
+   assert.equal(home.status,200);
+   const html=await home.text();
+   assert.match(html,/Keuangan Zamharir/);
+   assert.doesNotMatch(html,/Mutasi Rekening|Buku besar|Gaji Tim/);
+  }
   const page=await worker.fetch(request('/finance/advances'),e);
   assert.equal(page.status,200);
   const menu=await page.text();

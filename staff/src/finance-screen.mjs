@@ -23,7 +23,7 @@ export async function financeScreen(req,user,result){
   .on('body',{element(el){
    el.setAttribute('data-yg-screen',path);
    if(financeDashboardAccess(user))el.prepend(financeRail(url),{html:true});
-   else if(jpikPic(user))el.prepend(personalRail(url.pathname+url.search),{html:true});
+   else if(jpikPic(user)&&user.id)el.prepend(personalRail(url.pathname+url.search),{html:true});
   }}).transform(response);
 }
 
