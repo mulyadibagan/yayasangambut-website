@@ -776,7 +776,7 @@ function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{fu
  <div className="dyn-grid">
  <div>Advance donor diterima<b>{money(funds.donor)}</b></div>
  <div>Realisasi dilaporkan<b>{money(used)}</b></div>
- <div className={remaining<0?'dyn-warn':''}>{remaining<0?'Realisasi di atas advance':'Belum direalisasikan'}<b>{money(Math.abs(remaining))}</b></div>
+ <div className={remaining<0?'dyn-warn':''}>{remaining<0?'Realisasi di atas advance':'Selisih sebelum UM terbuka'}<b>{money(Math.abs(remaining))}</b></div>
  </div>
  <div className="dyn-line"><b>Realisasi dilaporkan / dana kegiatan diterima · {percent(used,funds.donor)}</b><span>Kas terpakai bersih {money(net)} · {percent(net,funds.donor)}</span></div>
  <div className="dyn-track" aria-hidden="true"><span style={bar(used,'#087260')}/><span style={bar(open,'#d58b25')}/></div>
@@ -811,10 +811,12 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  const claim:ActivityClaim|null=budget?.activityClaim??null;
  const claimByActivity=new Map(claim?.items.map(item=>[item.code,item.amount] as const));
  const contractServices=rows.filter(row=>row.management&&!row.advanceEligible);
+ const [tab,setTab]=useState(0);
  const [selected,setSelected]=useState<string|null>(null);
  const [mutationRequest,setMutationRequest]=useState<{selection:AprilMutationSelection;revision:number}>();
  const cashflowOrigin=useRef<HTMLButtonElement>(null);
  const viewMutations=(selection:AprilMutationSelection,origin?:HTMLButtonElement)=>{
+  setTab(3);
   cashflowOrigin.current=origin??null;
   setMutationRequest(previous=>({selection,revision:(previous?.revision??0)+1}));
  };
@@ -837,6 +839,41 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  const funds=summary?.activityFunds;
  const register=view?.project?.key==='APRIL'?view.project.funds:null;
  return <>
+ <AprilMobileTableStyles />
+ <p className="yg-meta">{s?'Periode kontrak '+date(s.contractStart)+' – '+date(s.contractEnd):'APRIL Dayun'}</p>
+ <nav aria-label="Rincian APRIL Dayun" style={{display:'flex',flexWrap:'wrap',gap:6,marginBottom:12}}>
+  {["Ringkasan","Kontrak & termin","Anggaran & realisasi","Arus kas","UM, PJUM & KPB","Jadwal kegiatan","Dokumen & klaim"].map((label,i)=><button type="button" key={label} aria-pressed={tab===i} onClick={()=>setTab(i)} style={{padding:'9px 12px',borderRadius:8,border:'1px solid #b7d4ca',background:tab===i?'#145547':'#fff',color:tab===i?'#fff':'#145547',cursor:'pointer'}}>{label}</button>)}
+ </nav>
+ {error&&<p role="alert">{error}</p>}{!budget&&!error&&<p role="status">Memuat anggaran proyek…</p>}
+ {!summary&&!summaryError&&<p role="status">Memuat transaksi APRIL Dayun…</p>}
+ {summaryError&&tab!==0&&<p role="alert">{summaryError}</p>}
+ {tab===0&&children}
+ {tab===0&&<>
+ {view&&(!summaryError&&summary&&funds&&register&&!register.review&&!view.error&&Math.round(funds.balance*100)===register.activities?
+ <div className="dyn-pair">
+ <DayunControl funds={funds} reported={summary.reported} paid={summary.paid} open={summary.openActivities} period={error?undefined:s?.periodTotal} annual={error?undefined:s?.annualActivitiesTotal} asOf={view.asOf} warnings={summary.warnings}/>
+ {summary.service&&Math.round(summary.service.funds.balance*100)===register.services?<DayunServices service={summary.service} annual={error?undefined:s?.servicesTotal} asOf={view.asOf}/>:<p role="status">Periksa sinkronisasi saldo jasa.</p>}
+ </div>:
+ <p role="status">{summaryError||(!view.error&&!summary?'Memeriksa advance kegiatan…':'Periksa sinkronisasi dana kegiatan dengan register sebelum menggunakan angka penyerapan.')}</p>)}
+ </>}
+ {tab===0&&<>
+ {s&&<><details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{contractServices.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
+ {relatedReturns.length>0&&<section className="april-budget-detail"><h3>Bukti pengembalian dana ke kantor</h3>
+  {relatedReturns.map(row=><div key={row.id}><p>{date(row.date||'')} · {money(row.credit/100)} · {row.description}</p>
+   <ul>{aprilEvidence(row).map(([url,label])=><li key={url}><a href={url} target="_blank" rel="noopener">{label}</a></li>)}</ul></div>)}
+ </section>}
+ </>}
+ {tab===1&&<>
+ {s&&<section className="dossier-rollforward">
+  <div className="dossier-rollforward-head"><h3>Anggaran</h3><small>Pagu proyek APRIL Dayun</small></div>
+  <dl>
+   <div><dt>Total proposal 12 bulan</dt><dd>{money(s.servicesTotal+s.annualActivitiesTotal)}</dd></div>
+   <div><dt>Jasa · 12 bulan</dt><dd>{money(s.servicesTotal)}</dd></div>
+   <div><dt>Kegiatan · 12 bulan</dt><dd>{money(s.annualActivitiesTotal)}</dd></div>
+   <div><dt>Kegiatan · termin berjalan</dt><dd>{money(s.periodTotal)}</dd><small>{date(s.periodStart)} – {date(s.periodEnd)}</small></div>
+  </dl>
+ </section>}
+ {s&&!error&&<FirstTermAllocation start={s.periodStart} end={s.periodEnd} receipts={fundingGroups.find(g=>g.key==='activities')?.transactions??[]} activities={activities} claim={claim}/>}
  {view&&summary&&!summaryError&&<section className="april-budget-detail" aria-label="Pencairan donor APRIL">
  <h3>Pencairan donor</h3>
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(210px,100%),1fr))',gap:10}}>
@@ -849,19 +886,14 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  <small style={{overflowWrap:'anywhere'}}>{r.reference||r.description}</small>
  {aprilEvidence(r).map(([url,label])=><div key={url}><a href={url} target="_blank" rel="noreferrer">{label} ↗</a></div>)}</details>)}</div>
  })}</div></section>}
+ </>}
+ {tab===2&&<>
+ {summary&&s&&!error&&!summaryError&&<>
  {view&&(!s||s.periodStart<='2026-11-18'&&s.periodEnd>='2026-11-19')&&<DayunRab settled={summary?.settled===true} lines={s&&!error&&!summaryError?summary?.expenses??null:null} registerTotal={error?undefined:s?.periodTotal}/>}
  {view&&s&&!error&&summary?.expenses&&!summaryError&&s.periodStart<='2026-11-18'&&s.periodEnd>='2026-11-19'&&<details><summary>Rincian menurut register aplikasi</summary><TermOne rows={activities} lines={summary.expenses} claims={claimByActivity} timeline={budget.timeline}/></details>}
- {view&&!summaryError&&summary?.expenses&&<DayunExpenses lines={summary.expenses}/>}
- {view&&(!summaryError&&summary&&funds&&register&&!register.review&&!view.error&&Math.round(funds.balance*100)===register.activities?
- <div className="dyn-pair">
- <DayunControl funds={funds} reported={summary.reported} paid={summary.paid} open={summary.openActivities} period={error?undefined:s?.periodTotal} annual={error?undefined:s?.annualActivitiesTotal} asOf={view.asOf} warnings={summary.warnings}/>
- {summary.service&&Math.round(summary.service.funds.balance*100)===register.services?<DayunServices service={summary.service} annual={error?undefined:s?.servicesTotal} asOf={view.asOf}/>:<p role="status">Periksa sinkronisasi saldo jasa.</p>}
- </div>:
- <p role="status">{summaryError||(!view.error&&!summary?'Memeriksa advance kegiatan…':'Periksa sinkronisasi dana kegiatan dengan register sebelum menggunakan angka penyerapan.')}</p>)}
- {children}
- <details className="yg-fold"><summary>Anggaran, UM, KPB dan dokumen APRIL</summary>
- <p className="yg-meta">{s?'Periode kontrak '+date(s.contractStart)+' – '+date(s.contractEnd):'APRIL Dayun'}</p>
- <nav aria-label="Layanan APRIL Dayun"><a href="/finance/projects/april/cash">Register dan bukti APRIL</a><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
+ </>}
+ </>}
+ {tab===3&&<>
  <details className="yg-fold"><summary>Rincian per dana dan pertanggungjawaban</summary><section className="dossier-rollforward yg-funds">
  <p>Penerimaan donor {money(cash.rows.reduce((n:number,r:AprilBankRow)=>n+(aprilCreditKind(r,refundIds)==='donor'?r.credit:0),0)/100)} · Pengembalian UM {money(cash.rows.reduce((n:number,r:AprilBankRow)=>n+(aprilCreditKind(r,refundIds)==='refund'?r.credit:0),0)/100)}.</p>
  <div className="dossier-rollforward-head"><h3>Rincian mutasi per dana</h3><small>Register mutasi bank</small></div>{!cash.rows.length&&<p className="dossier-funding-note">Belum ada mutasi bank yang dialokasikan ke APRIL Dayun.</p>}<dl>{metrics.map(metric=>
@@ -880,34 +912,22 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  {detail&&<section className="april-budget-detail"><h4>Rincian {detail.label.toLowerCase()}</h4>
  <AprilTransactionTable rows={detail.transactions}/></section>}
  <details className="dossier-note"><summary>Catatan perhitungan</summary><p>Anggaran merupakan rencana pembiayaan. Kas mengikuti alokasi mutasi bank. Pelaporan PJUM tidak dihitung sebagai transaksi kas kedua.</p></details></section></details>
- {error&&<p role="alert">{error}</p>}{!budget&&!error&&<p role="status">Memuat anggaran proyek…</p>}
- {s&&<section className="dossier-rollforward">
-  <div className="dossier-rollforward-head"><h3>Anggaran</h3><small>Pagu proyek APRIL Dayun</small></div>
-  <dl>
-   <div><dt>Total proposal 12 bulan</dt><dd>{money(s.servicesTotal+s.annualActivitiesTotal)}</dd></div>
-   <div><dt>Jasa · 12 bulan</dt><dd>{money(s.servicesTotal)}</dd></div>
-   <div><dt>Kegiatan · 12 bulan</dt><dd>{money(s.annualActivitiesTotal)}</dd></div>
-   <div><dt>Kegiatan · termin berjalan</dt><dd>{money(s.periodTotal)}</dd><small>{date(s.periodStart)} – {date(s.periodEnd)}</small></div>
-  </dl>
- </section>}
- {s&&!error&&<FirstTermAllocation start={s.periodStart} end={s.periodEnd} receipts={fundingGroups.find(g=>g.key==='activities')?.transactions??[]} activities={activities} claim={claim}/>}
+ {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={contractServices} transactions={cash.rows} onViewMutations={viewMutations}/>}
+ {cash.rows.length>0&&<AprilMutations key={mutationRequest?.revision??0} rows={cash.rows} selection={mutationRequest?.selection} onBack={cashflowOrigin.current?returnToCashflow:undefined}/>}
+ </>}
+ {tab===4&&<>
+ {view&&!summaryError&&summary?.expenses&&<DayunExpenses lines={summary.expenses}/>}
+ <details className="yg-fold"><summary>Uang muka kegiatan</summary><AprilAdvances /></details>
+ <a href="/finance/advances?project=APRIL">Buka UM dan PJUM APRIL</a>
+ </>}
+ {tab===5&&<>
+ {s&&<><details className="yg-fold"><summary>Rencana kerja dan anggaran per kegiatan</summary><AprilTimelineBudget timeline={budget.timeline} budgets={rows} claim={claim?claimByActivity:null}/></details></>}
+ </>}
+ <div hidden={tab!==6}>
+ <nav aria-label="Layanan APRIL Dayun"><a href="/finance/advances?project=APRIL">UM &amp; PJUM</a><a href="/finance/advances/budget">Anggaran dan dokumen proyek</a>{cash.rows.length>0&&<button type="button" className="april-metric-value" onClick={()=>viewMutations({direction:'in'})}>Lihat kas masuk</button>}</nav>
  {s&&<AprilActivityClaim claim={claim} budget={s} budgetVersion={budget.claimBudgetVersion} activities={activities}
   onSave={activityClaim=>setBudget((previous:any)=>({...previous,activityClaim}))} />}
- <details className="yg-fold"><summary>Uang muka kegiatan</summary><AprilAdvances /></details>
- <AprilMobileTableStyles />
-
- {s&&<><details className="yg-fold"><summary>Rencana kerja dan anggaran per kegiatan</summary><AprilTimelineBudget timeline={budget.timeline} budgets={rows} claim={claim?claimByActivity:null}/></details>
-
- {s&&<AprilMonthlyCashflow start={s.contractStart} end={s.contractEnd} services={contractServices} transactions={cash.rows} onViewMutations={viewMutations}/>}
- <details className="april-budget-detail"><summary>Rincian jasa pendampingan</summary><div className="scroll"><table><thead><tr><th>Komponen</th><th scope="col">Periode pembayaran</th><th scope="col" className="amount">Alokasi kontrak per bulan</th><th className="amount">Anggaran 12 bulan</th></tr></thead><tbody>{contractServices.map(row=><tr key={row.code}><th scope="row">{row.code} · {row.name}</th><td>Belum ditetapkan</td><td className="amount">{money(row.annualBudget/12)}</td><td className="amount">{money(row.annualBudget)}</td></tr>)}</tbody></table></div><p>Alokasi per bulan dihitung dari anggaran kontrak 12 bulan dibagi 12.</p></details></>}
-
-
- {relatedReturns.length>0&&<section className="april-budget-detail"><h3>Bukti pengembalian dana ke kantor</h3>
-  {relatedReturns.map(row=><div key={row.id}><p>{date(row.date||'')} · {money(row.credit/100)} · {row.description}</p>
-   <ul>{aprilEvidence(row).map(([url,label])=><li key={url}><a href={url} target="_blank" rel="noopener">{label}</a></li>)}</ul></div>)}
- </section>}
- {cash.rows.length>0&&<AprilMutations key={mutationRequest?.revision??0} rows={cash.rows} selection={mutationRequest?.selection} onBack={cashflowOrigin.current?returnToCashflow:undefined}/>}
- </details>
+ </div>
  </>;
 }
 

@@ -351,7 +351,7 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
     .yg-by-code td::before{content:attr(data-title);white-space:normal;text-align:left}
    }
   `}</style>
-  <CashVisual allocation={project.matched ? project.managementBudget : undefined} funding={funding} d={d} audit={audit} net={net} stale={stale}/>
+  {key!=='APRIL'&&<CashVisual allocation={project.matched ? project.managementBudget : undefined} funding={funding} d={d} audit={audit} net={net} stale={stale}/>}
   {d.tieout===null&&<p role="status">Jurnal periode ini belum dapat dicocokkan.</p>}
   {d.tieout&&<details open={control?control.residual!==0||d.tieout.advance!==0:d.tieout.difference!==0}>
    <summary>Kontrol buku besar {d.pjumAsOf&&d.pjumAsOf>asOf&&<>· PJUM sampai {date(d.pjumAsOf)} </>}· {control?'Selisih kegiatan '+money(control.residual)+(d.tieout.advance?' · UM terbuka':''):d.tieout.difference===null?'Realisasi belum tersedia':'PJUM dan KPB dikurangi beban '+money(d.tieout.difference)}</summary>
@@ -376,14 +376,15 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
    <button type="button" disabled={printing||stale} onClick={()=>printProject('financial')}>Cetak laporan keuangan</button>
    {notice&&<p role="alert">{notice}</p>}
   </div>
-  <details><summary>Penyerapan per kode kegiatan · {d.rows.length} pos</summary>
+  <details><summary>{key==='APRIL'?'Bukti dan ekspor register':<>Penyerapan per kode kegiatan · {d.rows.length} pos</>}</summary>
    {d.claimed?.map(c=><p key={c.source}><a href={'/finance/advances/claims/'+c.id+'#rincian'}>KPB {c.number}</a> · {money(c.amount)} · {c.source}</p>)}
    <button type="button" onClick={exportDraft} disabled={!!reason}>Ekspor draf anggaran dan realisasi (CSV)</button>
    <button type="button" disabled={!!reason} onClick={()=>previewReport('activity',project,asOf,d)}>Cetak draf / PDF</button>
    <p>{reason||(d.historical?'Menggunakan laporan historis satu kali.':'PJUM dalam pemeriksaan dipisahkan. KPB terpetakan sudah termasuk dalam realisasi.')}</p>
    {d.source&&<p>{(d.url?.startsWith('https://docs.google.com/')||d.url?.startsWith('https://drive.google.com/'))?<a href={d.url} target="_blank" rel="noreferrer">{d.source} ↗</a>:d.source}</p>}
    {d.historical?<p>Realisasi dari laporan historis. Nilai UM dan mutasi tidak ditambahkan lagi.</p>:d.unavailable?null:<p>Realisasi berdasarkan PJUM dilaporkan, termasuk {money(d.review)} yang belum disetujui. Sisa setelah UM memperhitungkan pengajuan aktif dan UM cair yang belum dilaporkan.</p>}
-   {d.rows.length?<div className="yg-by-code"><table aria-label="Penyerapan per kode kegiatan"><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead>
+   {key==='APRIL'?d.rows.map(a=>a.proofs?.length?<details key={a.code}><summary>{a.code} · {a.name}</summary>
+     {a.proofs.map((f,i)=><p key={i}>{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:f.label} · {money(f.amount)}</p>)}</details>:null):d.rows.length?<div className="yg-by-code"><table aria-label="Penyerapan per kode kegiatan"><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead>
     <tbody>{d.rows.map(row)}</tbody>
     <tfoot>{row({code:'Total',name:'',budget:d.budget,reported:d.reported,pending:d.pending,reserved:d.reserved,review:d.review,kpb:d.kpb})}</tfoot></table></div>:<p>Belum ada rincian kode pada periode ini.</p>}
   </details>
