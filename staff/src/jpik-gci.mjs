@@ -37,6 +37,6 @@ export function jpikCash(data,summary){
  <h2>RAB Annex II · Tiga kelompok pengajuan</h2>
  ${summary.activities.map(a=>`<article><h2>${a.code} · ${a.name} · ${money(a.budget)}</h2>
  ${a.detailLines.map(l=>`<p><span>${l.description}<small>${l.quantity} ${l.unit} × ${l.days} hari × ${money(l.rate)}</small></span><b>${money(l.quantity*l.days*l.rate)}</b></p>`).join('')}
- <hr>Draf ${money(a.draft)} · Dalam proses ${money(a.pending)} · Dicairkan ${money(a.disbursed)} · Sisa pagu ${money(a.remaining)}</article>`).join('')}
+ <hr>Draf ${money(a.draft)} · Dalam proses ${money(a.pending)} · Dicairkan ${money(a.disbursed)} · Dilaporkan dalam PJUM ${money(a.reported)} · Sisa pagu ${money(a.remaining)}</article>`).join('')}
  Zamharir dapat memilih A, B, C, A + B atau A + B + C melalui menu UM &amp; PJUM. Periksa draf yang sudah ada sebelum mengajukan.</main></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'}});
 }

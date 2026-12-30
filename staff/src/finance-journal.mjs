@@ -360,6 +360,9 @@ export async function postPriorMonthJournals(env, scheduledTime) {
   }
   for (const {project, request} of orders) {
     if (recognized.has(request.id) || !request.paid || journalPreview({requests:[request]}).issues.length) continue;
+    // A workflow excess has to pass the approval, proof and bank checks together.
+    if(request.approved>request.amount&&request.id.startsWith('UM-WORKFLOW-')&&
+       (request.status==='settlement'||await env.DB.prepare("SELECT 1 FROM yg_advance_events WHERE request_id=? AND action='settle' AND json_extract(snapshot,'$.verifiedPostingV1')=1").bind(request.id.slice(12)).first()))continue;
     const approval = evidenceDate(request.reports.find(report => report.approved)?.approvalDate);
     if (!inPeriod(approval)) continue;
     const lines = pjumRecognition(project, request, approval, advances.get(request.id));
@@ -1467,7 +1470,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const within = entry => (!from && !through) || (entry.date && (!from || entry.date >= from) && (!through || entry.date <= through));
   const labels = {posted:'Dibukukan', draft:'Draf', review:'Perlu verifikasi', all:'Semua status'};
   const archiveIds=new Set(postedPjum.filter(e=>e.archiveBatch).map(e=>e.requestId));
-  const reconciled=new Map(postedPjum.filter(e=>e.reviewedRealization).map(e=>[e.requestId,e]));
+  const reconciled=new Map(postedPjum.filter(e=>e.reviewedRealization&&e.stage!=='Selisih lebih PJUM').map(e=>[e.requestId,e]));
   const alreadyLinked=entry=>{
    const line=reconciled.get(entry.requestId);
    if(!line)return false;
