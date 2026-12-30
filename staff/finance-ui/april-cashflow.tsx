@@ -1,7 +1,7 @@
 'use client';
 import {retireSpmCards} from './cash-control.js';
 import {titles,aprilRoute,projectKey,projectRank,isProjectClosed,jakartaDay} from './project-order.js';
-import {useProjectCash,ProjectCash,CurrentMovements,CashStyles} from './project-cash';
+import {useProjectCash,ProjectCash,CashStyles} from './project-cash';
 import AramcoLive from './aramco-live';
 import {Children,cloneElement,isValidElement,useLayoutEffect,useEffect,useRef,useState,Fragment} from 'react';
 import type {ReactNode,ReactElement,FormEvent} from 'react';
@@ -35,6 +35,9 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   return ()=>window.removeEventListener('hashchange',selectApril);
  },[]);
  const cashView=useProjectCash(children,active);
+ const [pane,setPane]=useState(0);
+ const unified=!active&&!!cashView.project;
+ useLayoutEffect(()=>setPane(0),[cashView.key,cashView.year]);
  useLayoutEffect(()=>{
   const root=cashView.root.current;
   if(!root||active||cashView.key!=='SPMCLS'||cashView.year!=='2026')return;
@@ -160,13 +163,15 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   if(!isValidElement(child))return active?null:child;const el=child as ReactElement<any>;
   if(el.props.className==='dossier-topbar')return controls(el);
   if(el.props.className==='dossier-project-rail'){
-   const register=<ProjectCash key={cashView.key} state={cashView}/>;
-   return active?<AprilCashflow view={cashView}>{register}</AprilCashflow>:<Fragment>{register}<AramcoLive selection={children} shared={cashView.project?.key==='ARC3'}/></Fragment>;
+   const register=<ProjectCash key={cashView.key} state={cashView} pane={unified?pane:0}/>;
+   if(active)return <AprilCashflow view={cashView}>{register}</AprilCashflow>;
+   return <Fragment>{unified&&<nav aria-label="Rincian kas proyek">
+    {['Ringkasan','Anggaran & realisasi','Arus kas','UM, PJUM & dokumen'].map((label,i)=><button key={label} type="button" aria-pressed={pane===i} onClick={()=>setPane(i)}>{label}</button>)}
+   </nav>}{register}{(!unified||pane===3)&&<AramcoLive selection={children} shared={cashView.project?.key==='ARC3'}/>}</Fragment>;
   }
-  if(!active&&el.type==='nav'&&el.props['aria-label']==='Rincian proyek')return <Fragment>{el}<CurrentMovements state={cashView}/></Fragment>;
   if(el.type==='style')return el;
-  return active?null:el;
- })}{!active&&<FinanceControl/>}<style>{'.dossier-rollforward .april-metric-value{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.april-budget-detail{margin:16px 0;border-top:1px solid #dbe3de;padding-top:16px}.april-budget-detail summary{cursor:pointer;font-weight:700}.april-budget-detail table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:12px}.april-budget-detail th,.april-budget-detail td{padding:10px 12px;border-bottom:1px solid #e3e9e5;text-align:left}.april-budget-detail .amount{text-align:right;white-space:nowrap}.april-budget-detail .scroll{overflow:auto}@media(max-width:640px){.april-budget-detail th,.april-budget-detail td{padding:8px}}'}</style></section>;
+  return active||unified&&pane!==3?null:el;
+ })}{!active&&(!unified||pane===3)&&<FinanceControl/>}<style>{'.dossier-rollforward .april-metric-value{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.april-budget-detail{margin:16px 0;border-top:1px solid #dbe3de;padding-top:16px}.april-budget-detail summary{cursor:pointer;font-weight:700}.april-budget-detail table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:12px}.april-budget-detail th,.april-budget-detail td{padding:10px 12px;border-bottom:1px solid #e3e9e5;text-align:left}.april-budget-detail .amount{text-align:right;white-space:nowrap}.april-budget-detail .scroll{overflow:auto}@media(max-width:640px){.april-budget-detail th,.april-budget-detail td{padding:8px}}'}</style></section>;
 }
 function AprilMobileTableStyles(){
  return <style>{`
@@ -1406,26 +1411,54 @@ function DayunRab({lines,registerTotal,settled}:{settled:boolean;lines:DayunLine
  const actual=groups.reduce((n,g)=>n+g.actual,0);
  const pending=groups.reduce((n,g)=>n+g.pendingUM,0);
  const schedule=(m:number[])=>['Okt','Nov','Des'].map((label,i)=>label+' '+money(m[i])).join(' · ');
- return <section className="april-budget-detail" aria-label="RAB Termin 1 Dayun">
+ return <section className="april-budget-detail dayun-rab" aria-label="RAB Termin 1 Dayun">
+ <style>{`
+ .dayun-rab{container-type:inline-size;color:#183e37}
+ .dayun-rab .rab-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:9px;margin:14px 0}
+ .dayun-rab .rab-stats>div{padding:14px;border-radius:12px;background:#eff6f4;font-size:13px}
+ .dayun-rab .rab-stats b{display:block;font-size:17px;margin-top:5px}
+ .dayun-rab .rab-stats>div:first-child{background:#145547;color:white}
+ .dayun-rab .rab-grid{display:grid;grid-template-columns:minmax(185px,2fr) repeat(4,minmax(114px,1fr)) 78px;gap:9px;align-items:center;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+ .dayun-rab .rab-grid>*:first-child{text-align:left}
+ .dayun-rab .rab-head{background:#e5f1ed;padding:12px 8px;margin-top:16px;border-radius:8px}
+ .dayun-rab .rab-grid small{display:none}
+ .dayun-rab .rab-grid progress{display:block;width:100%;accent-color:#167765;height:7px;margin-top:5px}
+ .dayun-rab article{border-bottom:1px solid #d5e4e0;padding:14px 8px;overflow-wrap:anywhere}
+ .dayun-rab details[open]{background:#f6f9f8;border-radius:10px;padding:10px}
+ .dayun-rab .rab-links{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}
+ @container(max-width:880px){.dayun-rab .rab-head{display:none}.dayun-rab .rab-grid:not(.rab-head){grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));text-align:left}.dayun-rab .rab-grid strong{grid-column:1/-1}.dayun-rab .rab-grid small{display:block;color:#57746f}}
+ `}</style>
  <h3>RAB kegiatan Termin 1 · Oktober–Desember 2026</h3>
- <strong>{money(total)} · 7 kegiatan · 42 komponen</strong>
- <p>{schedule(monthly)}</p>
+ <p>{groups.length} kegiatan · {groups.reduce((n,g)=>n+g.items.length,0)} komponen</p>
+ <div className="rab-stats"><div>Pagu termin<b>{money(total)}</b></div>
+ {lines&&<><div>{unmapped.length?'Realisasi terpetakan':'Realisasi'}<b>{money(actual)} · {percent(actual,total)}</b></div>
+ <div>UM tanpa PJUM<b>{money(pending)}</b></div>
+ {!unmapped.length&&<div>Sisa pagu setelah UM<b>{money(total-actual-pending)}</b></div>}</>}
+ </div>
+ <div className="rab-links">
  <a href="https://docs.google.com/spreadsheets/d/13HLVQ0BiAPJPTypBthziy9kvMrTeIPNr/edit" target="_blank" rel="noreferrer">RAB pengajuan 29 Oktober 2026 ↗</a>
+ {canSplit&&<a href="https://docs.google.com/spreadsheets/d/1Qe6VRWGxZEfoN-aOh_v9bPKdX_UW0CLk/edit" target="_blank" rel="noreferrer">KPB 2 · Rincian 55 kuitansi untuk empat kegiatan ↗</a>}
+ </div>
+ <details><summary>Alokasi bulanan dan perhitungan</summary>
+ <p>{schedule(monthly)}</p>
+ {lines&&!unmapped.length&&<p>Sisa pagu sebelum UM berjalan {money(total-actual)}</p>}
+ <p>Kas keluar mencakup UM dan KPB yang dibayar. Serapan memakai PJUM yang dilaporkan dan realisasi KPB dibayar sesuai kode. Sisa pagu bukan saldo bank.</p>
+ </details>
  {registerTotal!=null&&registerTotal!==total&&<p role="alert">Pagu register {money(registerTotal)} berbeda dari RAB sebesar {money(Math.abs(registerTotal-total))}.</p>}
  {!lines&&<p role="status">Data transaksi periode ini belum tersedia.</p>}
- {lines&&<div><b>{unmapped.length?'Realisasi terpetakan':'Realisasi'} {money(actual)} · {percent(actual,total)}</b>
- <p>UM cair tanpa PJUM {money(pending)}{!unmapped.length&&<> · Sisa pagu sebelum UM berjalan {money(total-actual)}</>}</p></div>}
- {canSplit&&<a href="https://docs.google.com/spreadsheets/d/1Qe6VRWGxZEfoN-aOh_v9bPKdX_UW0CLk/edit" target="_blank" rel="noreferrer">KPB 2 · Rincian 55 kuitansi untuk empat kegiatan ↗</a>}
- <p>Kas keluar mencakup UM dan KPB yang dibayar. Serapan memakai PJUM yang dilaporkan dan realisasi KPB dibayar sesuai kode. Sisa pagu bukan saldo bank.</p>
  {!!unmapped.length&&<details open><summary>Angka per kegiatan belum lengkap. Periksa kode · {unmapped.length} baris di luar perhitungan</summary>
  {unmapped.map((l,i)=><p key={i}>{l.number} · {l.code||'Tanpa kode'} · {l.activity}</p>)}</details>}
- {groups.map(g=><article key={g.code} style={{borderTop:'1px solid #bad8d3',padding:'14px 0',overflowWrap:'anywhere'}}>
- <strong>{g.code} · {g.name}</strong>
- <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(135px,100%),1fr))',gap:10,margin:'10px 0'}}>
- {['Anggaran','Kas keluar bruto','UM tanpa PJUM','PJUM dilaporkan','KPB dibayar','Total realisasi','Sisa pagu','Serapan'].map((label,i)=><div key={label}><small>{label}</small><b style={{display:'block'}}>{i&&!lines?'—':[money(g.budget),money(g.cash),money(g.pendingUM),money(g.pjum),money(g.kpb),money(g.actual),money(g.budget-g.actual),percent(g.actual,g.budget)][i]}</b></div>)}
- </div>
+ <div className="rab-grid rab-head" aria-hidden="true">{['Kegiatan','Anggaran','Realisasi','UM berjalan','Sisa setelah UM','Serapan'].map(t=><b key={t}>{t}</b>)}</div>
+ {groups.map(g=><article key={g.code}>
+ <div className="rab-grid"><strong>{g.code} · {g.name}</strong>
+ {['Anggaran','Realisasi','UM berjalan','Sisa setelah UM','Serapan'].map((label,i)=><div key={label} style={{color:i===3&&g.actual+g.pendingUM>g.budget?'#983b21':undefined}}>
+ <small>{label}</small><b>{i&&!lines?'—':[money(g.budget),money(g.actual),money(g.pendingUM),money(g.budget-g.actual-g.pendingUM),percent(g.actual,g.budget)][i]}</b>
+ {i===4&&lines&&g.budget>0&&<progress aria-label={'Serapan '+g.code} max={g.budget} value={Math.max(0,Math.min(g.actual,g.budget))}/>}</div>)}</div>
+
  {lines&&<div>{!g.docs.length?'Belum ada dokumen tertaut':g.open?'Masih ada laporan atau pembayaran tertunda':'Realisasi tercatat'}{g.actual>g.budget&&<strong role="alert"> · Melebihi pagu {money(g.actual-g.budget)}</strong>}</div>}
- <details><summary style={{cursor:'pointer',padding:'10px 0'}}>{g.items.length} komponen · {schedule(g.months)}</summary>
+ <details><summary style={{cursor:'pointer',padding:'8px 0'}}>Rincian · {g.items.length} komponen dan {g.docs.length} dokumen</summary>
+ <p>{schedule(g.months)}</p>
+ {lines&&<p>Kas keluar bruto {money(g.cash)} · PJUM dilaporkan {money(g.pjum)} · KPB dibayar {money(g.kpb)} · Sisa pagu sebelum UM {money(g.budget-g.actual)}</p>}
  {g.items.map(r=><div key={r.code} style={{paddingBlock:6}}>{r.code} · {r.name} · <b>{money(r.months.reduce((a,b)=>a+b,0))}</b><br/><small>{schedule(r.months)}</small></div>)}
  {g.docs.map((l,i)=><p key={i}><a href={l.kind==='UM'?'/finance/advances?id='+encodeURIComponent(l.key.slice(3)):'/finance/advances/claims'}>{l.number}</a> · {l.code} · {l.due?'Belum dibayar':l.realized==null?'Belum dilaporkan':money(l.realized)}</p>)}
  </details></article>)}
