@@ -1,5 +1,7 @@
 import {notifyPD} from './fpar-review.mjs';
 import {notifyPayrollSubmission} from './payroll-submission.mjs';
+import {personalFinance} from './personal-finance.mjs';
+import {jpikPic} from './jpik-gci.mjs';
 import {financeScreen} from './finance-screen.mjs';
 import {scanEvidence} from './bank-evidence.mjs';
 import {financeEntry,financeOrigin,financeReferrerPolicy} from './finance-sso.mjs';
@@ -315,6 +317,7 @@ async function route(req,env,ctx){
       if(e instanceof HttpError && e.status===401 && pageRequest)return redirect(env.APP_ORIGIN+'/',{'Set-Cookie':cookie('__Host-yg-finance-return',encodeURIComponent(financeReturnPath(url.pathname+url.search)),600)});
       throw e;
     }
+    if(['/finance/','/finance'].includes(url.pathname)&&req.method==='GET'&&jpikPic(u)&&advanceAccess(u))return personalFinance(env,u);
     if(url.pathname==='/finance/projects'||url.pathname==='/finance/projects/')return financeScreen(req,u,projectCashMenu(req,u));
     if(url.pathname==='/finance/projects/april/cash'&&req.method==='GET'&&financeDashboardAccess(u)&&!url.search)return redirect(env.APP_ORIGIN+'/finance/#kas-proyek-april');
     if(url.pathname==='/finance/projects/april/cash')return financeScreen(req,u,aprilProjectCashRoute(req,env,u));

@@ -7,7 +7,7 @@ import {advanceFilename} from './advance-filename.mjs';
 import {reviewMessageId,queueUmReview,queuePjumSubmissionEmail,queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
 import {advanceDriveStatus,archiveAdvanceFile,syncAdvanceDrive,savePrintWorkbook} from './advance-drive.mjs';
 import {pkuEntries,overlayProjects} from './pku-ledger.mjs';
-import {jpikAccess,jpikId,jpikCash} from './jpik-gci.mjs';
+import {jpikAccess,jpikId,jpikCash,jpikPic} from './jpik-gci.mjs';
 import {advanceProjects,projectSource,projectCommitments,linkAdvanceProject} from './advance-projects.mjs';
 import {fail,now} from './core.mjs';
 import {staffBank} from './payroll-staff-bank.mjs';
@@ -439,7 +439,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   fail(405,'Metode tidak didukung.');
  }
  if(path===prefix+'/api/me'&&req.method==='GET')return json({id:u.id,name:u.name,email:u.email,director:director(u),finance:advanceFinance(u),payroll:manager(u),dashboard:manager(u),recipient:await applicantAccount(env,u)});
- if(path===prefix+'/api/projects'&&req.method==='GET')return json(advanceProjects.filter(p=>p.id!==jpikId||jpikAccess(u)));
+ if(path===prefix+'/api/projects'&&req.method==='GET')return json(advanceProjects.filter(p=>jpikPic(u)?[jpikId,'APRIL'].includes(p.id):p.id!==jpikId||jpikAccess(u)));
  if(path===prefix+'/api/pjum_preview'&&req.method==='POST'){
   const {importPjumExcel}=await import('./pjum-excel.mjs');return json(importPjumExcel(await binary(req)));
  }
@@ -500,7 +500,9 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   })));
  }
  if(path===prefix+'/api/project'&&req.method==='GET'){
-  const url=new URL(req.url),source=await projectSource(env,u,url.searchParams.get('id'));
+  const url=new URL(req.url);
+  if(jpikPic(u)&&![jpikId,'APRIL'].includes(url.searchParams.get('id')))fail(403,'Kas proyek ini tidak tersedia untuk akun Anda.');
+  const source=await projectSource(env,u,url.searchParams.get('id'));
   const records=(await q(env,'SELECT id,status,payload,report FROM yg_advance_requests').all()).results;
   const summary=projectCommitments(source,records,url.searchParams.get('exclude'));
   const {results:reports}=await env.DB.prepare(`SELECT r.document_number AS number,r.actual_amount AS total,r.document_url AS url,r.status,
@@ -516,6 +518,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   const timeline = source.id==='APRIL'&&url.searchParams.get('timeline')==='1'
     ? await loadDayunSchedule().then(schedule=>projectDayunTimeline(schedule,summary)).catch(()=>null)
     : undefined;
+  if(jpikPic(u))return json({...summary,archive:[],timeline,activityReports:[]});
   return json({...summary,...claimData,timeline,activityReports:reports.map(r=>({...r,lines:JSON.parse(r.lines)}))});
  }
  if(path===prefix+'/api'){

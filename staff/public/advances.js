@@ -378,6 +378,7 @@ async function setupProjects(){
  projects=await request('/projects');
  for(const id of ['#project-choice','#overview-project'])$(id).replaceChildren(el('option','Pilih proyek',{value:''}),...projects.map(p=>el('option',p.name+(p.closed?' · ditutup':''),{value:p.id,disabled:id==='#project-choice'&&p.closed})));
  const params=new URLSearchParams(location.search),id=params.get('project');
+ if(['um','pjum'].includes(params.get('list')))showRequestList(params.get('list'));
  const advanceId=params.get('id');
  if(advanceId && /^[a-f0-9-]{36}$/.test(advanceId)){
   current=await request('/'+advanceId);
