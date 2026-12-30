@@ -413,6 +413,13 @@ async function loadBudget(){
  }
  $('#um-form').elements.project.value=activeBudget.name;projectLink(activeBudget);
  $('#activity-choice').replaceChildren(el('option','Pilih kegiatan',{value:''}),...activeBudget.activities.filter(a=>!a.management||a.advanceEligible).map(a=>el('option',a.code+' · '+a.name+' · sisa '+money(a.remaining),{value:a.code,disabled:activeBudget.closed||(a.remaining!==null&&a.remaining<=0)})));
+ if(activeBudget.id==='JPIK-GCI-2027'){
+  for(const key of ['AB','ABC']){
+   const groups=[...key].map(c=>activeBudget.activities.find(a=>a.code==='GCI-'+c));
+   const available=groups.reduce((n,g)=>n+g.remaining,0);
+   $('#activity-choice').append(el('option','Paket '+[...key].join(' + ')+' · sisa '+money(available),{value:'GCI-'+key,disabled:groups.some(g=>g.remaining<=0)}));
+  }
+ }
  $('#budget-info').textContent=activeBudget.unconfigured||activeBudget.missingBudget?'RAB lengkap belum tersedia. Daftar kegiatan mengikuti arsip terdahulu; isi kode untuk kegiatan baru dan lampirkan dasar anggarannya. Pengajuan akan diperiksa Bagian Keuangan.':'Pilih kode kegiatan. Sisa pagu memperhitungkan komitmen lama serta pengajuan baru yang sudah dikirim.';
 }
 async function loadOverview(){
@@ -432,30 +439,42 @@ async function chooseActivity(project,code){
  current=null;dirty=false;render();$('#quick-pjum').hidden=true;$('#project-choice').value=project;await loadBudget();$('#activity-choice').value=code;fillActivity();$('#um-form').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function fillActivity(){
- const code=$('#activity-choice').value,a=activeBudget?.activities.find(x=>x.code===code);if(!a)return;
- if(activeBudget.id==='JPIK-GCI-2027'){
+ const code=$('#activity-choice').value;if(!code||!activeBudget)return;
+ let a=activeBudget.activities.find(x=>x.code===code);
+ const jpik=activeBudget.id==='JPIK-GCI-2027';
+ if(jpik){
+  const selected=[...code.slice(4)].map(c=>'GCI-'+c);
+  const groups=selected.map(k=>activeBudget.activities.find(g=>g.code===k));
+  if(!groups.length||groups.some(g=>!g||g.remaining<=0))return;
   const container=$('#um-items');
-  const others=[...container.children].filter(tr=>{
-   const val=k=>tr.querySelector('[data-key="'+k+'"]').value;
-   return val('activity_code')!==code&&(val('activity_code')||val('description')||Number(val('rate')));
-  });
-  if(others.length){
-   if(!confirm('Satu UM JPIK hanya untuk satu kelompok. Ganti rincian biaya yang terisi dengan kelompok '+code+'?')){
-    $('#activity-choice').value=others[0].querySelector('[data-key="activity_code"]').value;
-    return;
-   }
-   others.forEach(tr=>tr.remove());
+  const value=(tr,k)=>tr.querySelector('[data-key="'+k+'"]').value;
+  const rows=[...container.children];
+  const filled=rows.filter(tr=>value(tr,'description')||Number(value(tr,'rate')));
+  const removed=filled.filter(tr=>!selected.includes(value(tr,'activity_code')));
+  if(removed.length&&!confirm('Ganti pilihan paket? Rincian di luar paket yang dipilih akan dihapus dari formulir ini.')){
+   $('#activity-choice').value='GCI-'+[...new Set(filled.map(tr=>value(tr,'activity_code').slice(4)))].sort().join('');
+   return;
   }
+  for(const tr of rows)if(!filled.includes(tr)||removed.includes(tr))tr.remove();
+  for(const g of groups){
+   if(filled.some(tr=>value(tr,'activity_code')===g.code))continue;
+   if(g.remaining<g.budget)addItem('#um-items',{activity_code:g.code,description:g.name,rate:g.remaining});
+   else for(const line of g.detailLines)addItem('#um-items',{...line,activity_code:g.code});
+  }
+  const sum=k=>groups.reduce((n,g)=>n+(g[k]||0),0);
+  a={detailLines:groups.flatMap(g=>g.detailLines),...Object.fromEntries(['budget','legacyCommitted','pending','disbursed','remaining'].map(k=>[k,sum(k)]))};
+  totals();
  }
+ if(!a)return;
  const f=$('#um-form'),codes=[...$('#um-items').querySelectorAll('[data-key="activity_code"]')];const lines=a.detailLines||[];
- if(lines.length){
+ if(!jpik&&lines.length){
   const blank=Array.from($('#um-items').children).filter(tr=>{
    const val=k=>tr.querySelector('[data-key="'+k+'"]').value;
    return (!val('activity_code')||val('activity_code')===code)&&!val('description')&&!Number(val('rate'));
   });
   const hasItems=codes.some(input=>input.value===code&&!blank.includes(input.closest('tr')));
   if(!hasItems){blank.forEach(tr=>tr.remove());for(const line of lines)addItem('#um-items',{...line,activity_code:code});}
- }else {
+ }else if(!jpik){
  const empty=codes.find(input=>!input.value);if(empty)empty.value=code;else if(!codes.some(input=>input.value===code))addItem('#um-items',{activity_code:code});
  }
  const selected=[...new Set([...$('#um-items').querySelectorAll('[data-key="activity_code"]')].map(input=>input.value).filter(Boolean))];

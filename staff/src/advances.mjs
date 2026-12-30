@@ -6,6 +6,7 @@ import {financeProject,advanceProjectCode,officialAdvanceNumber,lastOriginalAdva
 import {advanceFilename} from './advance-filename.mjs';
 import {reviewMessageId,queueUmReview,queuePjumSubmissionEmail,queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
 import {advanceDriveStatus,archiveAdvanceFile,syncAdvanceDrive,savePrintWorkbook} from './advance-drive.mjs';
+import {pkuEntries,overlayProjects} from './pku-ledger.mjs';
 import {jpikAccess,jpikId,jpikCash} from './jpik-gci.mjs';
 import {advanceProjects,projectSource,projectCommitments,linkAdvanceProject} from './advance-projects.mjs';
 import {fail,now} from './core.mjs';
@@ -396,6 +397,12 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   const source=await projectSource(env,u,jpikId);
   const rows=await q(env,"SELECT id,status,payload,report FROM yg_advance_requests WHERE json_extract(payload,'$.project_id')=?",jpikId).all();
   const ledger=await readIntegratedFinance(env,undefined,{reconcileAdvances:false});
+  const posted=overlayProjects({projects:[],asOf:''},await pkuEntries(env)).projects.find(p=>p.key===jpikId);
+  const base=ledger.projects.find(p=>p.id===jpikId);
+  // Journal and integrated bank amounts are in sen. Both project views display rupiah.
+  const cashIn=((base?.cashIn??0)+(posted?.incoming??0))/100;
+  const cashOut=((base?.cashOut??0)+(posted?.outgoing??0))/100;
+  ledger.projects=[{id:jpikId,cashIn,cashOut,netCash:cashIn-cashOut}];
   const summary=projectCommitments(source,rows.results);
   if(new URL(req.url).searchParams.get('view')==='summary'){
    const cash=ledger.projects.find(p=>p.id===jpikId);

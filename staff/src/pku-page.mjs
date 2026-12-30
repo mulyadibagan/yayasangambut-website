@@ -4,7 +4,8 @@ import {queueEvidence,ticket,verifiedFiles} from './bank-evidence.mjs';
 import {fail,sha} from './core.mjs';
 import {financeProject} from './finance-integration.mjs';
 import {parseMandiriPaste,historyKey} from './finance-bank-import.mjs';
-import {manualPairs,proposal,statementKey,appendRows} from './pku-ledger.mjs';
+import {jpikId} from "./jpik-gci.mjs";
+import {jpikReceipt,manualPairs,proposal,statementKey,appendRows} from './pku-ledger.mjs';
 import {bookInputs} from './finance-journal.mjs';
 import {today} from './payroll-data.mjs';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -34,13 +35,13 @@ export async function pkuPage(req,env,user,owner){
  for(const c of register.claims)if(c.status==='paid'&&c.payment_url&&c.payment_reference?.startsWith('PKU:'))payments.push({
   kind:'KPB',id:c.id,number:c.claim_number,date:c.payment_date,ref:c.payment_reference,amount:c.amount*100,
   project:financeProject(c.allocation.split('·')[0].trim()),url:'/finance/advances/claims/'+c.id+'#rincian',proof:c.payment_url});
- const buckets=new Map(main.closing.projects.map(p=>[financeProject(p.key),p.key]));buckets.set('YG','YG');
+ const buckets=new Map(main.closing.projects.map(p=>[financeProject(p.key),p.key]));buckets.set('YG','YG');buckets.set(jpikId,jpikId);
  const bank=main.rows.map(r=>({...r,project:financeProject(r.project)}));
  const ctx={bank,entries,payments,projects:buckets};
  const approvedPD=owner?(await pdRows(env)).filter(d=>d.approved&&d.signed&&!d.completed):[];
  const eligiblePD=p=>p?.internalTransfer&&p.debit?.startsWith('1102.02 ')?approvedPD.filter(d=>
   d.amount*100===p.amount&&p.date>=new Date(Date.parse(d.approved)+7*3600000).toISOString().slice(0,10)):[];
- const plan=r=>proposal(r,ctx);
+ const plan=async r=>(await jpikReceipt(r,entries))??proposal(r,ctx);
  if(post&&!preview){
   let entry=null;
   if(action==='import'){
@@ -52,7 +53,7 @@ export async function pkuPage(req,env,user,owner){
   }else if(action==='post'){
    const r=rows.find(r=>r.key===form.get('key'));
    const selected=form.get('pair');
-   const p=r&&!r.source&&(selected?manualPairs(r,ctx).find(x=>x.bankId===selected):plan(r));
+   const p=r&&!r.source&&(selected?manualPairs(r,ctx).find(x=>x.bankId===selected):await plan(r));
    if(p?.internalTransfer&&form.get('confirmed')!=='yes')fail(400,'Konfirmasi kedua sisi transfer.');
    const pdId=form.get('pdId');
    const pd=eligiblePD(p).find(d=>d.id===pdId);
@@ -67,6 +68,10 @@ export async function pkuPage(req,env,user,owner){
    if(p.link)r.source=p.link;
    else{
     r.source='JV-PKU-'+(await sha(r.key)).slice(0,24);
+    if(p.kind==='jpik-termin-1'){
+     r.project=p.project;
+     p.url=path+'#'+r.source;
+    }
     entry={...p,source:r.source,postedBy:user.email,postedAt:new Date().toISOString(),cashKey:buckets.get(p.project)};
     if(pd){entry.pdId=pd.id;entry.pdNumber=pd.number;}
     if(p.internalTransfer)entry.reports=[{number:'Mutasi Pekanbaru',url:path+'#'+r.source}];
@@ -92,7 +97,7 @@ export async function pkuPage(req,env,user,owner){
  const proofs=await receiptIndex(env,entries);
  const automatic=await verifiedFiles(env,null,rows).catch(()=>new Map());
  const list=await Promise.all(rows.map(async r=>{
-  const p=!r.source&&plan(r);
+  const p=!r.source&&await plan(r);
   const confirmPair=x=>(eligiblePD(x).length?'<label>Form PD untuk transfer ini<select name="pdId" required><option value="">Pilih setelah memeriksa bukti</option>'+eligiblePD(x).map(d=>'<option value="'+esc(d.id)+'">'+esc(d.number)+'</option>').join('')+'<option value="other">Transfer lain</option></select></label>':'')+'<label><input required type="checkbox" name="confirmed" value="yes"> Saya sudah memeriksa Bintaro '+esc(x.bankId)+' · '+esc(x.bankReference)+' · '+esc(x.bankDescription||'')+' dan Pekanbaru. Ini transfer internal.</label>';
   const pairs=!p&&!r.source&&owner&&!preview?await Promise.all(manualPairs(r,ctx).map(async x=>start+hidden('key',r.key)+hidden('pair',x.bankId)+hidden('digest',await sha(JSON.stringify(x)))+confirmPair(x)+'<button name="action" value="post">'+esc(x.stage)+' · pasangkan dan bukukan</button></form>')):[];
   const file=automatic.get('PKU:'+r.key);

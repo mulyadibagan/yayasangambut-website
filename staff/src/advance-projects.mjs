@@ -110,9 +110,14 @@ export async function linkAdvanceProject(env,u,data){
  if(source.unconfigured){data.allocations=[];return data;}
  if(source.id===jpikId){
   if(!jpikPic(u))fail(403,'Pengajuan JPIK GCI dilakukan oleh Zamharir.');
-  if(new Set(data.items.map(i=>i.activity_code)).size!==1)fail(400,'Gunakan satu kelompok JPIK GCI per UM.');
-  const group=source.activities.find(a=>a.code===data.items[0]?.activity_code);
-  if(group&&data.items.reduce((s,i)=>s+i.subtotal,0)>group.budget)fail(400,'Nilai melampaui pagu kelompok JPIK GCI.');
+  const selected=[...new Set(data.items.map(i=>i.activity_code))].sort();
+  if(!['GCI-A','GCI-B','GCI-C','GCI-A,GCI-B','GCI-A,GCI-B,GCI-C'].includes(selected.join(',')))
+   fail(400,'Pilih A, B, C, A + B atau A + B + C.');
+  for(const code of selected){
+   const group=source.activities.find(a=>a.code===code);
+   if(!group||data.items.filter(i=>i.activity_code===code).reduce((s,i)=>s+i.subtotal,0)>group.budget)
+    fail(400,'Nilai melampaui pagu '+code+'.');
+  }
  }
  const amounts=new Map();for(const item of data.items){if(!item.activity_code)fail(400,'Pilih kode kegiatan untuk setiap baris biaya.');amounts.set(item.activity_code,(amounts.get(item.activity_code)||0)+item.subtotal);}
  data.allocations=[...amounts].map(([code,amount])=>{

@@ -29,3 +29,16 @@ test('JPIK GCI: one master, three ceilings, no advances created',async()=>{
   assert.equal(l.durationUnit,'hari');
  }
 });
+
+test('combined choices keep the original ceilings and allocation codes',async()=>{
+ const item=(code,subtotal)=>({activity_code:'GCI-'+code,subtotal});
+ const link=items=>linkAdvanceProject({},pic,{project_id:jpikId,items});
+ const a=item('A',5000000),b=item('B',50000000),c=item('C',1000000);
+ for(const items of [[a,b],[a,b,c]]){
+  const data=await link(items);
+  assert.deepEqual(data.allocations.map(r=>r.code),items.map(r=>r.activity_code));
+  assert.ok(data.allocations.every(r=>r.budget===r.amount));
+ }
+ await assert.rejects(link([a,c]));
+ await assert.rejects(link([a,b,item('A',1)]));
+});

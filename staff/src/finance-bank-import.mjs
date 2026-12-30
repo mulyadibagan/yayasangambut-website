@@ -22,6 +22,7 @@ import {sheetReport} from './finance-sheet.mjs';
 import {disbursement,reconcileSplit,payoutSummary} from './disbursement.mjs';
 import {bankIdentity} from './finance-monthly-sources.mjs';
 import {financeProject} from './finance-integration.mjs';
+import {jpikId,jpikName} from './jpik-gci.mjs';
 import {statementKey,pkuEntries,overlayProjects,businessDelta} from './pku-ledger.mjs';
 import {projectRegister} from './project-register.mjs';
 import {financeCashConsistency} from './finance-cash-consistency.mjs';
@@ -418,7 +419,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const latest=second.at(-1);
   const combinedBank=latest?(cents(closing.bankClosing)+cents(latest.balance))/100:closing.bankClosing;
   const pkuInfo={balance:latest?.balance??0,count:second.length,date:latest?.date,
-   pending:second.filter(r=>!r.source).length,projectDelta:pk.filter(e=>e.posted&&e.cashKey!=='YG'&&!e.internalTransfer).reduce((sum,e)=>sum-e.amount,0)};
+   pending:second.filter(r=>!r.source).length,projectDelta:businessDelta(pk.filter(e=>e.cashKey!=='YG'&&!e.internalTransfer))};
   let audit=null;
   let evidenceCounts=null,reviewIndex=null;
   const extraSaving=[];
@@ -445,10 +446,13 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   }
   const adj=key=>businessDelta(pk,key)/100;
  const funds=dayunFunds(history);
+ const displayProjects=[...closing.projects];
+ if(pk.some(e=>e.posted&&e.cashKey===jpikId)&&!displayProjects.some(p=>p.key===jpikId))
+  displayProjects.push({key:jpikId,name:jpikName,balance:0});
   return response({to:history.to,closing:{
    allocationReady:!!live,combinedBank,pekanbaruDate:pkuInfo.date,pekanbaruBalance:pkuInfo.balance,pekanbaruCount:pkuInfo.count,pekanbaruPending:pkuInfo.pending,...(detail?{audit,extraSaving,evidenceCounts,reviewIndex}:{}),
    ...(detail?{payroll,entries:closing.entries.map(({index,date,description,reference,debit,credit,balance,allocations,bankAllocations})=>({index,date,description,reference,debit,credit,balance,allocations,bankAllocations}))}:{}),
-   canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash+pkuInfo.projectDelta/100,transactionCount:closing.transactionCount,projects:closing.projects.map(p=>({...p,balance:p.balance+adj(p.key),...(p.key==='APRIL'?{fundAdvance:funds.advance/100,fundReview:funds.review}:{}),...(p.key==='SPMCLS'?{bookedAdvance:spmManagementStatus(history).remaining}:{}),name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
+   canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash+pkuInfo.projectDelta/100,transactionCount:closing.transactionCount,projects:displayProjects.map(p=>({...p,balance:p.balance+adj(p.key),...(p.key==='APRIL'?{fundAdvance:funds.advance/100,fundReview:funds.review}:{}),...(p.key==='SPMCLS'?{bookedAdvance:spmManagementStatus(history).remaining}:{}),name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
  }
  if(req.method!=='POST')fail(405,'Metode tidak didukung.');
  if(req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
