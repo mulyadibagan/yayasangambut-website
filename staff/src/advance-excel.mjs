@@ -23,17 +23,31 @@ export function advanceExcel(template,request,signatures={}){
  }
  n++;row(n,[cell('B'+n,'TOTAL PENGAJUAN UANG MUKA',67),cell('J'+n,total,49,'SUM('+subtotalRows.map(r=>'J'+r).join(',')+')')],28);merges.push('B'+n+':I'+n);
  if(total!==request.total)throw Error('Total UM tidak sesuai rincian tersimpan.');
- const event=action=>request.events?.filter(e=>e.action===action).at(-1),checked=event('check'),approved=event('approve'),submitted=event('submit');
+ const events=request.events||[];
+ const latest=action=>events.filter(e=>e.action===action).at(-1);
+ const match=(action,email,after=0)=>{
+  const e=latest(action);
+  return e&&email&&e.actor_email?.toLowerCase()===email.toLowerCase()&&e.version>after&&e.version<=request.version&&
+   Number.isFinite(Date.parse(e.created_at))&&!events.some(x=>['return','cancel'].includes(x.action)&&x.version>e.version)?e:null;
+ };
+ const submitted=['draft','returned','cancelled'].includes(request.status)?null:match('submit',request.creator_email);
+ const signed=!!submitted;
+ const checked=signed&&request.status!=='submitted'?match('check','rienaprasiddha@yayasangambut.org',submitted.version):null;
+ const approved=checked&&request.status!=='checked'?match('approve','mulyadi@yayasangambut.org',checked.version):null;
  n+=2;row(n,[cell('B'+n,'Diajukan oleh,',19),cell('C'+n,'Diperiksa oleh,',19),cell('E'+n,'Disetujui oleh,',20)]);merges.push('C'+n+':D'+n,'E'+n+':J'+n);
- const signed=submitted?.actor_email && submitted.actor_email.toLowerCase()===request.creator_email.toLowerCase() && !['draft','returned','cancelled'].includes(request.status) && !(request.events||[]).some(e=>e.action==='return'&&e.version>submitted.version);
  const signatureRow=n;
- if(signed&&signatures.applicant){
-  for(let offset=1;offset<=4;offset++)row(n+offset,[],22);
- }else if(signed){
-  row(n+1,[cell('B'+(n+1),'Ditandatangani secara elektronik oleh',19)]);
-  row(n+2,[cell('B'+(n+2),request.creator_name,19)]);
-  row(n+3,[cell('B'+(n+3),submitted.actor_email,19)]);
-  row(n+4,[cell('B'+(n+4),new Intl.DateTimeFormat('id-ID',{dateStyle:'medium',timeStyle:'medium',timeZone:'Asia/Jakarta'}).format(new Date(submitted.created_at))+' WIB · v'+submitted.version,19)]);
+ const stamp=(e,image,label)=>{
+  if(!e)return ['Belum ada rekam elektronik'];
+  if(image)return [];
+  const time=new Intl.DateTimeFormat('id-ID',{dateStyle:'medium',timeStyle:'medium',timeZone:'Asia/Jakarta'}).format(new Date(e.created_at));
+  const [account,domain]=e.actor_email.split('@');
+  return [label,account,'@'+domain,time+' WIB · v'+e.version];
+ };
+ const stamps=[stamp(submitted,signatures.applicant,'Ditandatangani secara elektronik oleh'),stamp(checked,null,'Diperiksa secara elektronik'),stamp(approved,signatures.approver,'Disetujui secara elektronik')];
+ for(let i=0;i<4;i++){
+  const r=n+i+1;
+  row(r,['B','C','E'].map((col,j)=>cell(col+r,stamps[j][i]||'',19)),32);
+  merges.push('C'+r+':D'+r,'E'+r+':J'+r);
  }
  n+=5;row(n,[cell('B'+n,'Nama: '+request.creator_name,19),cell('C'+n,'Nama: Riena Rachmatillah',18),cell('E'+n,'Nama: Mulyadi',6)],30);merges.push('C'+n+':D'+n,'E'+n+':J'+n);
  n++;row(n,[cell('B'+n,'Posisi: '+(request.creator_email.startsWith('mulyadi@')?'Direktur':request.creator_email.startsWith('riena')?'Finance':'Staf'),19),cell('C'+n,'Posisi: Finance',18),cell('E'+n,'Posisi: Direktur',6)]);merges.push('C'+n+':D'+n,'E'+n+':J'+n);

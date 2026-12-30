@@ -21,4 +21,15 @@ test('submitted director image occupies signature space, preserves letterhead, a
  assert.match(strFromU8(out['xl/drawings/_rels/drawing1.xml.rels']),/um-signature-0.png/);
  assert.doesNotMatch(strFromU8(out['xl/worksheets/sheet1.xml']),/Ditandatangani secara elektronik oleh/);
  for(const status of ['draft','returned','cancelled'])assert.ok(!unzipSync(advanceExcel(template,{...input,status},{applicant:png}))['xl/media/um-signature-0.png']);
+
+ const check={action:'check',actor_email:'rienaprasiddha@yayasangambut.org',version:3,created_at:'2026-11-23T11:00:00Z'};
+ const approve={...check,action:'approve',actor_email:input.creator_email,version:4};
+ const render=events=>unzipSync(advanceExcel(template,{...input,status:'approved',version:6,events:[...input.events,...events]},{approver:png}));
+ const sheet=events=>strFromU8(render(events)['xl/worksheets/sheet1.xml']);
+ assert.match(sheet([check,approve]),/Diperiksa secara elektronik/);
+ assert.ok(render([check,approve])['xl/media/um-signature-0.png']);
+ for(const events of [[approve],[{...check,actor_email:input.creator_email},approve],[check,approve,{action:'return',version:5},{...input.events[0],version:6}]]){
+  assert.doesNotMatch(sheet(events),/Diperiksa secara elektronik/);
+  assert.ok(!render(events)['xl/media/um-signature-0.png']);
+ }
 });
