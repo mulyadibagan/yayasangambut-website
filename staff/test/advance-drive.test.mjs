@@ -37,3 +37,26 @@ test('Google print snapshots are reused by version without changing the UM',asyn
  assert.equal(db.prepare('SELECT version FROM yg_advance_requests').get().version,1);
  assert.equal(objects.size,2);
 });
+test('Official UM keeps the exact download name and updates one reserved ID on resubmission',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE yg_advance_requests(id TEXT PRIMARY KEY);CREATE TABLE yg_advance_files(id TEXT PRIMARY KEY,storage_key TEXT,size INTEGER,filename TEXT);INSERT INTO yg_advance_requests VALUES('r');INSERT INTO yg_advance_files VALUES('f','advance-print/r/submitted-2.xlsx',3,'UM_01_YG_12_2026.xlsx');");
+ db.exec(readFileSync(new URL('../migrations/0048_advance_drive.sql',import.meta.url),'utf8'));
+ const file={...db.prepare('SELECT * FROM yg_advance_files').get(),request_id:'r',purpose:'um',mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+ const env={FINANCE_DRIVE_FOLDER_ID:'root',DB:{prepare(sql){return {bind(...a){return {first:()=>db.prepare(sql).get(...a),run:()=>db.prepare(sql).run(...a)};}};}},MEDIA:{get:key=>new Response(key.endsWith('2.xlsx')?'one':'two')}};
+ let meta,requests=[];
+ const deps={driveAccess:async()=>({access:'test'}),validFolder:async()=>{},fetch:async()=>meta?Response.json(meta,{headers:{etag:'rev'}}):new Response(null,{status:404}),google:async(_,path,options)=>{
+  if(path.includes('generateIds'))return {ids:['fixed-drive-id']};
+  const data=JSON.parse((await options.body.text()).split('\r\n')[3]);
+  assert.equal(data.name,file.filename);
+  if(meta){assert.match(path,/files\/fixed-drive-id\?/);assert.equal(options.headers['If-Match'],'rev');}
+  requests.push(options.method);
+  meta={...meta,...data,webViewLink:'https://drive.google.com/file/d/fixed-drive-id/view',size:3,md5Checksum:createHash('md5').update(meta?'two':'one').digest('hex')};
+ }};
+ assert.equal((await archiveAdvanceFile(env,file,deps)).status,'archived');
+ const next={...file,storage_key:'advance-print/r/submitted-5.xlsx'};
+ assert.equal((await archiveAdvanceFile(env,next,{...deps,previous:file})).status,'archived');
+ assert.equal((await archiveAdvanceFile(env,next,deps)).status,'archived');
+ meta.md5Checksum='edited';
+ assert.equal((await archiveAdvanceFile(env,next,{...deps,previous:next})).status,'error');
+ assert.deepEqual(requests,['POST','PATCH']);
+});

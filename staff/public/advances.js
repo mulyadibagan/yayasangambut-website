@@ -359,6 +359,7 @@ function openPrintDocument(kind){
   notice('Menyiapkan Excel '+label+' di Google Drive…');
   try{
    const result=await request('/'+current.id+'/print_sheet','POST',{kind,version:current.version});
+   if(result.preview){tab.location.replace(result.preview);notice('Pratinjau UM dibuka tanpa membuat arsip baru.');return;}
    tab.location.replace(googleWorkbookUrl(result.url));
    notice('Excel '+label+' dibuka di Google Spreadsheet.');
   }catch(error){tab.close();throw error;}

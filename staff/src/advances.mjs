@@ -150,6 +150,40 @@ async function advanceNumberAllocation(env,row,data,at){
  return {projectId:data.project_id,floor,suffix:'/'+code+'/'+period[1]+'/'+period[0]};
 }
 const workbookMime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+// Only submissions made with this archive policy are retried automatically.
+async function officialWorkbook(env,row,submission){
+ const record=await numberedAdvance(env,row);
+ if(!record.document_number||row.legacy_id||['draft','returned','cancelled'].includes(row.status))return null;
+ const existing=await q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND purpose='um' AND mime=? ORDER BY created_at DESC",row.id,workbookMime).all();
+ const previous=existing.results[0];
+ if(!submission)return previous;
+ if(existing.results.length>1||previous&&!previous.storage_key.startsWith('advance-print/'))return null;
+ if(previous?.storage_key==='advance-print/'+row.id+'/submitted-'+submission+'.xlsx')return previous;
+ const book=await generatedUmWorkbook(env,row);
+ const file=await savePrintWorkbook(env,row,{email:row.creator_email},book,workbookMime,submission,previous);
+ if(previous){
+  const result=await archiveAdvanceFile(env,file,{previous});
+  if(!result.url)return null;
+ }
+ return file;
+}
+export async function syncOfficialUm(env,id=null){
+ if(!env.FINANCE_DRIVE_FOLDER_ID||!env.MEDIA)return;
+ const rows=await q(env,`SELECT r.*,e.version AS submission FROM yg_advance_requests r JOIN yg_advance_events e ON e.request_id=r.id
+ WHERE e.action='submit' AND json_extract(e.snapshot,'$.archiveUm')=1
+ AND e.version=(SELECT max(version) FROM yg_advance_events WHERE request_id=r.id AND action='submit')
+ AND r.status NOT IN ('draft','returned','cancelled') AND r.legacy_id IS NULL
+ AND NOT EXISTS(SELECT 1 FROM yg_advance_files f WHERE f.request_id=r.id AND f.purpose='um' AND
+ (f.storage_key='advance-print/'||r.id||'/submitted-'||e.version||'.xlsx' OR (f.mime=? AND f.storage_key NOT LIKE 'advance-print/%')))
+ AND NOT EXISTS(SELECT 1 FROM yg_advance_drive d WHERE d.request_id=r.id AND d.retry_at>?)
+ `+(id?' AND r.id=?':'')+' ORDER BY e.created_at LIMIT 3',workbookMime,Date.now(),...(id?[id]:[])).all();
+ for(const row of rows.results){
+  try{
+   const file=await officialWorkbook(env,row,row.submission);
+   if(file)await syncAdvanceDrive(env,row.id);
+  }catch{console.warn('Retry arsip UM',row.id);}
+ }
+}
 async function generatedUmWorkbook(env,row){
   const template=await env.ASSETS.fetch(new Request(env.APP_ORIGIN+'/um-template-yg.xlsx'));
   if(!template.ok)fail(503,'Template Excel UM belum tersedia.');
@@ -567,7 +601,11 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   if(version!==row.version)fail(409,'Pengajuan berubah. Muat ulang.');
   if(!['um','pjum'].includes(kind))fail(400,'Pilih dokumen UM atau PJUM.');
   let file=await q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND purpose=? AND mime=? AND storage_key NOT LIKE 'advance-print/%' ORDER BY created_at DESC,id DESC LIMIT 1",id,kind,workbookMime).first();
-  if(!file&&kind==='um'&&!row.legacy_id)file=await savePrintWorkbook(env,row,u,await generatedUmWorkbook(env,row),workbookMime);
+  if(!file&&kind==='um'&&!row.legacy_id){
+   const event=await q(env,"SELECT version,snapshot FROM yg_advance_events WHERE request_id=? AND action='submit' ORDER BY version DESC LIMIT 1",id).first();
+   file=await officialWorkbook(env,row,event&&JSON.parse(event.snapshot).archiveUm?event.version:null);
+   if(!file)return json({preview:'/finance/advances/api/'+id+'/excel?view=sheet'});
+  }
   if(!file)fail(404,'File Excel untuk dicetak belum tersedia.');
   const archived=await q(env,"SELECT web_url FROM yg_advance_drive WHERE file_id=? AND status='archived'",file.id).first();
   const result=archived?{url:archived.web_url}:await archiveAdvanceFile(env,file);
@@ -713,7 +751,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
  if(action==='submit'&&JSON.parse(row.payload).project_id){
   const data=await linkAdvanceProject(env,u,JSON.parse(row.payload));
   allocation=await advanceNumberAllocation(env,row,data,now());
-  changes.payload=JSON.stringify(data);snapshot.allocations=data.allocations;
+  changes.payload=JSON.stringify(data);snapshot.allocations=data.allocations;snapshot.archiveUm=true;
  }
  if(['return','report_return'].includes(action))changes.note=string(body.note,4000);
  else if(['check','approve','report_check','report_approve'].includes(action))changes.note=string(body.note||'',4000,false);
@@ -770,6 +808,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   await proof(env,id,'settlement');if(amount(body.amount)!==Math.abs(row.total-row.actual))fail(400,'Nominal penyelesaian harus sama dengan selisih UM dan realisasi.');const settledDate=date(body.date);if(settledDate>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}))fail(400,'Tanggal penyelesaian tidak boleh di masa depan.');changes.settlement_reference=string(body.reference,160);Object.assign(snapshot,{amount:body.amount,date:settledDate,reference:changes.settlement_reference,direction:row.total>row.actual?'refund':'reimbursement'});
  }
  let updated=await mutate(env,row,u,action,changes,{...snapshot,note:changes.note||''},allocation);
+ if(action==='submit'&&snapshot.archiveUm&&ctx)ctx.waitUntil(syncOfficialUm(env,id).catch(()=>console.warn('Retry arsip UM',id)));
  if(action==='report_approve'&&updated.status==='settlement'){
   await settleApprovedReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results,updated.id);
   updated=await read(env,row.id);
