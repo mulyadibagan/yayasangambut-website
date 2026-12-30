@@ -69,13 +69,6 @@ export function useProjectCash(selection:ReactNode,april:boolean){
 }
 type State=ReturnType<typeof useProjectCash>;
 
-function Lines({rows}:{rows:Entry[]}){
- return <div className="cash-lines">{rows.map((r,i)=><div key={r.id+":"+i}>
-  <span>{date(r.date)} · {r.kind}<br/>{r.description}
-   {r.links.map(link=><a key={link.url} href={link.url} target="_blank" rel="noreferrer"> {link.label} ↗</a>)}</span>
-  <b>{money(r.amount)}</b>
- </div>)}</div>;
-}
 
 // The historical worksheets come from the private dashboard. Keep differing balances visible.
 function useArchiveBalance({root,project,name}:State){
@@ -104,7 +97,7 @@ function useArchiveBalance({root,project,name}:State){
  },[root,project,name]);
 }
 
-export function ProjectCash({state}:{state:State}){
+export function ProjectCash({state,pane=0}:{state:State;pane?:number}){
  useArchiveBalance(state);
  const {project:p,asOf,name,error}=state;
  const [archive,setArchive]=useState(false);
@@ -151,20 +144,24 @@ export function ProjectCash({state}:{state:State}){
   .yg-cash-view .cash-register[data-project="APRIL"] .yg-activity{border:0;padding:0}
   @media(max-width:600px){.yg-cash-view .cash-register .yg-print button{flex:1 1 100%}}
   `}</style>
-  <div className="cash-title yg-balance"><div><h3>{name}{isProjectClosed(p)&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>{p.fundingPosition?'Posisi bersih setelah talangan':'Saldo proyek'}</small><strong>{money(projectBalance(p))}</strong></div></div>
+  <div className="cash-title yg-balance"><div><h3>{name.replace(/\s*·\s*Ditutup$/i,'')}{isProjectClosed(p)&&<em>Ditutup</em>}</h3>Per {date(asOf)}</div><div><small>{p.fundingPosition?'Posisi bersih setelah talangan':'Saldo proyek'}</small><strong>{money(projectBalance(p))}</strong></div></div>
   {error&&<p role="alert">Pembaruan tertunda. Angka terakhir yang berhasil dimuat masih ditampilkan.</p>}
-  {p.key==='APRIL'?<div className="cash-metrics yg-totals"><div>Dana masuk<b>{money(p.incoming)}</b></div><div>Dana keluar<b>{money(p.outgoing)}</b></div><div>Mutasi<b>{p.rows.length}</b></div></div>:<details><summary>Pergerakan kas · {p.rows.length} mutasi</summary><div className="cash-metrics yg-totals">{metrics.map(([label,n])=><div key={label}>{label}<b>{money(n)}</b></div>)}</div></details>}
+<div className="cash-metrics yg-totals"><div>Dana masuk<b>{money(p.incoming)}</b></div><div>Dana keluar<b>{money(p.outgoing)}</b></div><div>Mutasi<b>{p.rows.length}</b></div></div>
+  {pane===0&&<>
   <section aria-label="Posisi dana dan talangan" style={{borderBlock:'1px solid #ceded7',paddingBlock:12,marginBlock:12}}>
+   {(p.funds||outstanding>0)&&<>
    <h4>Kas tersedia dan talangan</h4>
    <div className="cash-metrics yg-totals">
     {p.funds&&<><div>Dana jasa<b>{money(p.funds.services)}</b></div><div>Dana kegiatan tersedia<b>{money(Math.max(0,p.funds.activities))}</b></div></>}
     <div>Talangan Saving Umum YG<b>{money(outstanding)}</b></div>
     {!p.funds&&<div>Kas tersedia setelah talangan<b>{money(p.balance+support)}</b></div>}
    </div>
+   </>}
    {p.funds?.review&&<p role="alert">Periksa klasifikasi mutasi APRIL sebelum memakai saldo per dana.</p>}
    {p.key==='APRIL'&&p.funds&&supportCheck!==true&&<p role="alert">Periksa kesesuaian riwayat talangan dengan register.</p>}
-   {p.key==='APRIL'&&issues.length>0&&<p role="alert">{issues.length} register perlu diperiksa di kontrol proyek.</p>}
-   {p.key==='APRIL'?<details className="yg-tools"><summary>Riwayat talangan, pembukuan dan ekspor</summary>
+   {issues.length>0&&<p role="alert">{issues.length} register perlu diperiksa di kontrol proyek.</p>}
+   <details className="yg-tools"><summary>Riwayat talangan, pembukuan dan ekspor</summary>
+    {p.key!=='APRIL'&&metrics.filter(([,n],i)=>i!==1&&i!==2&&n!==0).map(([label,n])=><p key={label}>{label} · {money(n)}</p>)}
     {p.funds&&<p>Saldo kegiatan sebelum talangan {money(p.funds.activities)}. Talangan tidak mengubah saldo bank.</p>}
     {p.fundHistory?.map(e=><p key={e.source}>{date(e.date)} · {e.stage} · {money(e.amount)}</p>)}
        <nav aria-label="Pembukuan proyek" style={{display:'flex',flexWrap:'wrap',gap:14}}>
@@ -181,29 +178,20 @@ export function ProjectCash({state}:{state:State}){
    <button type="button" disabled={error||!!issues.length||new Set(portfolio.map(x=>x.key)).size!==portfolio.length} onClick={()=>previewReport('portfolio',portfolio,asOf)}>Cetak kas seluruh proyek</button>
   </details>
     <a href="/finance/bank">Buka register bank ↗</a>
-   </details>:<>
-   {p.funds&&<div>
-    <p>Saldo kegiatan sebelum talangan <b>{money(p.funds.activities)}</b> · Saldo proyek <b>{money(p.balance)}</b></p>
-    <p>Saldo proyek sudah mencakup posisi dana kegiatan dan jasa. Talangan Saving Umum YG tidak mengubah saldo bank dan tidak dikurangkan lagi.</p>
-    {supportCheck===true&&!error?<p>Saldo register dan riwayat talangan cocok.</p>:supportCheck===false?<p role="alert">Periksa saldo per dana, nomor jurnal internal dan pengembalian talangan.</p>:<p>Riwayat talangan belum dapat dicocokkan dengan saldo register terkini.</p>}
-   </div>}
-   {!!p.fundHistory?.length&&<details><summary>Riwayat talangan dan pengembalian</summary>
-    {p.fundHistory.map(e=><p key={e.source}>{date(e.date)} · {e.stage} · {money(e.amount)}</p>)}</details>}
-   <nav aria-label="Pembukuan proyek" style={{display:'flex',flexWrap:'wrap',gap:14}}>
-    <a href={'/finance/advances?project='+code}>UM dan PJUM</a>
-    <a href={'/finance/journal?view=jurnal&proyek='+code}>Jurnal proyek</a>
-    <a href={'/finance/journal?view=buku-besar&proyek='+code}>Buku besar</a>
-    <a href="/finance/closing-2026#rincian-general">Saving umum</a>
-   </nav>
-   </>}
+   </details>
   </section>
+  </>}
   {invalid&&<p role="alert">Periksa nominal, posisi bersih dan referensi register.</p>}
   {repeated.length>0&&<p role="alert">Periksa referensi berulang atau pembagian alokasi · {repeated.join(', ')}</p>}
   {mismatch&&<p role="alert">Jumlah rincian masuk atau keluar berbeda dari total register.</p>}
   {!!p.funds?.pending&&<p role="alert">Ada alokasi dana yang belum final.</p>}
   {difference!==0&&<p role="alert">Selisih antara perhitungan mutasi dan saldo register {money(difference)}. Periksa Lembar Kas.</p>}
   {!p.matched&&<p role="alert">Total alokasi transaksi berbeda dari register. Periksa pembagian mutasi di Lembar Kas.</p>}
+  {pane===2&&<MovementList project={p} stale={error}/>}
+  {(pane===1||p.key==='APRIL')&&<>
   <ActivityPanel project={p} asOf={asOf} stale={error} funding={fundingBasis(p.key,receipts,asOf,ready&&p.matched)}/>
+  </>}
+  {pane===0&&<>
   {p.key!=='APRIL'&&receipts.length>0&&<details>
    <summary>Penerimaan proyek · {receipts.length} · {money(received)}</summary>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(210px,100%),1fr))',gap:10}}>
@@ -226,42 +214,52 @@ export function ProjectCash({state}:{state:State}){
    <div>Talangan Saving Umum belum kembali<b>{money(p.fundingPosition.outstanding)}</b></div>
    <div>Posisi bersih setelah talangan<b>{money(p.fundingPosition.net)}</b></div>
   </div></details>}
-  {p.key!=='APRIL'&&<>
-  <details><summary>Kontrol seluruh proyek · {issues.length} register perlu diperiksa</summary>
-   {portfolio.map(x=><p key={x.key}><b>{x.key}</b>{isProjectClosed(x)&&<em>Ditutup</em>} · Saldo register {money(x.balance)}{x.fundingPosition&&<> · Posisi bersih {money(projectBalance(x))}</>} · {cashControl(x).ready?'Rincian cocok':'Periksa rincian'} · <a href={'/finance/journal?view=buku-besar&proyek='+ledgerProjectCode(x.key)}>Buku besar</a></p>)}
-   <button type="button" disabled={error||!!issues.length||new Set(portfolio.map(x=>x.key)).size!==portfolio.length} onClick={exportAll}>Ekspor kas seluruh proyek (CSV)</button>
-   <button type="button" disabled={error||!!issues.length||new Set(portfolio.map(x=>x.key)).size!==portfolio.length} onClick={()=>previewReport('portfolio',portfolio,asOf)}>Cetak kas seluruh proyek</button>
-  </details>
-  <details><summary>Laporan mutasi proyek</summary>
-   <button type="button" disabled={!ready||error} onClick={download}>Ekspor CSV</button>
-   <button type="button" disabled={!ready||error} onClick={()=>previewReport('cash',p,asOf)}>Cetak / PDF</button>
-  </details>
-
-  {incoming.length>receipts.length&&<details><summary>{'Pengembalian dan kredit lain'} · {incoming.length-receipts.length} transaksi</summary>
-  {!incoming.length&&<p>Belum ada dana masuk pada periode ini.</p>}
-  {Array.from(new Set(incoming.map(r=>r.kind))).filter(kind=>kind!=='Penerimaan proyek').map(kind=>{
-   const group=incoming.filter(r=>r.kind===kind);
-   return group.length?<details key={kind}>
-    <summary>{kind} · {group.length} transaksi · {money(group.reduce((n,r)=>n+r.amount,0))}</summary>
-    <Lines rows={group}/>
-   </details>:null;
-  })}
-  </details>}
-  {!state.mutations&&<details><summary>Seluruh mutasi · {p.rows.length} transaksi</summary><Lines rows={p.rows}/></details>}
-  <div className="cash-links"><a href="/finance/bank">Lembar Kas ↗</a>
-   {p.key!=='ARC3'&&<button type="button" aria-expanded={archive} onClick={()=>setArchive(!archive)}>{archive?'Tutup arsip':'Arsip dan rencana kerja'}</button>}
-  </div>
   </>}
-  {archive&&<p>{p.managementBudget?'Arsip dan rencana kerja · Untuk total alokasi dan sisa pagu manajemen terkini, gunakan angka pada Lembar Kas di atas.':'Arsip historis · Gunakan proyeksi UM dan talangan pada register di atas.'}</p>}
+  {pane===3&&<>
+   {p.key!=='ARC3'&&<button className="yg-tools" type="button" aria-expanded={archive} onClick={()=>setArchive(!archive)}>{archive?'Tutup arsip':'Arsip dan rencana kerja'}</button>}
+  </>}
+  {pane===3&&archive&&<p>{p.managementBudget?'Arsip dan rencana kerja · Untuk total alokasi dan sisa pagu manajemen terkini, gunakan angka pada Lembar Kas di atas.':'Arsip historis · Gunakan proyeksi UM dan talangan pada register di atas.'}</p>}
  </section>;
 }
 
-export function CurrentMovements({state}:{state:State}){
- const p=state.project;
- if(!p||!state.mutations)return null;
- return <section className="cash-register"><h3>Mutasi Lembar Kas · {p.rows.length} transaksi</h3>
-  <Lines rows={p.rows}/><p>Saldo register per {date(state.asOf)} <b>{money(p.balance)}</b></p>
-  <h4>Arsip dan bukti sebelumnya</h4></section>;
+function uniqueLinks(row:Entry){
+ const seen=new Set<string>();
+ return row.links.filter(link=>{
+  const id=link.url?.match(/^https:\/\/(?:drive|docs)\.google\.com\/(?:file|spreadsheets|document)\/d\/([\w-]+)/)?.[1]||link.url;
+  if(!id||seen.has(id))return false;
+  seen.add(id);return true;
+ });
+}
+function MovementList({project,stale}:{project:Project;stale:boolean}){
+ const [query,setQuery]=useState(''),[proof,setProof]=useState(''),[flow,setFlow]=useState('');
+ const all=project.rows.map(r=>({...r,links:uniqueLinks(r)}));
+ const rows=all.filter(r=>(!proof||(proof==='yes')===!!r.links.length)&&(!flow||(flow==='in'?r.amount>0:r.amount<0))&&
+ [r.description,r.kind,r.id,r.date,...r.links.map(l=>l.label)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+ .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+ return <section className="yg-mov" aria-label="Mutasi dan bukti">
+ <style>{`
+ .yg-mov{margin-top:18px;container-type:inline-size}
+ .yg-mov .filters{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+ .yg-mov .filters>*{flex:1 1 160px;min-width:0;min-height:42px;border:1px solid #c2d7d1;border-radius:9px;padding:8px;color:#184b41;background:white}
+ .yg-mov article{display:grid;grid-template-columns:108px 1fr auto;gap:8px;padding:14px 0;border-top:1px solid #dce8e3;align-items:start}
+ .yg-mov article a{display:inline-block;padding:6px 9px;background:#edf7f4;border-radius:7px;margin:5px 6px 0 0;overflow-wrap:anywhere;max-width:100%;color:#125b50}
+ .yg-mov article b{white-space:nowrap}
+ @container(max-width:650px){.yg-mov article{grid-template-columns:1fr auto}.yg-mov article div{grid-column:1/-1;grid-row:2}}
+ `}</style>
+ <h3>Mutasi dan bukti</h3>
+ <div className="filters">
+ <input type="search" aria-label="Cari mutasi proyek" placeholder="Cari transaksi atau bukti" value={query} onChange={e=>setQuery(e.target.value)}/>
+ <select aria-label="Arah kas" value={flow} onChange={e=>setFlow(e.target.value)}><option value="">Semua transaksi</option><option value="in">Kas masuk</option><option value="out">Kas keluar</option></select>
+ <select aria-label="Bukti" value={proof} onChange={e=>setProof(e.target.value)}><option value="">Semua status</option><option value="yes">Bukti tertaut</option><option value="no">Bukti belum tertaut</option></select>
+ </div>
+ <p role="status">{rows.length} dari {all.length} transaksi · {all.filter(r=>r.links.length).length} tertaut di register</p>
+ {!rows.length&&<p>{all.length?'Tidak ada transaksi yang sesuai.':'Belum ada mutasi pada periode ini.'}</p>}
+ {rows.map((r,i)=><article key={r.id+':'+i}>
+ <time>{r.date?date(r.date):'Cek tanggal'}</time>
+ <div><strong>{r.description}</strong><br/><small>{r.kind} · {r.id}</small><br/>
+ {r.links.length?r.links.map(l=><a key={l.url} href={l.url} target="_blank" rel="noreferrer">{l.label||'Buka bukti'} ↗</a>):<small>{stale?'Periksa koneksi register':'Bukti belum tertaut'}</small>}</div>
+ <b style={{color:r.amount<0?'#913b25':'#056652'}}>{money(r.amount)}</b></article>)}
+ </section>
 }
 
 export function CashStyles(){
