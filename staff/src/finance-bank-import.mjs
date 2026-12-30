@@ -1,5 +1,5 @@
-import {inboxPD,requestPD,signPD} from './fpar-review.mjs';
-import {drafts,saveDraft} from './fpar.mjs';
+import {inboxPD,requestPD,signPD,pdRows,notifyPD} from './fpar-review.mjs';
+import {drafts,saveDraft,registeredAccounts} from './fpar.mjs';
 import {identify,matchDocument,postingBatch} from './bank-collective.mjs';
 import {collectivePayroll} from './payroll-archive.mjs';
 import {projectDocumentSummary} from './project-document-count.mjs';
@@ -247,7 +247,16 @@ export async function bankImportRoute(req,env,user,payload,ctx){
     const last=JSON.parse(statement.results[0]?.setting_value||'{}').rows?.at(-1);
     const collective=await collectivePayroll(env);
     const pending=salaries.results.filter(r=>!collective.some(c=>c.id===r.id&&c.amount===r.total&&!r.realized));
-    return response({pdInbox:await inboxPD(env,user),collective,...payoutSummary(queue,pending,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
+    const forms=await pdRows(env);
+    const pdInbox=await inboxPD(env,user,forms);
+    for(const pd of pdInbox){
+     const stage=pd.stage||'finance';
+     pd.mailSent=!!(await env.MEDIA?.head?.('pd-mail-receipts/'+pd.id+'/'+stage+'.json').catch(()=>null));
+     try{pd.accounts=await registeredAccounts(env,pd,user);}
+     catch{pd.accountIssue=true;}
+    }
+    const pdHistory=forms.filter(d=>d.completed).map(({id,number,amount,completed})=>({id,number,amount,completed}));
+    return response({pdInbox,pdHistory,collective,...payoutSummary(queue,pending,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
      asOf:closing.asOf||history.to,pkuDate:last?.date});
    }
    const key=new URL(req.url).searchParams.get('project');
@@ -438,10 +447,15 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(new URL(req.url).searchParams.get('view')==='fpar-sign'){
   if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
   const id=await signPD(env,user,await req.formData());
+  ctx?.waitUntil(notifyPD(env,id));
   return Response.redirect(new URL('/finance/bank/api?view=fpar&id='+encodeURIComponent(id),req.url).href,303);
  }
  const data=await payload(req);
- if(data?.action==='fpar-signature')return response(await requestPD(env,user,data));
+ if(data?.action==='fpar-signature'){
+  const result=await requestPD(env,user,data);
+  ctx?.waitUntil(notifyPD(env,data.id));
+  return response(result);
+ }
  if(data?.action==='fpar-draft'){
   if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
   return saveDraft(env,user,data.amount,history.closing.bankClosing,statementKey);
