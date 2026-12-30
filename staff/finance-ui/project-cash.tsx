@@ -286,7 +286,7 @@ export function CashStyles(){
 
 type ArchiveProof={name:string;url:string;links:string[];groups:{no:string;lines:{date:string;description:string;amount:number;ref?:{file:number;page:number;note:string;warning:string}}[]}[]};
 type Activity={proofs?:{archive?:ArchiveProof[];label:string;url:string;amount:number;report?:string;sheet?:string;scan?:string;receipts?:{no:string;date:string;description:string;amount:number}[]}[];kpb?:number;code:string;name:string;budget:number|null;reported:number;pending:number;reserved:number;review:number};
-type Analysis={canRecoverArchive?:boolean;pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
+type Analysis={canRestorePreview?:boolean;canRecoverArchive?:boolean;pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
  claims:number;review:number;projected:number;extra:number;debt:number;after:number;warnings:string[];source:string|null;url:string|null;
  documents:{step:'director'|'review'|'ready';id:string;number:string;amount:number}[]};
 const pct=(a:number,b:number|null)=>b&&b>0?format.format(a*100/b)+'%':'—';
@@ -428,6 +428,7 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
    <div className="cash-metrics"><div>Proyeksi total talangan<b>{money(d.after)}</b></div></div>
   </details>}
   {d.canRecoverArchive&&<ReceiptRecovery/>}
+  {d.canRestorePreview&&<PreviewRestore/>}
   {d.warnings.map(w=><p key={w} role="alert">{w}</p>)}
  </div>;
 }
@@ -507,6 +508,25 @@ function SourceReview({d}:{d:Analysis}){
  </section>
 }
 
+function PreviewRestore(){
+ const [status,setStatus]=useState('');
+ return <details><summary>Pulihkan pratinjau kuitansi · Direktur</summary>
+ <p>Gunakan paket pratinjau yang sudah diperiksa. Tidak mengubah berkas asli atau jurnal.</p>
+ <form onSubmit={async e=>{
+  e.preventDefault();
+  const file=new FormData(e.currentTarget).get('preview');
+  if(!(file instanceof File)||file.size!==12408542){setStatus('Ukuran paket tidak sesuai.');return}
+  setStatus('Memeriksa…');
+  try{
+   const r=await fetch('/finance/bank/api?view=restore-preview',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
+   if(!r.ok||!(await r.json()).ok)throw Error();
+   setStatus('Pratinjau siap digunakan.');
+  }catch{setStatus('Pemulihan gagal. Periksa paket dan koneksi.')}
+ }}>
+ <input type="file" name="preview" aria-label="Paket pratinjau kuitansi" accept=".bin" required/>
+ <button type="submit" disabled={status==='Memeriksa…'||status==='Pratinjau siap digunakan.'}>Pulihkan pratinjau</button>
+ <p role="status">{status}</p></form></details>
+}
 function ReceiptRecovery(){
  const [msg,setMsg]=useState('');
  return <details><summary>Pulihkan indeks bukti · Direktur</summary>
