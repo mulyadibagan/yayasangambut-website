@@ -316,6 +316,7 @@ async function route(req,env,ctx){
       throw e;
     }
     if(url.pathname==='/finance/projects'||url.pathname==='/finance/projects/')return financeScreen(req,u,projectCashMenu(req,u));
+    if(url.pathname==='/finance/projects/april/cash'&&req.method==='GET'&&financeDashboardAccess(u)&&!url.search)return redirect(env.APP_ORIGIN+'/finance/#kas-proyek-april');
     if(url.pathname==='/finance/projects/april/cash')return financeScreen(req,u,aprilProjectCashRoute(req,env,u));
     if(url.pathname==='/finance/donations'||url.pathname.startsWith('/finance/donations/'))return financeScreen(req,u,donationsRoute(req,env,u,{readLimited,payload,ctx}));
     if(url.pathname==='/finance/advances/claims'||url.pathname.startsWith('/finance/advances/claims/')){
