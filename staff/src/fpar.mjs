@@ -1,3 +1,4 @@
+import {receiptIndex} from './pd-receipt.mjs';
 import {revision,canSign,pdRows} from './fpar-review.mjs';
 import {escape,terbilang,formPDStyle} from './payroll-print.mjs';
 import {fail} from './core.mjs';
@@ -48,7 +49,7 @@ export function form(d,controls='',accounts=null){
  <p class="words"><b>Dalam Huruf:</b> ${words}</p>
  <p class="small">Cocokkan nomor rekening lengkap dengan data bank sebelum transfer.</p>
  <div class="approval-block"><p class="date-line">Tangerang Selatan, ${date}</p><div class="signatures"><div>Bendahara,<div class="signature-space">${stamp(d.financeSign)}</div><b>Ir. Riena Rachmatillah P.</b><p>Finance Manager</p></div><div>Persetujuan rincian,<div class="signature-space">${stamp(d.directorSign)}</div><b>Mulyadi, S.P.</b><p>Direktur</p></div></div>
- <p class="small">${d.completed?'Transfer terverifikasi · '+escape(d.completed):'Belum dibukukan. Lampirkan bukti transfer dan cocokkan mutasi kedua rekening sebelum pembukuan.'}</p></div></article></body></html>`;
+ <p class="small">${d.completed?'Transfer terverifikasi · '+escape(d.completed)+(d.receipt?' · <a href="'+escape(d.receipt)+'" target="_blank" rel="noopener noreferrer">Bukti transfer Mandiri</a>':''):'Belum dibukukan. Lampirkan bukti transfer dan cocokkan mutasi kedua rekening sebelum pembukuan.'}</p></div></article></body></html>`;
 }
 export async function drafts(env,id,owner=false,user=null){
  if(id){
@@ -61,6 +62,10 @@ export async function drafts(env,id,owner=false,user=null){
   <label><input type="checkbox" name="agree" value="yes" required> Saya, ${escape(user.email)}, telah memeriksa ${d.number} dan setuju menandatangani pemindahbukuan Rp${d.amount.toLocaleString('id-ID')} dari Bintaro ke Pekanbaru secara elektronik.</label>
   <button type="submit">Tanda tangani sebagai ${owner?'Direktur':'Bendahara'}</button></form>`:'';
   if(d.directorSign)d.completed=(await pdRows(env)).find(r=>r.id===id)?.completed;
+  if(d.completed){
+   const match=[...(await receiptIndex(env)).values()].find(({e})=>e.pdId===id&&e.pdNumber===d.number&&e.amount===d.amount*100&&e.date===d.completed);
+   if(match)d.receipt=match.url;
+  }
   return new Response(form(d,controls,await registeredAccounts(env,d,user)),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'}});
  }
  const list=await env.DB.prepare("SELECT setting_key, json_extract(setting_value,'$.number') AS number, json_extract(setting_value,'$.signatureRequest.at') AS sent FROM finance_settings WHERE setting_key GLOB 'fpar_draft:*' ORDER BY setting_key DESC LIMIT 30").all();

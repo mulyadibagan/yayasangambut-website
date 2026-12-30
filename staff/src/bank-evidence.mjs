@@ -1,3 +1,4 @@
+import {receiptIndex} from './pd-receipt.mjs';
 import {reviewedMail} from './review-links.mjs';
 import {checkSupport,linkKey} from './support-review.mjs';
 import {restoreTime,statementTime,originalRole} from './statement-clock.mjs';
@@ -673,6 +674,7 @@ export function evidenceState({ok,checked,statement,receipt,confirmed,support,is
 }
 
 export async function attachReviews(env,report,owner,bankRows=new Map()){
+ const proofs=owner?await receiptIndex(env):new Map();
  const months=reconciledMonths(report.rows);
  const notes=report.rows.some(r=>r.account==='BTR'&&/^2026:15[789]$/.test(r.id))?
   (await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_note:*' AND json_extract(setting_value,'$.bankId') IN ('2026:157','2026:158','2026:159')").all()).results.map(x=>JSON.parse(x.setting_value)):[];
@@ -704,6 +706,12 @@ export async function attachReviews(env,report,owner,bankRows=new Map()){
   r.review={state,issue,status:result.errors?.length?'Pencarian belum lengkap':(result.verified||result.receiptMatch)&&!ok?'Bukti cocok · periksa jurnal dan saldo':result.status,checked:t.checked,errors:result.errors,
    confirmed,statement,monthly,partial,reviewed,receipt,support,journals,candidateCount:result.candidateCount??result.hits?.length??0,
    recheck:!!(t.checked&&!confirmed&&!result.verified&&!receipt&&!(t.reviewVersion>=2)),hits:owner?result.hits:undefined};
+  for(const {e,url} of proofs.values()){
+   if(r.date!==e.date||r.reference!==e.reference)continue;
+   const match=r.account==='BTR'?r.id===e.bankId&&r.outgoing===e.amount:r.account==='PKU'&&r.source===e.source&&r.incoming===e.amount;
+   if(!match)continue;
+   r.review.hits=[{source:'Drive',name:'Bukti transfer Mandiri',url},...(r.review.hits||[]).filter(h=>h.url!==url)];
+  }
  }
  return report;
 }

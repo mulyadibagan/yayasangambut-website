@@ -1,3 +1,4 @@
+import {receiptIndex} from './pd-receipt.mjs';
 import {pdRows} from './fpar-review.mjs';
 import {queueEvidence,ticket,verifiedFiles} from './bank-evidence.mjs';
 import {fail,sha} from './core.mjs';
@@ -88,13 +89,17 @@ export async function pkuPage(req,env,user,owner){
  }
  const hidden=(k,v)=>'<input type="hidden" name="'+k+'" value="'+esc(v)+'">';
  const start='<form method="post">'+hidden('revision',revision);
+ const proofs=await receiptIndex(env,entries);
  const automatic=await verifiedFiles(env,null,rows).catch(()=>new Map());
  const list=await Promise.all(rows.map(async r=>{
   const p=!r.source&&plan(r);
   const confirmPair=x=>(eligiblePD(x).length?'<label>Form PD untuk transfer ini<select name="pdId" required><option value="">Pilih setelah memeriksa bukti</option>'+eligiblePD(x).map(d=>'<option value="'+esc(d.id)+'">'+esc(d.number)+'</option>').join('')+'<option value="other">Transfer lain</option></select></label>':'')+'<label><input required type="checkbox" name="confirmed" value="yes"> Saya sudah memeriksa Bintaro '+esc(x.bankId)+' · '+esc(x.bankReference)+' · '+esc(x.bankDescription||'')+' dan Pekanbaru. Ini transfer internal.</label>';
   const pairs=!p&&!r.source&&owner&&!preview?await Promise.all(manualPairs(r,ctx).map(async x=>start+hidden('key',r.key)+hidden('pair',x.bankId)+hidden('digest',await sha(JSON.stringify(x)))+confirmPair(x)+'<button name="action" value="post">'+esc(x.stage)+' · pasangkan dan bukukan</button></form>')):[];
   const file=automatic.get('PKU:'+r.key);
-  const label=r.source?esc(r.source)+(file&&entries.some(e=>e.posted&&e.source===r.source&&e.date===r.date&&e.amount===Math.round((r.credit||r.debit)*100))?'<br><a href="'+esc(file)+'" target="_blank" rel="noopener noreferrer">Rekening koran · baris cocok</a>':''):p?esc(p.stage+' · '+p.project+(p.advance?' · '+p.advance:'')):'Perlu verifikasi';
+  const proof=proofs.get(r.source);
+  const receipt=proof&&proof.e.pkuKey===r.key&&proof.e.date===r.date&&proof.e.amount===Math.round(r.credit*100)&&proof.e.reference===r.reference?
+    '<br><a href="'+esc(proof.url)+'" target="_blank" rel="noopener noreferrer">Bukti transfer Mandiri</a>':'';
+  const label=r.source?esc(r.source)+receipt+(file&&entries.some(e=>e.posted&&e.source===r.source&&e.date===r.date&&e.amount===Math.round((r.credit||r.debit)*100))?'<br><a href="'+esc(file)+'" target="_blank" rel="noopener noreferrer">Rekening koran · baris cocok</a>':''):p?esc(p.stage+' · '+p.project+(p.advance?' · '+p.advance:'')):'Perlu verifikasi';
   return '<tr id="'+esc(r.source)+'"><td>'+esc(r.postedAt)+'</td><td>'+esc(r.description)+'<br>'+esc(r.reference)+'</td><td>'+money(r.debit)+'</td><td>'+money(r.credit)+'</td><td>'+money(r.balance)+'</td><td>'+label+pairs.join('')+
    (p&&owner&&!preview?start+hidden('key',r.key)+hidden('digest',await sha(JSON.stringify(p)))+(p.internalTransfer?confirmPair(p):'')+(p.claimId?'<select name="treatment" required><option value="">Pilih akun debit KPB</option><option value="liability">Pelunasan utang penggantian biaya</option><option value="expense">Beban kegiatan program pertama kali</option></select>':'')+'<button name="action" value="post">'+(p.link?'Tautkan tanpa jurnal baru':'Bukukan satu jurnal')+'</button></form>':'')+'</td></tr>';
  }));
