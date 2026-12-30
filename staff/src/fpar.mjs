@@ -1,4 +1,4 @@
-import {revision,canSign} from './fpar-review.mjs';
+import {revision,canSign,pdRows} from './fpar-review.mjs';
 import {escape,terbilang,formPDStyle} from './payroll-print.mjs';
 import {fail} from './core.mjs';
 import {financeDashboardAccess} from './finance-access.mjs';
@@ -6,7 +6,7 @@ import {invoiceBankDefaults} from './invoice-bank.mjs';
 
 // Resolve only the registered transfer. Never substitute a changed invoice default
 // or modify the signed JSON. Pin both original accounts independently.
-async function registeredAccounts(env,d,user){
+export async function registeredAccounts(env,d,user){
  if(!financeDashboardAccess(user)||d.id!=='FPAR-20261229-BTR-PKU-200000000'||
     d.number!=='PD-112B37A2/YG-Bnd/12/2026'||d.amount!==200000000)return null;
  const [bank,rows]=await Promise.all([
@@ -40,7 +40,7 @@ export function form(d,controls='',accounts=null){
  return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${number} · Form PD</title><style>${formPDStyle}
  .acct{display:block;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums;margin:4px 0} @media screen and (max-width:640px){.paper{padding:14px;margin:0}.paper .lines,.lines tbody,.lines tr,.lines td,.lines tfoot{display:block!important;width:auto!important;text-align:left!important}.paper .lines thead,.lines td.number,.lines td:nth-child(2):not(.amount),.lines td:empty{display:none}.lines td.amount:before{content:"Rp "}.signatures{gap:10px!important}.identity td:first-child{width:30%}} .signatures{grid-template-columns:repeat(2,1fr);text-align:center;gap:56px}.signature-space{height:84px}.paper .lines td{vertical-align:middle}.date-line{margin-top:24px}.lines .sum{text-align:right} @media print{.paper{max-width:none}.signatures{break-inside:avoid}}
  </style></head><body><div class="toolbar"><a href="/finance/bank">Kembali ke mutasi</a>Gunakan Ctrl+P untuk mencetak atau menyimpan PDF.</div>
- ${controls}<article class="paper"><div class="heading"><img class="logo" src="/brand/yayasan-gambut-logo.png" alt="Yayasan Gambut"><div><b>YAYASAN GAMBUT</b><h1>Formulir Permintaan Dana</h1><p class="state">PEMINDAHBUKUAN ANTAR REKENING · ${d.directorSign?'MENUNGGU TRANSFER':d.financeSign?'MENUNGGU TANDA TANGAN DIREKTUR':'MENUNGGU TANDA TANGAN'}</p></div></div>
+ ${controls}<article class="paper"><div class="heading"><img class="logo" src="/brand/yayasan-gambut-logo.png" alt="Yayasan Gambut"><div><b>YAYASAN GAMBUT</b><h1>Formulir Permintaan Dana</h1><p class="state">PEMINDAHBUKUAN ANTAR REKENING · ${d.completed?'TRANSFER TERVERIFIKASI':d.directorSign?'MENUNGGU TRANSFER':d.financeSign?'MENUNGGU TANDA TANGAN DIREKTUR':'MENUNGGU TANDA TANGAN'}</p></div></div>
  <table class="identity"><tbody>${[['No. Formulir',number],['Tanggal Dokumen',date],['Bendahara','Ir. Riena Rachmatillah P.'],['Jabatan','Bendahara / Finance Manager'],['Keperluan','Pemindahbukuan dana operasional Yayasan Gambut dari Mandiri Bintaro ke Mandiri Pekanbaru Nangka.']].map(([k,v])=>'<tr><td>'+k+'</td><td>: '+escape(v)+'</td></tr>').join('')}</tbody></table>
  <p><b>Rincian Permintaan:</b></p><table class="lines"><thead><tr><th class="number">No.</th><th class="code">Kode Anggaran</th><th>Rincian Keperluan</th><th class="amount">Perkiraan Biaya (Rp)</th><th class="remarks">Keterangan</th></tr></thead>
  <tbody><tr><td class="number">1</td><td>—</td><td>Sumber: Bank Mandiri Bintaro${accounts?'<strong class="acct">'+escape(accounts.source)+'</strong>':' •••• 8440<br>'}a.n. Yayasan Gambut</td><td class="amount">${d.amount.toLocaleString('id-ID')}</td><td>Tujuan: Bank Mandiri KCP Pekanbaru Nangka${accounts?'<strong class="acct">'+escape(accounts.target)+'</strong>':' •••• 9894<br>'}a.n. Yayasan Gambut</td></tr></tbody>
@@ -48,7 +48,7 @@ export function form(d,controls='',accounts=null){
  <p class="words"><b>Dalam Huruf:</b> ${words}</p>
  <p class="small">Cocokkan nomor rekening lengkap dengan data bank sebelum transfer.</p>
  <div class="approval-block"><p class="date-line">Tangerang Selatan, ${date}</p><div class="signatures"><div>Bendahara,<div class="signature-space">${stamp(d.financeSign)}</div><b>Ir. Riena Rachmatillah P.</b><p>Finance Manager</p></div><div>Persetujuan rincian,<div class="signature-space">${stamp(d.directorSign)}</div><b>Mulyadi, S.P.</b><p>Direktur</p></div></div>
- <p class="small">Belum dibukukan. Lampirkan bukti transfer dan cocokkan mutasi kedua rekening sebelum pembukuan.</p></div></article></body></html>`;
+ <p class="small">${d.completed?'Transfer terverifikasi · '+escape(d.completed):'Belum dibukukan. Lampirkan bukti transfer dan cocokkan mutasi kedua rekening sebelum pembukuan.'}</p></div></article></body></html>`;
 }
 export async function drafts(env,id,owner=false,user=null){
  if(id){
@@ -60,6 +60,7 @@ export async function drafts(env,id,owner=false,user=null){
   <input type="hidden" name="id" value="${id}"><input type="hidden" name="number" value="${d.number}"><input type="hidden" name="revision" value="${await revision(r.setting_value)}">
   <label><input type="checkbox" name="agree" value="yes" required> Saya, ${escape(user.email)}, telah memeriksa ${d.number} dan setuju menandatangani pemindahbukuan Rp${d.amount.toLocaleString('id-ID')} dari Bintaro ke Pekanbaru secara elektronik.</label>
   <button type="submit">Tanda tangani sebagai ${owner?'Direktur':'Bendahara'}</button></form>`:'';
+  if(d.directorSign)d.completed=(await pdRows(env)).find(r=>r.id===id)?.completed;
   return new Response(form(d,controls,await registeredAccounts(env,d,user)),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'}});
  }
  const list=await env.DB.prepare("SELECT setting_key, json_extract(setting_value,'$.number') AS number, json_extract(setting_value,'$.signatureRequest.at') AS sent FROM finance_settings WHERE setting_key GLOB 'fpar_draft:*' ORDER BY setting_key DESC LIMIT 30").all();
