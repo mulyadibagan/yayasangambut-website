@@ -70,7 +70,7 @@ export function stamp(bytes,config,event){
 }
 export async function readDrive(id,headers,call=fetch){
  const url='https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id);
- const meta=await call(url+'?supportsAllDrives=true&fields=id,trashed,size,sha256Checksum,md5Checksum,capabilities(canEdit)',{headers});
+ const meta=await call(url+'?supportsAllDrives=true&fields=id,headRevisionId,trashed,size,sha256Checksum,md5Checksum,capabilities(canEdit)',{headers});
  if(!meta.ok)fail(503,'Metadata Drive tidak dapat dibaca ('+meta.status+').');
  const info=await meta.json();
  if(info.id!==id||info.trashed||!Number(info.size)||Number(info.size)>5000000)fail(409,'Identitas atau ukuran arsip Drive berbeda.');
@@ -81,10 +81,19 @@ export async function readDrive(id,headers,call=fetch){
     !info.md5Checksum||info.md5Checksum!==createHash('md5').update(bytes).digest('hex')))
   fail(409,'Isi Drive berubah selama pemeriksaan. Muat ulang arsip.');
  // Drive returns the file resource ETag on metadata, not necessarily on alt=media.
- const tag=meta.headers.get('etag')||response.headers.get('etag');
+ let tag=meta.headers.get('etag'),api='v3';
+ if(!tag||tag.startsWith('W/')||tag==='*'){
+  const revision=await call('https://www.googleapis.com/drive/v2/files/'+encodeURIComponent(id)+'?supportsAllDrives=true&fields=id,etag,headRevisionId,md5Checksum,fileSize,labels(trashed)',{headers});
+  if(!revision.ok)fail(503,'Versi arsip Drive tidak dapat dibaca ('+revision.status+').');
+  const v=await revision.json();
+  if(v.id!==id||v.labels?.trashed||!v.headRevisionId||v.headRevisionId!==info.headRevisionId||
+     Number(v.fileSize)!==bytes.length||v.md5Checksum!==createHash('md5').update(bytes).digest('hex'))
+   fail(409,'Revisi arsip Drive tidak cocok. Muat ulang sebelum konfirmasi.');
+  tag=v.etag;api='v2';
+ }
  if(!tag||tag.startsWith('W/')||tag==='*')fail(503,'Versi untuk pembaruan Drive belum tersedia.');
  if(info.capabilities?.canEdit===false)fail(403,'Akun integrasi tidak bisa memperbarui arsip Drive.');
- return {id,tag,bytes,digest};
+ return {id,tag,bytes,digest,api};
 }
 export async function archiveSign(env,record,email,body){
  const config=archiveCase(record);
@@ -123,7 +132,7 @@ export async function archiveSign(env,record,email,body){
   targets=copies;
  }
  for(const copy of targets){
-  const result=await fetch('https://www.googleapis.com/upload/drive/v3/files/'+copy.id+'?uploadType=media&supportsAllDrives=true',{method:'PATCH',headers:{...headers,'If-Match':copy.tag,'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'},body:last});
+  const result=await fetch('https://www.googleapis.com/upload/drive/'+copy.api+'/files/'+copy.id+'?uploadType=media&supportsAllDrives=true',{method:copy.api==='v2'?'PUT':'PATCH',headers:{...headers,'If-Match':copy.tag,'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'},body:last});
   if(!result.ok)fail(409,'Konfirmasi tersimpan. Muat ulang untuk memeriksa Drive.');
  }
  return archiveSign(env,record,email,null);
