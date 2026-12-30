@@ -19,12 +19,13 @@ type TimelineActivity={
 const percent=(amount:number,pagu:number)=>pagu>0?new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:1}).format(amount/pagu):'—';
 const date=(s:string)=>s?new Date(s+'T12:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}):'—';
 export function AprilProjectShell({children}:{children:ReactNode}){
+ const [jpik,setJpik]=useState(false);
  const [active,setActive]=useState(()=>typeof window!=='undefined'&&window.location.hash===aprilRoute);
  useEffect(()=>{
   const selectApril=()=>{
    if(window.location.hash!==aprilRoute)return;
    chosen.current=true;
-   setActive(true);
+   setJpik(false);setActive(true);
    // The dashboard shortcut is a one-time selection, not a persistent filter.
    try{window.history.replaceState(window.history.state,'','#kas-proyek');}
    catch{/* Fall back to native fragment navigation below. */}
@@ -34,7 +35,7 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   window.addEventListener('hashchange',selectApril);
   return ()=>window.removeEventListener('hashchange',selectApril);
  },[]);
- const cashView=useProjectCash(children,active);
+ const cashView=useProjectCash(children,active,jpik);
  const [pane,setPane]=useState(0);
  const unified=!active&&!!cashView.project;
  useLayoutEffect(()=>setPane(0),[cashView.key,cashView.year]);
@@ -90,8 +91,12 @@ export function AprilProjectShell({children}:{children:ReactNode}){
   if(!isValidElement(child))return child;const el=child as ReactElement<any>,p=el.props;
   if(el.type==='select'){
    const pending=!cashView.asOf&&!cashView.error;
-   return <>{pending&&<span role="status">Memuat daftar proyek…</span>}{cloneElement(el,{hidden:pending||p.hidden,style:pending?{...p.style,display:'none'}:p.style,value:active?'__APRIL':p.value,onChange:(e:any)=>{chosen.current=true;if(e.target.value==='__APRIL')setActive(true);else{setActive(false);
-    p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>]))}</>;
+   return <>{pending&&<span role="status">Memuat daftar proyek…</span>}{cloneElement(el,{hidden:pending||p.hidden,style:pending?{...p.style,display:'none'}:p.style,value:jpik?'JPIK-GCI-2027':active?'__APRIL':p.value,onChange:(e:any)=>{chosen.current=true;
+    const selected=e.target.value==='JPIK-GCI-2027';
+    setJpik(selected);
+    if(selected){setActive(false);return;}
+    if(e.target.value==='__APRIL')setActive(true);else{setActive(false);
+    p.onChange?.(e);}}},orderedProjects([p.children,<option key="APRIL" value="__APRIL">APRIL Dayun</option>,cashView.year>='2026'&&<option key="JPIK-GCI-2027" value="JPIK-GCI-2027">JPIK GCI · Riau</option>]))}</>;
   }
   return p.children?cloneElement(el,{},controls(p.children)):el;
  });}
@@ -160,9 +165,10 @@ export function AprilProjectShell({children}:{children:ReactNode}){
 .yg-cash-view .cash-register [role=alert]{border-left:3px solid #bb6900;padding:10px;background:#fff6e3;color:#764608}
 @media(max-width:760px){.yg-cash-view>.cash-register[data-source] .yg-totals{grid-template-columns:1fr!important}.yg-cash-view>.cash-register .cash-lines b{white-space:normal}.yg-cash-view>.dossier-um-summary{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))!important}}
 `}</style>{Children.map(children,child=>{
-  if(!isValidElement(child))return active?null:child;const el=child as ReactElement<any>;
+  if(!isValidElement(child))return active||jpik?null:child;const el=child as ReactElement<any>;
   if(el.props.className==='dossier-topbar')return controls(el);
   if(el.props.className==='dossier-project-rail'){
+   if(jpik)return <JpikRegister/>;
    const register=<ProjectCash key={cashView.key} state={cashView} pane={unified?pane:0}/>;
    if(active)return <AprilCashflow view={cashView}>{register}</AprilCashflow>;
    return <Fragment>{unified&&<nav aria-label="Rincian kas proyek">
@@ -170,8 +176,44 @@ export function AprilProjectShell({children}:{children:ReactNode}){
    </nav>}{register}{(!unified||pane===3)&&<AramcoLive selection={children} shared={cashView.project?.key==='ARC3'}/>}</Fragment>;
   }
   if(el.type==='style')return el;
-  return active||unified&&pane!==3?null:el;
- })}{!active&&(!unified||pane===3)&&<FinanceControl/>}<style>{'.dossier-rollforward .april-metric-value{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.april-budget-detail{margin:16px 0;border-top:1px solid #dbe3de;padding-top:16px}.april-budget-detail summary{cursor:pointer;font-weight:700}.april-budget-detail table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:12px}.april-budget-detail th,.april-budget-detail td{padding:10px 12px;border-bottom:1px solid #e3e9e5;text-align:left}.april-budget-detail .amount{text-align:right;white-space:nowrap}.april-budget-detail .scroll{overflow:auto}@media(max-width:640px){.april-budget-detail th,.april-budget-detail td{padding:8px}}'}</style></section>;
+  return jpik||active||unified&&pane!==3?null:el;
+ })}{!jpik&&!active&&(!unified||pane===3)&&<FinanceControl/>}<style>{'.dossier-rollforward .april-metric-value{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.april-budget-detail{margin:16px 0;border-top:1px solid #dbe3de;padding-top:16px}.april-budget-detail summary{cursor:pointer;font-weight:700}.april-budget-detail table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:12px}.april-budget-detail th,.april-budget-detail td{padding:10px 12px;border-bottom:1px solid #e3e9e5;text-align:left}.april-budget-detail .amount{text-align:right;white-space:nowrap}.april-budget-detail .scroll{overflow:auto}@media(max-width:640px){.april-budget-detail th,.april-budget-detail td{padding:8px}}'}</style></section>;
+}
+type JpikData={name:string;cash:null|{incoming:number;outgoing:number;balance:number};
+ activities:{code:string;name:string;budget:number;remaining:number;draft:number;pending:number;disbursed:number;reported:number;
+ detailLines:{description:string;quantity:number;times:number;days:number;rate:number}[]}[]};
+function JpikRegister(){
+ const [data,setData]=useState<JpikData|null>(null);
+ const [error,setError]=useState(false);
+ const [tab,setTab]=useState(0);
+ useEffect(()=>{
+  const controller=new AbortController();
+  fetch('/finance/advances/jpik?view=summary',{signal:controller.signal,cache:'no-store'})
+   .then(r=>{if(!r.ok)throw Error();return r.json()})
+   .then(d=>{if(!Array.isArray(d.activities))throw Error();setData(d)})
+   .catch(()=>{if(!controller.signal.aborted)setError(true)});
+  return ()=>controller.abort();
+ },[]);
+ if(error)return <p role="alert">Kas JPIK belum dapat dimuat. Muat ulang halaman.</p>;
+ if(!data)return <p role="status">Memuat kas JPIK GCI…</p>;
+ const {cash,activities}=data;
+ const total=activities.reduce((s,a)=>s+a.budget,0);
+ return <>
+  <nav aria-label="Rincian kas proyek">{['Ringkasan','Anggaran & realisasi','Arus kas','UM, PJUM & dokumen'].map((label,i)=><button type="button" key={label} aria-pressed={tab===i} onClick={()=>setTab(i)}>{label}</button>)}</nav>
+  <section className="cash-register cash-current" data-source="jpik" aria-label="Lembar Kas JPIK GCI">
+   <div className="yg-balance"><div><h3>{data.name}</h3>JPIK-GCI-2027 · PIC Zamharir</div><div>Saldo proyek<strong>{cash?money(cash.balance):'Belum tersedia'}</strong></div></div>
+   <div className="yg-totals"><div>Dana masuk<b>{cash?money(cash.incoming):'Belum tersedia'}</b></div><div>Dana keluar<b>{cash?money(cash.outgoing):'Belum tersedia'}</b></div><div>Pagu kontrak<b>{money(total)}</b></div></div>
+   {tab===0&&<p>PT Diamond Raya Timber · 14 Desember 2026 – 15 Maret 2027</p>}
+   {tab===2&&<p>Saldo hanya mencakup mutasi yang tertaut ke proyek. Pagu dan rencana termin tidak menambah kas.</p>}
+   {tab!==2&&activities.map(a=><div className="cash-lines" key={a.code}>
+    <h4>{a.code} · {a.name} · {money(a.budget)}</h4>
+    {tab===1&&a.detailLines.map(l=><div key={l.description}><span>{l.description}</span><b>{money(l.quantity*l.times*l.days*l.rate)}</b></div>)}
+    {tab===3?<p>Draf {money(a.draft)} · Dalam proses {money(a.pending)} · Dicairkan {money(a.disbursed)}</p>:<p>PJUM {money(a.reported)} · Sisa pagu UM {money(a.remaining)}</p>}
+   </div>)}
+   {tab===3&&<a href="/finance/advances?project=JPIK-GCI-2027">Lihat UM dan PJUM</a>}
+   <p><a href="/finance/advances/jpik">Rincian RAB Annex II</a></p>
+  </section>
+ </>;
 }
 function AprilMobileTableStyles(){
  return <style>{`
