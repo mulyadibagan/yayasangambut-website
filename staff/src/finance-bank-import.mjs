@@ -1,3 +1,4 @@
+import {addClaimReceipts} from './project-receipts.mjs';
 import {inboxPD,requestPD,signPD,pdRows,notifyPD} from './fpar-review.mjs';
 import {drafts,saveDraft,registeredAccounts} from './fpar.mjs';
 import {identify,matchDocument,postingBatch} from './bank-collective.mjs';
@@ -218,7 +219,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    const [advances,claims,salaries,statement]=await env.DB.batch([
     env.DB.prepare(analysis?'SELECT * FROM yg_advance_requests ORDER BY seq':'SELECT id,seq,payload,total,status,paid_date,payment_reference,created_at,creator_name FROM yg_advance_requests ORDER BY seq'),
-    env.DB.prepare('SELECT id,claim_number,amount,allocation,status,applicant_email,submitted_at,payment_date,payment_reference,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL'),
+    env.DB.prepare('SELECT '+(analysis?'attachments,':'')+'id,claim_number,amount,allocation,status,applicant_email,submitted_at,payment_date,payment_reference,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL'),
     ...analysis?[]:[
      env.DB.prepare(`SELECT r.id,r.period,r.status,r.total,
       COALESCE((SELECT SUM(p.amount) FROM yg_payroll_payments p WHERE p.request_id=r.id),0) AS realized
@@ -275,7 +276,8 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const docs=await readIntegratedFinance(env,undefined,{register:history,reconcileAdvances:false,workflowRows:advances.results});
    const requests=docs.projects.find(p=>p.id===id)?.requests||[];
    const claimIds=new Set(claims.results.filter(r=>financeProject(String(r.allocation||'').split('·')[0].trim())===id).map(r=>r.id));
-   const summary=activitySummary({project,activities,config,requests,records:docs.records,
+   const withReceipts=id!=='APRIL'&&new URL(req.url).searchParams.get("print")!=="1";
+   const summary=activitySummary({withReceipts,project,activities,config,requests,records:docs.records,
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
    const paid=claims.results.filter(r=>claimIds.has(r.id)&&r.status==='paid');
    const print=new URL(req.url).searchParams.get("print")==="1";
@@ -291,6 +293,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const scoped=entries.map(e=>({...e,project:financeProject(e.project||'')}));
    const activity=paid.length?claimActivity(summary,{...project,key:id},paid,scoped,april,config.claims):
     {...summary,kpb:0,unmappedClaims:0,claimed:[]};
+   if(withReceipts&&paid.length)await addClaimReceipts(env,activity,paid,config.aliases);
    const window=projectPostingWindow(scoped,id,register.asOf);
    return response({...activity,asOf:register.asOf,pjumAsOf:window.asOf,tieout:check?projectTieout(window.selected,id,window.asOf,activity):undefined,...(print?{
     position:[project.opening,project.internal??0,project.closeout??0,project.fundingPosition?.outstanding??0],ledger:printLedger(window.selected,id,window.asOf,accountLedger,bankIdentity)

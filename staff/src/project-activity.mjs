@@ -1,3 +1,4 @@
+import {matchReceipts} from './project-receipts.mjs';
 import {documentedParts} from './project-tieout.mjs';
 // Register and integrated reports use sen. Workbook and workflow lines use rupiah.
 const sen=n=>Number.isFinite(n)&&Number.isSafeInteger(Math.round(n*100))?Math.round(n*100):null;
@@ -13,7 +14,7 @@ export function isProjectReply(r){
 }
 const unknown='?';
 
-export function activitySummary({project,activities,config={},requests,records,workflows,queue,claimIds,splitPaid=[],projectId=project.key}){
+export function activitySummary({project,activities,config={},requests,records,workflows,queue,claimIds,withReceipts=false,splitPaid=[],projectId=project.key}){
  const map=new Map(),warnings=new Set(),documents=[];
  function line(code,name='',budget=null){
   code=clean(code)||unknown;
@@ -34,7 +35,21 @@ export function activitySummary({project,activities,config={},requests,records,w
   const url=typeof link==='string'&&/^(?:https:\/\/(?:drive|docs)\.google\.com\/|\/finance\/)/.test(link)?link:wf?'/finance/advances?view=um&id='+encodeURIComponent(wf.id):'';
   return {label:src?.documentNumber||src?.document_number||'PJUM',url};
  }
- function distribute(kind,amount,parts,review=false,ref=null){
+ const receipts=new Map();
+ function detail(src,parent,amount,only){
+  if(!withReceipts)return;
+  const wf=src?.workflowId?byId.get(src.workflowId):only?byParent.get(parent):null;
+  if(!wf||sen(wf.actual)!==amount||!wf.report||!['pjum_submitted','pjum_checked','settlement','closed'].includes(wf.status))return;
+  if(receipts.has(wf.id)){receipts.set(wf.id,null);return;}
+  try{
+   const report=parse(wf.report);
+   if(report.total!=null&&sen(report.total)!==amount)return;
+   const entry={id:wf.id,items:report.items,groups:[]};
+   receipts.set(wf.id,entry);
+   return entry;
+  }catch{return;}
+ }
+ function distribute(kind,amount,parts,review=false,ref=null,entry=null){
   if(!parts.length||parts.some(p=>p.amount==null||p.amount<0)||total(parts,'amount')!==amount){
    warnings.add('Rincian tidak cocok dengan nominal dokumen.');
    parts=[{code:unknown,amount}];
@@ -49,6 +64,10 @@ export function activitySummary({project,activities,config={},requests,records,w
     const docs=r.proofs??=[];
     const prior=docs.find(x=>x.url===ref.url&&x.label===ref.label);
     if(prior)prior.amount+=p.amount;else docs.push({...ref,amount:p.amount});
+    if(entry){
+     const proof=docs.find(x=>x.url===ref.url&&x.label===ref.label);
+     if(!entry.groups.some(g=>g.proof===proof))entry.groups.push({code:r.code,proof});
+    }
    }
    if(review)r.review+=p.amount;
   }
@@ -68,7 +87,7 @@ export function activitySummary({project,activities,config={},requests,records,w
   if(!amount||amount<0||!map.has(code))continue;
   const approved=['Disetujui','Selesai','Ditutup'].includes(src.status);
   if(!approved&&!src.verifiedProjectSubmission)continue;
-  distribute('reported',amount,[{code,amount}],!approved,proof(src,parent));
+  distribute('reported',amount,[{code,amount}],!approved,proof(src,parent),detail(src,parent,amount,false));
   seen.add(id);
  }
  for(const um of requests){
@@ -92,8 +111,16 @@ export function activitySummary({project,activities,config={},requests,records,w
    if(!evidence&&parts.length&&parts.every(p=>!clean(p.code)||p.code===unknown)){
     parts=documentedParts(projectId,um,r,map)??parts;
    }
-   distribute('reported',r.amount,parts,!r.approved,proof(source,um.id));
+   distribute('reported',r.amount,parts,!r.approved,proof(source,um.id),detail(source,um.id,r.amount,um.reports.length===1));
   }
+ }
+ for(const entry of receipts.values()){
+  if(!entry)continue;
+  for(const {proof} of entry.groups){
+   const report='/finance/advances?id='+encodeURIComponent(entry.id);
+   if(proof.url!==report)proof.report=report;
+  }
+  matchReceipts(entry.groups,entry.items,config.aliases);
  }
  let historical=false;
  if(config.historical){
