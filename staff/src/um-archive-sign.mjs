@@ -68,12 +68,23 @@ export function stamp(bytes,config,event){
  }
  return zipSync(files);
 }
-async function readDrive(id,headers){
- const response=await fetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media&supportsAllDrives=true',{headers});
- const tag=response.headers.get('etag');
- if(!response.ok||!tag)fail(503,'Berkas Drive belum bisa diverifikasi.');
- const bytes=new Uint8Array(await response.arrayBuffer());
- return {id,tag,bytes,digest:hash(bytes)};
+export async function readDrive(id,headers,call=fetch){
+ const url='https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id);
+ const meta=await call(url+'?supportsAllDrives=true&fields=id,trashed,size,sha256Checksum,md5Checksum,capabilities(canEdit)',{headers});
+ if(!meta.ok)fail(503,'Metadata Drive tidak dapat dibaca ('+meta.status+').');
+ const info=await meta.json();
+ if(info.id!==id||info.trashed||!Number(info.size)||Number(info.size)>5000000)fail(409,'Identitas atau ukuran arsip Drive berbeda.');
+ const response=await call(url+'?alt=media&supportsAllDrives=true',{headers});
+ if(!response.ok)fail(503,'Isi arsip Drive tidak dapat dibaca ('+response.status+').');
+ const bytes=new Uint8Array(await response.arrayBuffer()),digest=hash(bytes);
+ if(Number(info.size)!==bytes.length||(info.sha256Checksum?info.sha256Checksum!==digest:
+    !info.md5Checksum||info.md5Checksum!==createHash('md5').update(bytes).digest('hex')))
+  fail(409,'Isi Drive berubah selama pemeriksaan. Muat ulang arsip.');
+ // Drive returns the file resource ETag on metadata, not necessarily on alt=media.
+ const tag=meta.headers.get('etag')||response.headers.get('etag');
+ if(!tag||tag.startsWith('W/')||tag==='*')fail(503,'Versi untuk pembaruan Drive belum tersedia.');
+ if(info.capabilities?.canEdit===false)fail(403,'Akun integrasi tidak bisa memperbarui arsip Drive.');
+ return {id,tag,bytes,digest};
 }
 export async function archiveSign(env,record,email,body){
  const config=archiveCase(record);
