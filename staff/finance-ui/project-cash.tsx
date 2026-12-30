@@ -460,6 +460,48 @@ function CashPlan({d,net,stale}:{d:Analysis;net:number;stale:boolean}){
  </section>;
 }
 
+function SourceReview({d}:{d:Analysis}){
+ const amount=(n:number)=>money(n*100);
+ const source=(id:string,title:string)=><a href={'https://drive.google.com/open?id='+id} target="_blank" rel="noreferrer" style={{display:'inline-block',margin:'6px 12px 0 0',textDecoration:'underline'}}>{title} ↗</a>;
+ if(!['CORE25','CORE26','SPM25','MAEARTH'].includes(d.key))return null;
+ const quarter=[['I',18219230,18219230],['II',49438000,49438270],['III',14562270,14562270],['IV',17780500,17780000]] as const;
+ const annual=quarter.reduce((n,r)=>n+r[1],0),pjum=quarter.reduce((n,r)=>n+r[2],0);
+ const mangrove=d.rows.find(r=>r.code==='1');
+ return <section style={{background:'#eff7f5',padding:16,borderRadius:12,marginBlock:12,overflowWrap:'anywhere'}} aria-label="Rekonsiliasi dokumen sumber">
+ {d.key==='MAEARTH'&&<>
+ <h4>Rehabilitasi mangrove · perbedaan volume dan biaya</h4>
+ <p>RAB awal 2.000 bibit × Rp15.000 = Rp30.000.000. PJUM 01 mencatat 3.000 bibit × Rp14.000 = Rp42.000.000 termasuk penanaman.</p>
+ <p>Kuitansi 5, 13 dan 21 masing-masing Rp14.000.000 untuk Sungai Geniot, Sepahat dan Teluk Piyai Pesisir.</p>
+ {mangrove?.budget===3000000000&&mangrove.reported===4200000000&&<p role="alert">Kode 1 melebihi pagu Rp12.000.000. Periksa persetujuan realokasi sebelum mengubah RAB.</p>}
+ <p>UM Rp98.424.053 · PJUM Rp98.200.000 · Sisa UM Rp224.053</p>
+ {source('18vleP5O5-FKK92fpbE0JL-sCOCwnpXXn','Perjanjian One Earth')}{source('13zkuf1xDvHfxyKfBD1ipiG8cHY5VsPBk','Surat hibah')}{source('1vsFqPaDpLxgaBoDdfIXuFYF8s1Vb04T3','RAB')}{source('1lPcE7KuCqt0gRUEhPelgSocr2r8cMpNh','PJUM 01')}{source('1LgDVL2ugHsXUg3xQ7oFD_vqADy35kCa4','Pengembalian UM')}
+ </>}
+ {d.key==='SPM25'&&<>
+ <h4>September–Desember 2025 · PJUM dan laporan donor</h4>
+ <p>Empat PJUM kegiatan Rp89.250.000. Laporan donor juga memuat publikasi Rp3.000.000, audit Rp11.000.000 dan gaji Rp31.000.000.</p>
+ <strong>Realisasi donor Rp134.250.000 · Sisa anggaran Rp290.000</strong>
+ <p>Pagu Rp134.540.000. Audit melebihi pagu Rp1.000.000 dan gaji di bawah pagu Rp1.000.000. Selisih cakupan Rp45.000.000 sudah termasuk dalam laporan donor.</p>
+ <small>Periode mengikuti surat usulan dan lembar Bdown_Expend. Judul Budget Vs Expend masih mencantumkan 2024.</small><br/>
+ {source('1svAby_LGI6Dm9Zin6gMl0bWLh-lrEI_5','Surat usulan GEC')}{source('1XA4PTpWCN3IqJwikiKxHzOQSAyDM9c95','RAB')}{source('19NKgrQa4X0KO4DyeGNC1dSxFR494kqGq','Laporan donor')}
+ {source('1VJ1FUBDghL7EMBmazM4Cz1nNDReM0jqQ','PJUM 01')}{source('1LD7uA1kFeFRiXmJ5Rb6IAgDECO7a59gT','PJUM 02')}{source('1DIo4V9cSaxyg352bo2meM0OBArChszyq','PJUM 03')}{source('1phlnTCPavJC9K3wfefxGMK6g6TS-PNdf','PJUM 04')}
+ </>}
+ {d.key==='CORE25'&&<>
+ <h4>PKS 013/BP/III/2025 · Rekonsiliasi empat triwulan</h4>
+ <div style={{overflowX:'auto'}}><table><thead><tr><th>Triwulan</th><th>Laporan donor</th><th>PJUM 02</th><th>Donor − PJUM</th></tr></thead><tbody>
+ {quarter.map(([q,a,b])=><tr key={q}><th>{q}</th><td>{amount(a)}</td><td>{amount(b)}</td><td>{amount(a-b)}</td></tr>)}
+ </tbody><tfoot><tr><th>Total</th><td>{amount(annual)}</td><td>{amount(pjum)}</td><td>{amount(annual-pjum)}</td></tr></tfoot></table></div>
+ <p>Kolom I hanya memuat Rp82.219.500 sampai triwulan III. Dengan triwulan IV Rp17.780.500, total sesuai pengeluaran akumulasi pada baris 26. Selisih Rp230 dengan PJUM perlu diperiksa.</p>
+ {source('1HgXDvDe5vkMfVehjBrGyhkZ-eCg-T83x','PKS')}{source('1Cd4_nKnxZ6sk9oX0_VK-PsC3azp4Sw4y','Laporan akhir')}{source('1C628AugO19n3_s7P4Jnd5bW27r5r1UTU','PJUM 02')}
+ </>}
+ {d.key==='CORE26'&&<>
+ <h4>PKS 005/AK/IV/2026 · April–Desember 2026</h4>
+ <p>Kontrak satu termin Rp100.000.000. UM 01/YG_PPR/05/26 tanggal 25 Mei 2026 menggunakan satu pos AK. Lembar PJUM dalam berkas pengajuan masih kosong.</p>
+ {d.unavailable&&<p>Realisasi menunggu laporan terverifikasi. Rincian anggaran per kegiatan belum tersedia pada dokumen yang ditelaah.</p>}
+ {source('1QDiBw-m8wPVGiB8ClurmMplx8XTZKVq9','PKS 2026')}{source('1k4U9ejKcS837pQTl4pg7_J_BfCET5kzB','Formulir UM')}
+ </>}
+ </section>
+}
+
 function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project["managementBudget"];funding:FundingComparison;d:Analysis;net:number;audit:number;stale:boolean}){
  const [filter,choose]=useState('Semua');
  const approved=d.reported-d.review+(d.kpb??0)+audit;
@@ -470,7 +512,9 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  const percent=(v:number,b:number|null)=>available&&b!==null&&b>0?Math.min(100,Math.max(0,v/b*100)):0;
  const value=(n:number|null)=>n===null?'—':money(n);
  const projection=net-d.pending-d.claims;
- const rows=d.rows.map(a=>{
+ const coreAdvance=d.key==='CORE26'&&d.unavailable&&!stale&&d.rows.length===1&&d.tieout?.advance===10000000000&&!d.pending&&!d.reserved;
+ const rows=d.rows.map(original=>{
+  const a=coreAdvance?{...original,reserved:10000000000}:original;
   const used=a.reported-a.review+(a.kpb??0)+(a.code==='2.1.3'?audit:0);
   const over=available&&a.budget!==null&&used>a.budget;
   return {a,used,over};
@@ -562,12 +606,14 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  {!!metrics.length&&<div className="cvgrid">{metrics.map(([l,n])=><div key={l}>{l}<strong className={n!==null&&(n<0||l.includes('talangan')&&n>0)?'warn':''}>{value(n)}</strong></div>)}</div>}
  {internal&&managed!==0&&<p role="alert">Cocokkan alokasi MGT dengan dokumen sebelum menggabungkan nilai.</p>}
  <h3>Anggaran dan penggunaan per kegiatan</h3>
+ <SourceReview d={d}/>
+ {coreAdvance&&<p>UM berjalan mengikuti akun 117 dan ditampilkan satu kali.</p>}
  <small>Pilih kode kegiatan untuk melihat bukti. UM berjalan dan dokumen dalam pemeriksaan belum masuk penggunaan.{!!allocationOnly&&' Penggunaan mencakup alokasi MGT satu kali. Talangan tidak menambah biaya.'}</small>
  <div className="cvfilters" role="group" aria-label="Filter serapan">{cols.map((c,i)=><button type="button" key={c} aria-pressed={filter===c} onClick={()=>choose(c)}>{c} · {groups[i].length}</button>)}</div>
  {!available&&<div role="status">Realisasi belum tersedia</div>}
  {!list.length&&<div role="status">Tidak ada kegiatan pada filter ini</div>}
  {!!list.length&&<div className="budget-scroll" role="region" aria-label="Anggaran dan penggunaan" tabIndex={0}>
- <table><thead><tr><th>Kode dan kegiatan</th><th>Anggaran</th><th>Penggunaan</th><th>Sisa</th><th>Serapan</th><th>UM berjalan</th></tr></thead>
+ <table><thead><tr><th>Kode dan kegiatan</th><th>Anggaran</th><th>{d.key==='SPM25'?'Realisasi PJUM':d.key==='CORE25'?'Realisasi donor':'Penggunaan'}</th><th>{d.key==='SPM25'?'Pagu dikurangi PJUM':'Sisa'}</th><th>Serapan</th><th>UM berjalan</th></tr></thead>
  <tbody>{list.map((r,i)=>{
  const {a,used}=r,total=usage(r),over=exceeds(r);
  return <tr key={a.code+i} className={over?'warn':''}><td><details><summary>{a.code} · {a.name}{a.code==='MGT'&&!!allocationOnly&&<small> · Alokasi internal</small>}</summary>
