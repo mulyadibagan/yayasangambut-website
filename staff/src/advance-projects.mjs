@@ -1,3 +1,4 @@
+import {jpikId,jpikName,jpikBudget,jpikAccess,jpikPic} from './jpik-gci.mjs';
 import {stripWorkflowArchive} from './finance-budget-integration.mjs';
 import {fail} from './core.mjs';
 import {syncArchive,archiveAllocations} from './advance-sync.mjs';
@@ -12,8 +13,8 @@ export const advanceProjects=[
  ['CORE26','Aliansi Kolibri · Core Fund 2026','kolibri-core-2026'],
  ['RESTO','Restorasi Imbo Putui','restorasi-imbo-putui'],['MAEARTH','Ma Earth','ma-earth'],
  ['SPM25','SPM 2025','spm-2025'],['BPDPKS','BPDPKS · Bengkalis & Siak','bpdpks'],['AK_CORE_2025','Aliansi Kolibri · Core Fund 2025','kolibri-core-2025'],
- ['APRIL','APRIL Group',null],['YG','Operasional Yayasan',null]
-].map(([id,name,slug])=>({id,name,slug,closed:['PPCF','SPM25','BPDPKS','AK_CORE_2025'].includes(id),url:slug?'/finance/projects/'+slug+'?year=2026':id==='APRIL'?'/finance/advances/budget':null}));
+ ['APRIL','APRIL Group',null],[jpikId,jpikName,null],['YG','Operasional Yayasan',null]
+].map(([id,name,slug])=>({id,name,slug,closed:['PPCF','SPM25','BPDPKS','AK_CORE_2025'].includes(id),url:id===jpikId?'/finance/advances/jpik':slug?'/finance/projects/'+slug+'?year=2026':id==='APRIL'?'/finance/advances/budget':null}));
 const plain=s=>String(s||'').replace(/<!--[\s\S]*?-->/g,'').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/\s+/g,' ').trim();
 export function rupiah(s){const value=plain(s).match(/Rp\s*(-?[\d.]+)(?:,(\d{1,2}))?/);return value?Math.round(Number(value[1].replaceAll('.',''))+Number('0.'+(value[2]||'0'))):null;}
 export function parseProjectActivities(html){
@@ -42,6 +43,10 @@ export function parseProjectActivities(html){
 }
 export async function projectSource(env,u,projectId){
  const project=advanceProjects.find(p=>p.id===projectId);if(!project)fail(400,'Pilih proyek yang tersedia.');
+ if(projectId===jpikId){
+  if(!jpikAccess(u))fail(403,'Akses proyek terbatas.');
+  return {...project,activities:jpikBudget(),archive:[],asOf:new Date().toISOString()};
+ }
  const configured=projectId==='APRIL'?await loadBudget(env):null;
  if(!project.slug&&!configured)return {...project,activities:[],unconfigured:true};
  if(!env.FINANCE)fail(503,'Sumber anggaran proyek belum tersambung.');
@@ -103,6 +108,12 @@ export async function linkAdvanceProject(env,u,data){
  if(!data.project_id)return data;
  const source=await projectSource(env,u,data.project_id);data.project=source.name;if(source.closed)fail(400,'Proyek sudah ditutup dan tidak menerima pengajuan UM baru.');
  if(source.unconfigured){data.allocations=[];return data;}
+ if(source.id===jpikId){
+  if(!jpikPic(u))fail(403,'Pengajuan JPIK GCI dilakukan oleh Zamharir.');
+  if(new Set(data.items.map(i=>i.activity_code)).size!==1)fail(400,'Gunakan satu kelompok JPIK GCI per UM.');
+  const group=source.activities.find(a=>a.code===data.items[0]?.activity_code);
+  if(group&&data.items.reduce((s,i)=>s+i.subtotal,0)>group.budget)fail(400,'Nilai melampaui pagu kelompok JPIK GCI.');
+ }
  const amounts=new Map();for(const item of data.items){if(!item.activity_code)fail(400,'Pilih kode kegiatan untuk setiap baris biaya.');amounts.set(item.activity_code,(amounts.get(item.activity_code)||0)+item.subtotal);}
  data.allocations=[...amounts].map(([code,amount])=>{
   const row=source.activities.find(a=>a.code===code)||(source.missingBudget?{name:data.activity,budget:null,legacyCommitted:0}:null);if(!row||(row.management&&!row.advanceEligible))fail(400,'Pos kegiatan tidak tersedia untuk UM. Biaya staf diajukan melalui pengajuan gaji.');

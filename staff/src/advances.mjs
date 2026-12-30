@@ -6,6 +6,7 @@ import {financeProject,advanceProjectCode,officialAdvanceNumber,lastOriginalAdva
 import {advanceFilename} from './advance-filename.mjs';
 import {reviewMessageId,queueUmReview,queuePjumSubmissionEmail,queueUmApprovalEmail,queuePjumReviewEmail,sendPjumReviewEmails} from './pjum-review-email.mjs';
 import {advanceDriveStatus,archiveAdvanceFile,syncAdvanceDrive,savePrintWorkbook} from './advance-drive.mjs';
+import {jpikAccess,jpikId,jpikCash} from './jpik-gci.mjs';
 import {advanceProjects,projectSource,projectCommitments,linkAdvanceProject} from './advance-projects.mjs';
 import {fail,now} from './core.mjs';
 import {staffBank} from './payroll-staff-bank.mjs';
@@ -346,7 +347,7 @@ async function proof(env,id,purpose){if(!await q(env,'SELECT id FROM yg_advance_
 
 const emailNumberKey=value=>String(value||'').toLowerCase().replace(/\/20(\d\d)$/,'/$1').replace(/[^a-z0-9]/g,'');
 async function importEmailAdvance(env,u,body,ctx){
- const project=advanceProjects.find(p=>p.id===body.project_id&&!p.closed);
+ const project=advanceProjects.find(p=>p.id===body.project_id&&!p.closed&&p.id!==jpikId);
  const number=string(body.number,80),total=amount(body.total),email=string(body.email,150).toLowerCase();
  const start=date(body.start),end=date(body.end),submitted=date(body.submitted);
  if(!project||start>end||!/^[-\w.]+@yayasangambut\.org$/.test(email)||
@@ -390,7 +391,12 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
  if(req.method!=='GET'&&req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const path=new URL(req.url).pathname,prefix='/finance/advances';
  if(req.method==='GET'&&path===prefix+'/api')await reconcileAdvanceDisbursements(env);
- if([prefix,prefix+'/'].includes(path)&&req.method==='GET')return new Response(advancesPage({showAprilProject:aprilCashAccess(u)}),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+ if([prefix,prefix+'/'].includes(path)&&req.method==='GET')return new Response(advancesPage({showJpik:jpikAccess(u),showAprilProject:aprilCashAccess(u)}),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+ if(path===prefix+'/jpik'&&req.method==='GET'){
+  const source=await projectSource(env,u,jpikId);
+  const rows=await q(env,"SELECT id,status,payload,report FROM yg_advance_requests WHERE json_extract(payload,'$.project_id')=?",jpikId).all();
+  return jpikCash(await readIntegratedFinance(env,undefined,{reconcileAdvances:false}),projectCommitments(source,rows.results));
+ }
  if(path===prefix+'/budget'&&req.method==='GET')return new Response(budgetPage(await loadBudget(env),manager(u)),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  if(path===prefix+'/dayun'&&req.method==='GET'){
   const [schedule,budget]=await Promise.allSettled([
@@ -418,7 +424,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   fail(405,'Metode tidak didukung.');
  }
  if(path===prefix+'/api/me'&&req.method==='GET')return json({id:u.id,name:u.name,email:u.email,director:director(u),finance:advanceFinance(u),payroll:manager(u),dashboard:manager(u),recipient:await applicantAccount(env,u)});
- if(path===prefix+'/api/projects'&&req.method==='GET')return json(advanceProjects);
+ if(path===prefix+'/api/projects'&&req.method==='GET')return json(advanceProjects.filter(p=>p.id!==jpikId||jpikAccess(u)));
  if(path===prefix+'/api/pjum_preview'&&req.method==='POST'){
   const {importPjumExcel}=await import('./pjum-excel.mjs');return json(importPjumExcel(await binary(req)));
  }
