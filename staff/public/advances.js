@@ -226,6 +226,38 @@ function totals(){for(const [target,out] of [['#um-items','#um-total'],['#pjum-i
 function setMode(pjum){document.body.classList.toggle('pjum-mode',pjum);$('#page-title').textContent=pjum?'Laporkan PJUM':'Pengajuan UM & arsip';$('#page-description').textContent=pjum?'Pilih UM untuk mulai.':'Pantau pencairan dan laporan.';$('#advanced-workspace').open=!pjum;$('#quick-pjum').hidden=!pjum;if(current)permissions();}
 $('#manage-advances').onclick=()=>showRequestList('um');
 $('#view-pjum-process').onclick=()=>showRequestList('pjum');
+function archivePanel(){
+ $('#archive-confirm')?.remove();
+ if(!current||!me.finance&&!me.director||!['07/YG_PPR/12/26','05/YG_SPMCLS/11/2026','10/YG_ARC3/10/2026'].includes(current.number))return;
+ const record=current,path='/'+record.id+'/archive_sign',box=el('section',undefined,{id:'archive-confirm',className:'card'});
+ $('#detail').prepend(box);
+ function show(state){
+  if(!box.isConnected||record!==current)return;
+  const title=el('h3','Tanda tangan arsip UM · '+record.number);
+  box.replaceChildren(title,el('p','Konfirmasi menggunakan tanggal saat ini. Pencairan dan pembukuan tetap.'));
+  if(!state){
+   const load=el('button','Periksa arsip dan tanda tangan',{type:'button'});
+   load.onclick=()=>run(async()=>show(await request(path)));
+   box.append(load);
+   return;
+  }
+  box.append(el('a','Buka Excel di Drive',{href:state.url,target:'_blank',rel:'noopener noreferrer'}));
+  if(record.number.startsWith('05/'))box.append(el('p','Pemeriksaan Riena tercantum pada formulir 14 November 2026.'));
+  for(const e of state.events)box.append(el('p',(e.role==='check'?'Diperiksa':'Disetujui')+' · '+e.email+' · '+new Date(e.at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB'));
+  box.append(el('p',state.pending?'Sinkronisasi Drive belum selesai':state.next?'Menunggu '+(state.next==='check'?'pemeriksaan Riena':'persetujuan Direktur'):'Konfirmasi lengkap · Drive sinkron'));
+  if(!state.pending&&!state.canSign)return;
+  const label=state.pending?'Sinkronkan kembali ke Drive':state.next==='check'?'Tanda tangani pemeriksaan arsip':'Tanda tangani persetujuan arsip';
+  const button=el('button',label,{type:'button'});
+  button.onclick=()=>run(async()=>{
+   if(current!==record||!box.isConnected)return;
+   if(!state.pending&&!confirm(label+' '+record.number+' sebesar '+money(record.total)+' sebagai '+me.email+' dengan waktu sekarang?'))return;
+   try{show(await request(path,'POST',{action:state.pending?'sync':state.next,request:record.id,digest:state.digest,confirm:!state.pending}));}
+   catch(error){show(null);throw error;}
+  });
+  box.append(button);
+ }
+ show(null);
+}
 function render(){
  if(current?.report&&reportEditable()&&!dirty&&!monitoring.has(current.id)){
   const opened=current;
@@ -240,6 +272,7 @@ function render(){
  for(const name of ['project_id','project','activity','location','start','end','notes','bank','account','account_name'])$('#um-form').elements[name].value=current?.legacy_id&&!current.payload.emailIntake&&['start','end'].includes(name)?'':data[name]||'';$('#um-items').replaceChildren();for(const row of data.items)addItem('#um-items',row);
  $('#pjum-items').replaceChildren();for(const row of current?.report?.items||[])addItem('#pjum-items',row,true);$('#pjum-form').elements.notes.value=current?.report?.notes||'';$('#pjum-form').elements.report_number.value=current?.report?.report_number||'';$('#pjum-form').elements.report_date.value=current?.report?.report_date||date();renderChecks();$('#evidence-reviewed').checked=false;
  $('#files').replaceChildren();for(const file of current?.files||[]){const d=el('div',undefined,{className:'file-row'}),a=el('a',file.filename,{href:api+'/'+current.id+'/files/'+file.id,target:'_blank',rel:'noopener'});d.append(a,el('small',({um:'Pengajuan UM',pjum:'Bukti PJUM',payment:'Bukti pencairan',settlement:'Bukti penyelesaian'}[file.purpose])+' · '+file.actor_email));$('#files').append(d);}if(current?.payload.emailIntake)archiveLink($('#files'),'Buka Excel UM dari email',current.payload.emailIntake.document);else if(!current?.files?.length)$('#files').append(el('p','Belum ada lampiran.'));
+ archivePanel();
  $('#events').replaceChildren();const eventNames={created:'Draf dibuat',updated:'Draf diperbarui',submit:'UM diajukan',check:'UM diperiksa',approve:'UM disetujui',return:'UM dikembalikan',disburse:'Pencairan dicatat',report:'Draf PJUM disimpan',report_submit:'PJUM dilaporkan',report_check:'PJUM diperiksa',report_approve:'PJUM disetujui',report_return:'PJUM dikembalikan',settle:'Selisih diselesaikan',cancel:'Pengajuan dibatalkan',file_added:'Lampiran ditambahkan',receipt_review:'Kuitansi diperiksa pelapor'};
  for(const event of current?.events||[]){const p=el('div',eventNames[event.action]||event.action,{className:'event'});p.append(el('small',event.actor_email+' · '+new Date(event.created_at).toLocaleString('id-ID')));if(event.snapshot.note)p.append(el('p',event.snapshot.note));$('#events').append(p);}
  if(me.finance&&current?.status==='approved'&&!$('#payment-account')){

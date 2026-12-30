@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {archiveCase,stamp} from '../src/um-archive-sign.mjs';
+import {zipSync,unzipSync,strToU8,strFromU8} from 'fflate';
+test('limit archive confirmation to known paid historical UM and exact amounts',()=>{
+ const record={legacy_id:'old',status:'disbursed',number:'07/YG_PPR/12/26',total:45300000};
+ assert.equal(archiveCase(record).files.length,2);
+ for(const changes of [{total:1},{number:'unknown'},{legacy_id:null},{status:'submitted'}])assert.ok(!archiveCase({...record,...changes}));
+});
+test('archive mark preserves PJUM and financial cells and rejects repeat',()=>{
+ const src=zipSync({'xl/worksheets/sheet1.xml':strToU8('<sheetData><f>SUM(J1:J3)</f>'+[29,30,31,32].map(i=>'<c r="E'+i+'" s="6"/>').join('')+'</sheetData>'),'xl/worksheets/sheet2.xml':strToU8('<sheetData></sheetData>'),'xl/media/logo.png':new Uint8Array([1,2])});
+ const args=[{header:28},{role:'approve',email:'test@example.org',at:'2026-12-31T01:00:00Z'}];
+ const out=stamp(src,...args),files=unzipSync(out);
+ assert.ok(strFromU8(files['xl/worksheets/sheet1.xml']).includes('<f>SUM(J1:J3)</f>'));
+ assert.match(strFromU8(files['xl/worksheets/sheet2.xml']),/08:00:00 WIB/);
+ assert.deepEqual(files['xl/media/logo.png'],new Uint8Array([1,2]));
+ assert.throws(()=>stamp(out,...args));
+});
