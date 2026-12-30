@@ -670,11 +670,11 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  {f.archive.map(doc=><section key={doc.url}>
  <a href={doc.url} target="_blank" rel="noreferrer">PJUM · {doc.name} ↗</a>
  {doc.links.map((url,n)=><a key={url} href={url} target="_blank" rel="noreferrer">Bukti{doc.links.length>1?' '+(n+1):''} ↗</a>)}
- {doc.groups.some(g=>!g.no)&&<small>Periksa nomor pada bukti asli · {doc.groups.filter(g=>!g.no).reduce((n,g)=>n+g.lines.length,0)} baris tanpa nomor di laporan</small>}
+ {doc.links.some(url=>url.includes('/1OG5ZqO4tqxm14tuILU9nxK7LQbVjLlZg/'))&&d.key==='SPMCLS'&&a.code==='2.1.2'?<p>Invoice Serindit 01226 · 13 Januari 2026 · satu bukti untuk hosting dan domain .org Rp3.000.000 serta domain .or.id Rp270.000.</p>:doc.groups.some(g=>!g.no)&&<small>Periksa nomor pada bukti asli · {doc.groups.filter(g=>!g.no).reduce((n,g)=>n+g.lines.length,0)} baris tanpa nomor di laporan</small>}
  {doc.links.some(url=>url.includes('/15OId-fkdRj9LIX5ec1Qgip0gswZ4lTj8/'))&&doc.groups.some(g=>String(g.no)==='10')&&<p>Hotel Berlian · 6–7 Agustus 2025 · halaman 10–12. Tiga kamar berbeda masing-masing Rp317.000. Kuitansi 10 kamar 304 (folio 0027759), 11 kamar 311 (0027758), 12 kamar 310 (0027757).</p>}
  <details><summary>{doc.groups.reduce((s,g)=>s+g.lines.length,0)} baris pengeluaran · {doc.groups.filter(g=>g.no).length} nomor kuitansi</summary>
  {doc.groups.map(g=><article key={g.no}>
- <strong>{g.no?'Kuitansi '+g.no:'Nomor kuitansi tidak tercantum'}</strong>
+ <strong>{g.no?'Kuitansi '+g.no:doc.links.some(url=>url.includes('/1OG5ZqO4tqxm14tuILU9nxK7LQbVjLlZg/'))?'Invoice 01226':'Nomor kuitansi tidak tercantum'}</strong>
  {g.lines.map((line,n)=><div className="cvpair" key={n}><span>{line.date&&<small>{line.date.split(' 00:')[0]} · </small>}{line.description}</span><b>{value(line.amount)}</b></div>)}
  </article>)}</details></section>)}</div>:<div className="expense-doc" key={j}>
  <div className="cvpair">{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:<span>{f.label} · cek arsip</span>}<b>{value(f.amount)}</b></div>
