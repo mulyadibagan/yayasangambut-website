@@ -4,16 +4,14 @@ import {driveAccess,google} from './agenda-drive.mjs';
 // The evidence snapshot stays in the director's private Drive. Only the exact
 // reviewed version can supply display data, even if the file is replaced.
 const digest='8a983cacf1b3857a7c5c6ecef8ea662052bdfdf713c7293fe79054d2fa7c90eb';
-const name='YG-Finance-Index-PJUM-20261230-v1.json';
+const fileId='1Z3zzv0l_fFOxMcg49tAF_6CDj7HlJkLw';
 const supported=new Set(['PENABULU','SPMCLS','SPM25','PPCF','ARC3','RESTO','MAEARTH']);
 let cache;
 async function loadIndex(env){
  if(cache?.db===env.DB&&cache.expires>Date.now())return cache.data;
  const {access}=await driveAccess(env);
- const params=new URLSearchParams({q:"name = '"+name+"' and trashed = false and 'me' in owners",fields:'files(id,sha256Checksum,shared)',pageSize:'5'});
- const {files}=await google(access,'/drive/v3/files?'+params);
- const file=files.find(f=>!f.shared&&f.sha256Checksum===digest);
- if(!file)throw Error('unavailable');
+ const file=await google(access,'/drive/v3/files/'+fileId+'?fields=id,ownedByMe,trashed,shared,sha256Checksum');
+ if(!file.ownedByMe||file.shared||file.trashed||file.sha256Checksum!==digest)throw Error('unavailable');
  const result=await fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(file.id)+'?alt=media',{headers:{Authorization:'Bearer '+access},redirect:'error'});
  if(!result.ok)throw Error('missing');
  const bytes=new Uint8Array(await result.arrayBuffer());
