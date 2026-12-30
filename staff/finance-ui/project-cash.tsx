@@ -491,6 +491,8 @@ function SourceReview({d}:{d:Analysis}){
  {quarter.map(([q,a,b])=><tr key={q}><th>{q}</th><td>{amount(a)}</td><td>{amount(b)}</td><td>{amount(a-b)}</td></tr>)}
  </tbody><tfoot><tr><th>Total</th><td>{amount(annual)}</td><td>{amount(pjum)}</td><td>{amount(annual-pjum)}</td></tr></tfoot></table></div>
  <p>Kolom I hanya memuat Rp82.219.500 sampai triwulan III. Dengan triwulan IV Rp17.780.500, total sesuai pengeluaran akumulasi pada baris 26. Selisih Rp230 dengan PJUM perlu diperiksa.</p>
+ <p>Triwulan II · Wi-Fi Rp1.062.000 di laporan donor dan Rp1.062.270 di PJUM. Triwulan IV · listrik Oktober Rp618.000 di laporan donor dan Rp617.500 di PJUM.</p>
+ <p>Periksa tahun transaksi Wi-Fi pada baris 43 dan 76 PJUM. Keduanya tertulis 2026 dalam laporan 2025.</p>
  {source('1HgXDvDe5vkMfVehjBrGyhkZ-eCg-T83x','PKS')}{source('1Cd4_nKnxZ6sk9oX0_VK-PsC3azp4Sw4y','Laporan akhir')}{source('1C628AugO19n3_s7P4Jnd5bW27r5r1UTU','PJUM 02')}
  </>}
  {d.key==='CORE26'&&<>
