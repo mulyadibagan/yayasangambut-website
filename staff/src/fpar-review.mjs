@@ -44,13 +44,51 @@ export async function signPD(env,user,data){
  if(!ok)fail(409,'Dokumen berubah. Muat ulang.');
  return id;
 }
-export async function inboxPD(env,user){
+
+// A confirmed two-bank posting is the only completion signal. Read only.
+export async function pdRows(env){
+ const {results}=await env.DB.prepare(`SELECT json_extract(setting_value,'$.id') id,json_extract(setting_value,'$.number') number,
+ json_extract(setting_value,'$.amount') amount,json_extract(setting_value,'$.financeSign.at') signed,
+ json_extract(setting_value,'$.directorSign.at') approved,json_extract(setting_value,'$.signatureRequest.at') requested
+ FROM finance_settings WHERE setting_key GLOB 'fpar_draft:*'
+ AND setting_key='fpar_draft:'||json_extract(setting_value,'$.id')
+ AND json_extract(setting_value,'$.signatureRequest.to')=? ORDER BY setting_key DESC`).bind(recipient).all();
+ const valid=results.filter(r=>idPattern.test(r.id)&&r.id.endsWith('-'+r.amount));
+ if(!valid.some(r=>r.approved))return valid;
+ const entries=(await env.DB.prepare(`SELECT setting_value FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'
+ AND json_extract(setting_value,'$.pdId') IS NOT NULL`).all()).results.map(r=>JSON.parse(r.setting_value));
+ return valid.map(r=>{
+  const matches=entries.filter(e=>e.pdId===r.id&&e.pdNumber===r.number&&e.internalTransfer&&e.posted&&e.bankId&&e.pkuKey&&e.source&&
+    e.amount===r.amount*100&&e.debit?.startsWith('1102.02 ')&&e.credit==='1102 · Bank');
+  return matches.length===1?{...r,completed:matches[0].date}:r;
+ });
+}
+export async function inboxPD(env,user,rows=null){
  const director=financeOwner(user);
  if(!director&&(!user||user.disabled||user.email?.toLowerCase()!==recipient))return [];
- const rows=await env.DB.prepare(`SELECT json_extract(setting_value,'$.id') id,json_extract(setting_value,'$.number') number,
- json_extract(setting_value,'$.amount') amount,json_extract(setting_value,'$.financeSign.at') signed,
- json_extract(setting_value,'$.directorSign.at') approved FROM finance_settings WHERE setting_key GLOB 'fpar_draft:*'
- AND json_extract(setting_value,'$.signatureRequest.to')=? ORDER BY setting_key DESC`).bind(recipient).all();
- return rows.results.filter(r=>idPattern.test(r.id)&&(director?r.signed&&!r.approved:!r.signed||r.approved))
- .map(({id,number,amount,approved})=>({id,number,amount,...(director?{stage:'director'}:approved?{stage:'transfer'}:{})}));
+ return (rows??await pdRows(env)).filter(r=>!r.completed&&(director?r.signed:!r.signed||r.approved))
+ .map(({id,number,amount,approved})=>({id,number,amount,...(approved?{stage:'transfer'}:director?{stage:'director'}:{})}));
+}
+
+// The signed record is the outbox. The webhook serializes and deduplicates id + stage.
+export async function notifyPD(env,onlyId=null,send=fetch){
+ if(!env.MEDIA?.head)return;
+ try{
+  for(const row of await pdRows(env)){
+   if(row.completed||!row.requested||onlyId&&row.id!==onlyId)continue;
+   const {id,number}=row,stage=row.approved?'transfer':row.signed?'director':'finance';
+   if(row.requested<'2026-12-30T03:30:00.000Z'&&!(number==='PD-112B37A2/YG-Bnd/12/2026'&&stage==='transfer'))continue;
+   const key='pd-mail-receipts/'+id+'/'+stage+'.json';
+   if(await env.MEDIA.head(key))continue;
+   const settings=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key IN ('webhook_url','webhook_secret')").all();
+   const cfg=Object.fromEntries(settings.results.map(x=>[x.setting_key,x.setting_value]));
+   const url=new URL(cfg.webhook_url);
+   if(url.protocol!=='https:'||url.hostname!=='script.google.com'||!/^\/(?:a\/macros\/yayasangambut\.org\/s|macros\/s)\/[^/]+\/exec$/.test(url.pathname)||!cfg.webhook_secret)throw Error();
+   const res=await send(url.href,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(25000),
+    body:JSON.stringify({action:'notifyPDStage',id,number,stage,webhookSecret:cfg.webhook_secret})});
+   const receipt=await res.json();
+   if(!res.ok||receipt.pdSent!==true||receipt.id!==id||receipt.stage!==stage)throw Error();
+   await env.MEDIA.put(key,JSON.stringify({confirmedAt:new Date().toISOString()}));
+  }
+ }catch{console.warn('PD notification not confirmed');}
 }

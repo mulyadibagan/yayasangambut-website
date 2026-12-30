@@ -1,3 +1,4 @@
+import {pdRows} from './fpar-review.mjs';
 import {queueEvidence,ticket,verifiedFiles} from './bank-evidence.mjs';
 import {fail,sha} from './core.mjs';
 import {financeProject} from './finance-integration.mjs';
@@ -35,6 +36,9 @@ export async function pkuPage(req,env,user,owner){
  const buckets=new Map(main.closing.projects.map(p=>[financeProject(p.key),p.key]));buckets.set('YG','YG');
  const bank=main.rows.map(r=>({...r,project:financeProject(r.project)}));
  const ctx={bank,entries,payments,projects:buckets};
+ const approvedPD=owner?(await pdRows(env)).filter(d=>d.approved&&d.signed&&!d.completed):[];
+ const eligiblePD=p=>p?.internalTransfer&&p.debit?.startsWith('1102.02 ')?approvedPD.filter(d=>
+  d.amount*100===p.amount&&p.date>=new Date(Date.parse(d.approved)+7*3600000).toISOString().slice(0,10)):[];
  const plan=r=>proposal(r,ctx);
  if(post&&!preview){
   let entry=null;
@@ -49,6 +53,9 @@ export async function pkuPage(req,env,user,owner){
    const selected=form.get('pair');
    const p=r&&!r.source&&(selected?manualPairs(r,ctx).find(x=>x.bankId===selected):plan(r));
    if(p?.internalTransfer&&form.get('confirmed')!=='yes')fail(400,'Konfirmasi kedua sisi transfer.');
+   const pdId=form.get('pdId');
+   const pd=eligiblePD(p).find(d=>d.id===pdId);
+   if(pdId&&pdId!=='other'&&!pd)fail(409,'Form PD tidak sesuai atau sudah dipasangkan.');
    if(p&&await q('SELECT month FROM yg_close WHERE month=?',r.date.slice(0,7)).first())fail(409,'Periode sudah ditutup.');
    if(!p||form.get('digest')!==await sha(JSON.stringify(p)))fail(409,'Pasangan tidak sesuai atau sudah dibukukan.');
    if(p.claimId){
@@ -60,6 +67,7 @@ export async function pkuPage(req,env,user,owner){
    else{
     r.source='JV-PKU-'+(await sha(r.key)).slice(0,24);
     entry={...p,source:r.source,postedBy:user.email,postedAt:new Date().toISOString(),cashKey:buckets.get(p.project)};
+    if(pd){entry.pdId=pd.id;entry.pdNumber=pd.number;}
     if(p.internalTransfer)entry.reports=[{number:'Mutasi Pekanbaru',url:path+'#'+r.source}];
    }
   }else fail(400,'Aksi tidak tersedia.');
@@ -83,7 +91,7 @@ export async function pkuPage(req,env,user,owner){
  const automatic=await verifiedFiles(env,null,rows).catch(()=>new Map());
  const list=await Promise.all(rows.map(async r=>{
   const p=!r.source&&plan(r);
-  const confirmPair=x=>'<label><input required type="checkbox" name="confirmed" value="yes"> Saya sudah memeriksa Bintaro '+esc(x.bankId)+' · '+esc(x.bankReference)+' · '+esc(x.bankDescription||'')+' dan Pekanbaru. Ini transfer internal.</label>';
+  const confirmPair=x=>(eligiblePD(x).length?'<label>Form PD untuk transfer ini<select name="pdId" required><option value="">Pilih setelah memeriksa bukti</option>'+eligiblePD(x).map(d=>'<option value="'+esc(d.id)+'">'+esc(d.number)+'</option>').join('')+'<option value="other">Transfer lain</option></select></label>':'')+'<label><input required type="checkbox" name="confirmed" value="yes"> Saya sudah memeriksa Bintaro '+esc(x.bankId)+' · '+esc(x.bankReference)+' · '+esc(x.bankDescription||'')+' dan Pekanbaru. Ini transfer internal.</label>';
   const pairs=!p&&!r.source&&owner&&!preview?await Promise.all(manualPairs(r,ctx).map(async x=>start+hidden('key',r.key)+hidden('pair',x.bankId)+hidden('digest',await sha(JSON.stringify(x)))+confirmPair(x)+'<button name="action" value="post">'+esc(x.stage)+' · pasangkan dan bukukan</button></form>')):[];
   const file=automatic.get('PKU:'+r.key);
   const label=r.source?esc(r.source)+(file&&entries.some(e=>e.posted&&e.source===r.source&&e.date===r.date&&e.amount===Math.round((r.credit||r.debit)*100))?'<br><a href="'+esc(file)+'" target="_blank" rel="noopener noreferrer">Rekening koran · baris cocok</a>':''):p?esc(p.stage+' · '+p.project+(p.advance?' · '+p.advance:'')):'Perlu verifikasi';

@@ -5,8 +5,10 @@ import {usePathname} from 'next/navigation';
 const money=(value:number)=>'Rp'+value.toLocaleString('id-ID');
 type Entry={kind:"UM"|"KPB"|"Gaji",id:string|number,number:string|number,name?:string,title?:string,amount:number};
 type Stage={items:Entry[],UM:number,KPB:number,Gaji:number,total:number,count:number};
-type Report={pdInbox?:{stage?:"director"|"transfer",id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
+type Report={pdHistory?:{id:string,number:string,amount:number,completed:string}[],pdInbox?:{accounts?:{source:string,target:string},mailSent?:boolean,accountIssue?:boolean,stage?:"director"|"transfer",id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
 const stages=[['review','Menunggu pemeriksaan'],['director','Menunggu persetujuan Direktur'],['ready','Siap dicairkan']] as const;
+
+const breakdown=(s:Stage)=>(['UM','KPB','Gaji'] as const).filter(k=>s[k]>0).map(k=>k+' '+money(s[k])).join(' · ');
 
 export default function Disbursement(){
  const [open,setOpen]=useState<string|null>(null);
@@ -63,29 +65,35 @@ export default function Disbursement(){
    @media(max-width:480px){.yg-pay-list a{align-items:flex-start;flex-direction:column}}
   `}</style>
   {report?.pdInbox?.map(pd=><aside key={pd.id} style={{padding:'12px',border:'1px solid #9abbb2',marginBottom:10}}>
-   <strong>{pd.stage==='director'?'Tugas Direktur · Tanda tangani Form PD':pd.stage==='transfer'?'Menunggu transfer · Form PD':'Permintaan tanda tangan dari Direktur'} · {pd.number}</strong>
+   <strong>{pd.stage==='director'?'Tugas Direktur · Tanda tangani Form PD':pd.stage==='transfer'?'Menunggu transfer Bu Riena · Form PD':'Permintaan tanda tangan dari Direktur'} · {pd.number}</strong>
    <p>{pd.stage==='transfer'?'Kedua tanda tangan lengkap.':pd.stage==='director'?'Bu Riena sudah menandatangani. Mohon periksa dan tanda tangani.':'Bu Riena, mohon periksa dan tanda tangani.'} Pemindahbukuan {money(pd.amount)} dari Mandiri Bintaro ke Mandiri Pekanbaru. Mohon tunggu konfirmasi transfer sebelum pembukuan.</p>
+   {pd.accounts&&<div style={{display:'flex',flexWrap:'wrap',gap:'8px 32px'}}>
+    <span>Sumber · Mandiri Bintaro <b>{pd.accounts.source}</b></span>
+    <span>Tujuan · Mandiri Pekanbaru Nangka <b>{pd.accounts.target}</b></span>
+   </div>}
+   {pd.mailSent&&<small>Email pemberitahuan terkirim ke {pd.stage==='director'?'Mulyadi':'Bu Riena'}.</small>}
+   {pd.accountIssue&&<p role="alert">Periksa kembali rekening sebelum transfer.</p>}
    <a href={'/finance/bank/api?view=fpar&id='+encodeURIComponent(pd.id)} target="_blank" rel="noopener">{pd.stage==='transfer'?'Buka dan cetak Form PD':'Buka dan tanda tangani Form PD'} ↗</a>
   </aside>)}
   {!report?<span>{failed?'Data pencairan belum tersedia. Sistem akan mencoba lagi.':'Memeriksa pengajuan dan mutasi bank…'}</span>:<>
-   <div className="yg-pay-grid">
+   {report.total>0&&<div className="yg-pay-grid">
     <button type="button" aria-expanded={open==='all'} onClick={()=>toggle('all')}><span>Total UM + KPB + Gaji<strong>{money(report.total)}</strong></span><span aria-hidden="true">{open==='all'?'−':'+'}</span></button>
-    {stages.map(([key,title])=><button type="button" key={key} aria-expanded={open===key} onClick={()=>toggle(key)}>
+    {stages.filter(([key])=>report[key].total>0).map(([key,title])=><button type="button" key={key} aria-expanded={open===key} onClick={()=>toggle(key)}>
      <span>{title} ({report[key].count})<strong>{money(report[key].total)}</strong>
      {report.total>0&&<span className="yg-mini-bar" aria-hidden="true"><i style={{width:Math.min(100,Math.max(0,report[key].total/report.total*100))+'%'}}/></span>}</span><span aria-hidden="true">{open===key?'−':'+'}</span>
     </button>)}
-   </div>
+   </div>}
    <div style={{display:'flex',flexWrap:'wrap',gap:'4px 18px',padding:'7px 10px',background:'#f4f8f6'}}>
-    <span>Siap cair · UM {money(report.ready.UM)} · KPB {money(report.ready.KPB)} · Gaji {money(report.ready.Gaji)}</span>
+    {report.ready.total>0&&<span>Siap cair · {breakdown(report.ready)}</span>}
     {report.balance!=null&&report.projected!=null?<><span>Saldo dua rekening {money(report.balance)}</span>
-     <b style={{color:report.projected<0?'#9a301d':'#164c3c'}}>Proyeksi setelah pencairan {money(report.projected)}</b>
-     <small>Saldo register · Bintaro {report.asOf} · Pekanbaru {report.pkuDate} · Hanya dikurangi dana siap cair</small></>:<span>Proyeksi menunggu saldo kedua rekening.</span>}
+     {report.ready.total>0&&<b style={{color:report.projected<0?'#9a301d':'#164c3c'}}>Proyeksi setelah pencairan {money(report.projected)}</b>}
+     <small>Saldo register · Bintaro {report.asOf} · Pekanbaru {report.pkuDate}{report.ready.total>0?' · Hanya dikurangi dana siap cair':''}</small></>:<span>Proyeksi menunggu saldo kedua rekening.</span>}
    </div>
-   {open&&<div className="yg-pay-list">
-    {stages.filter(([key])=>open==='all'||open===key).map(([key,title])=>{
+   {report.total>0&&open&&<div className="yg-pay-list">
+    {stages.filter(([key])=>report[key].total>0&&(open==='all'||open===key)).map(([key,title])=>{
      const stage=report[key];
      return <div key={key}>
-      <div style={{padding:'6px 0'}}><b>{title}</b> · UM {money(stage.UM)} · KPB {money(stage.KPB)} · Gaji {money(stage.Gaji)}</div>
+      <div style={{padding:'6px 0'}}><b>{title}</b> · {breakdown(stage)}</div>
       {!stage.items.length&&<p>Tidak ada pengajuan pada tahap ini.</p>}
       {stage.items.map(item=><a key={item.kind+item.id} href={item.kind==='Gaji'?'/finance/payroll?id='+encodeURIComponent(item.id):item.kind==='UM'?'/finance/advances?view=um&id='+encodeURIComponent(item.id):'/finance/advances/claims/'+encodeURIComponent(item.id)+'#rincian'}>
        <span><b>{item.kind} {item.number||'Lihat pengajuan'}</b>{item.name&&' · '+item.name} {item.title&&' · '+item.title}</span>
@@ -95,6 +103,11 @@ export default function Disbursement(){
     })}
 
    </div>}
+   {!!report.pdHistory?.length&&<details className="yg-pay-list">
+    <summary>Riwayat pemindahbukuan ({report.pdHistory.length})</summary>
+    {report.pdHistory.map(pd=><a key={pd.id} href={'/finance/bank/api?view=fpar&id='+encodeURIComponent(pd.id)}>
+     <span>{pd.completed} · {pd.number}</span><strong>{money(pd.amount)}</strong></a>)}
+   </details>}
    {!!report.payrollReview?.length&&<details className="yg-pay-list">
     <summary style={{cursor:'pointer',color:'#795115'}}>Perlu verifikasi · {report.payrollReview.length} pengajuan gaji di luar total dan proyeksi</summary>
     {report.payrollReview.map(row=><a key={row.id} href={'/finance/payroll?id='+encodeURIComponent(row.id)}>

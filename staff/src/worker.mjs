@@ -1,3 +1,4 @@
+import {notifyPD} from './fpar-review.mjs';
 import {notifyPayrollSubmission} from './payroll-submission.mjs';
 import {financeScreen} from './finance-screen.mjs';
 import {scanEvidence} from './bank-evidence.mjs';
@@ -467,6 +468,7 @@ export default {async scheduled(event,env,ctx){
   }
   ctx.waitUntil(scanEvidence(env).catch(()=>console.warn('Bank evidence scan unavailable')));
   ctx.waitUntil(notifyPayrollSubmission(env));
+  ctx.waitUntil(notifyPD(env));
   ctx.waitUntil(resumeReceiptJobs(env));
   ctx.waitUntil(postApproved(env,install,bookInputs,null,event.scheduledTime).catch(()=>console.warn("PJUM Director: retry scheduled")));
   ctx.waitUntil(runDeadlines(env,event.scheduledTime,install,bookInputs).finally(()=>sendPjumReviewEmails(env)));
