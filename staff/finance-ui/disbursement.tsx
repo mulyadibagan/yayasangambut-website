@@ -83,12 +83,12 @@ export default function Disbursement(){
      {report.total>0&&<span className="yg-mini-bar" aria-hidden="true"><i style={{width:Math.min(100,Math.max(0,report[key].total/report.total*100))+'%'}}/></span>}</span><span aria-hidden="true">{open===key?'−':'+'}</span>
     </button>)}
    </div>}
-   <div style={{display:'flex',flexWrap:'wrap',gap:'4px 18px',padding:'7px 10px',background:'#f4f8f6'}}>
-    {report.ready.total>0&&<span>Siap cair · {breakdown(report.ready)}</span>}
-    {report.balance!=null&&report.projected!=null?<><span>Saldo dua rekening {money(report.balance)}</span>
-     {report.ready.total>0&&<b style={{color:report.projected<0?'#9a301d':'#164c3c'}}>Proyeksi setelah pencairan {money(report.projected)}</b>}
-     <small>Saldo register · Bintaro {report.asOf} · Pekanbaru {report.pkuDate}{report.ready.total>0?' · Hanya dikurangi dana siap cair':''}</small></>:<span>Proyeksi menunggu saldo kedua rekening.</span>}
-   </div>
+   {report.ready.total>0&&<div style={{display:'flex',flexWrap:'wrap',gap:'4px 18px',padding:'7px 10px',background:'#f4f8f6'}}>
+    <span>Siap cair · {breakdown(report.ready)}</span>
+    {report.balance!=null&&report.projected!=null?
+     <b style={{color:report.projected<0?'#9a301d':'#164c3c'}}>Proyeksi setelah pencairan {money(report.projected)}</b>:
+     <span>Proyeksi menunggu saldo kedua rekening.</span>}
+   </div>}
    {report.total>0&&open&&<div className="yg-pay-list">
     {stages.filter(([key])=>report[key].total>0&&(open==='all'||open===key)).map(([key,title])=>{
      const stage=report[key];
