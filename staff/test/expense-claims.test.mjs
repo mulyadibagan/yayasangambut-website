@@ -99,7 +99,7 @@ test('personal tax payment can be claimed without UM and can only be paid after 
   const queued = db.prepare('SELECT payload FROM yg_expense_claim_emails ORDER BY id DESC').all();
   assert.equal(queued.length, 2);
   assert.deepEqual(JSON.parse(queued[0].payload), {
-    action: 'sendExpenseClaimUpdate', notificationKey: 'kpb:1:submit', requestId: 1,
+    action: 'sendExpenseClaimUpdate', notificationKey: 'kpb:1:submit', requestId: 1, filename: 'KPB_1.xlsx',
     recipient: 'rienaprasiddha@yayasangambut.org', number: 'KPB 1',
     amount: 85000, actor: director.email, decision: 'submit'
   });

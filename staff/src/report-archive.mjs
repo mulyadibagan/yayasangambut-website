@@ -15,19 +15,29 @@ export function claimCopy(bytes,n){
  if(!Number.isSafeInteger(n)||n<1)throw Error('Nomor KPB belum tersedia.');
  const book=readAdvanceWorkbook(bytes,true),sheet=book.sheets[0],cells=book.readSheet(sheet);
  const label=String(cells.get('A9')||'').trim();
- if(!/^(?:no\.?|nomor)\s*(?:KPB|klaim)\s*:?$/i.test(label))throw Error('Kolom nomor klaim tidak dikenali.');
+ const standard=/^(?:no\.?|nomor)\s*(?:KPB|klaim)\s*:?$/i.test(label);
  if(String(cells.get('B9')).replace(/^:\s*/,'')==='KPB '+n)return bytes;
  let total=0;
  const files=unzipSync(bytes,{filter:f=>{total+=f.originalSize;if(total>24000000||f.name.startsWith('_xmlsignatures/'))throw Error('Periksa Excel KPB.');return true;}});
  const path=book.pathFor(sheet);
- const xml=strFromU8(files[path]).replace(/<(x:)?c\b(?=[^>]*\br="B9")([^>]*?)(?:\/>|>[\s\S]*?<\/(?:x:)?c>)/,(match,p='',attrs)=>{
+ let xml=strFromU8(files[path]);
+ let target='B9';
+ if(!standard){
+  // On other layouts append a label outside the existing rows, never replace an unrelated cell.
+  let last=0;
+  for(const addr of cells.keys())last=Math.max(last,Number(addr.match(/\d+$/)?.[0]||0));
+  for(const match of xml.matchAll(/<(?:x:)?row\b[^>]*\br="(\d+)"/g))last=Math.max(last,Number(match[1]));
+  if(!last||last>=1048576)throw Error('Periksa format KPB.');
+  target='A'+(last+1);
+  xml=xml.replace(/<\/(x:)?sheetData>/,(end,p='')=>'<'+p+'row r="'+(last+1)+'"><'+p+'c r="'+target+'" t="inlineStr"><'+p+'is><'+p+'t>: KPB '+n+'</'+p+'t></'+p+'is></'+p+'c></'+p+'row>'+end).replace(/<(?:x:)?dimension\b[^>]*\/>/,'');
+ }else xml=xml.replace(/<(x:)?c\b(?=[^>]*\br="B9")([^>]*?)(?:\/>|>[\s\S]*?<\/(?:x:)?c>)/,(match,p='',attrs)=>{
   if(/<(?:x:)?f\b/.test(match))throw Error('Nomor berupa rumus.');
   return '<'+p+'c'+attrs.replace(/\s+t="[^"]*"/,'')+' t="inlineStr"><'+p+'is><'+p+'t>: KPB '+n+'</'+p+'t></'+p+'is></'+p+'c>';
  });
  files[path]=strToU8(xml);
  const out=zipSync(files,{level:1,mtime:new Date(2020,0,1)});
  const check=readAdvanceWorkbook(out,true);
- if(check.readSheet(check.sheets[0]).get('B9')!==': KPB '+n)throw Error('Nomor KPB tidak terpasang.');
+ if(check.readSheet(check.sheets[0]).get(target)!==': KPB '+n)throw Error('Nomor KPB tidak terpasang.');
  return out;
 }
 const q=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
