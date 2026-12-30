@@ -257,6 +257,10 @@ export default function UnifiedBank(){
 }
 
 function DraftFPAR(){
+ type CompletedPD={id:string,number:string,amount:number,completed:string};
+ const [history,setHistory]=useState<CompletedPD[]>([]);
+ const serial=useRef(0);
+ const completed=new Set(history.map(pd=>pd.id));
  const [ids,list]=useState<{id:string,number?:string,canSend?:boolean,sent?:string}[]>([]),[busy,wait]=useState(false),[message,note]=useState(''),[amount,change]=useState('');
  const url='/finance/bank/api?view=fpar';
  async function sendPD(id:string,number:string){
@@ -271,8 +275,18 @@ function DraftFPAR(){
   finally{wait(false);}
  }
  async function loadDrafts(){
-  try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error();list(await r.json());note('');}
-  catch{note('Daftar draf belum tersedia.');}
+  const current=++serial.current;
+  try{
+   const [r,h]=await Promise.all([url,'/finance/bank/api?view=disbursement'].map(path=>fetch(path,{cache:'no-store'})));
+   if(!r.ok||!h.ok)throw Error();
+   const [drafts,report]=await Promise.all([r.json(),h.json()]);
+   if(current!==serial.current)return;
+   const rows:CompletedPD[]=report.pdHistory??[];
+   const unique=new Map(rows.map(pd=>[pd.id,pd] as const));
+   setHistory([...unique.values()].sort((a,b)=>b.completed.localeCompare(a.completed)));
+   list(drafts);
+   note('');
+  }catch{if(current===serial.current)note('Daftar Form PD belum tersedia. Buka kembali untuk memuat ulang.');}
  }
  async function save(){
   if(busy)return;
@@ -288,10 +302,17 @@ function DraftFPAR(){
  }
  return <details id="fpar" onToggle={e=>{if(e.currentTarget.open)void loadDrafts()}}>
   <summary>Form PD · Pemindahbukuan</summary>
+  {history.length>0&&<section aria-label="Riwayat pemindahbukuan">
+   <strong>Riwayat pemindahbukuan ({history.length})</strong>
+   {history.map(pd=><p key={pd.id}>
+    <a href={url+'&id='+encodeURIComponent(pd.id)} target="_blank" rel="noopener noreferrer">{pd.number}</a>
+    {' · '}{pd.completed}{' · '}<strong>Rp{pd.amount.toLocaleString('id-ID')}</strong>{' · '}Selesai
+   </p>)}
+  </section>}
   <p>Mandiri Bintaro •8440 → Mandiri Pekanbaru •9894</p>
   <label>Nominal (Rp) <input inputMode="numeric" value={amount} onChange={e=>change(e.target.value.replace(/[^0-9]/g,''))}/></label>{' '}
   <button type="button" disabled={busy||!Number(amount)} onClick={()=>void save()}>Simpan draf tanpa pembukuan</button>
   <p role="status">{message}</p>
-  {ids.map(({id,number,canSend,sent})=><p key={id}><a target="_blank" rel="noopener" href={url+'&id='+encodeURIComponent(id)}>{number||id} · Buka dan cetak</a> {sent?<span>Terkirim ke dashboard Bu Riena · {new Date(sent).toLocaleString("id-ID",{timeZone:"Asia/Jakarta"})} WIB</span>:canSend&&number?<button type="button" disabled={busy} onClick={()=>void sendPD(id,number)}>Kirim ke Bu Riena untuk tanda tangan</button>:null}</p>)}
+  {ids.filter(pd=>!completed.has(pd.id)).map(({id,number,canSend,sent})=><p key={id}><a target="_blank" rel="noopener" href={url+'&id='+encodeURIComponent(id)}>{number||id} · Buka dan cetak</a> {sent?<span>Terkirim ke dashboard Bu Riena · {new Date(sent).toLocaleString("id-ID",{timeZone:"Asia/Jakarta"})} WIB</span>:canSend&&number?<button type="button" disabled={busy} onClick={()=>void sendPD(id,number)}>Kirim ke Bu Riena untuk tanda tangan</button>:null}</p>)}
  </details>
 }
