@@ -1,5 +1,6 @@
 import {businessBank} from './business-bank.mjs';
-import {fail} from './core.mjs';
+import {jpikId} from './jpik-gci.mjs';
+import {fail,sha} from './core.mjs';
 export const statementKey='pku_statement_v1';
 export const mainBank='1102 · Bank';
 export const refKey=x=>String(x||'').trim().toUpperCase();
@@ -28,6 +29,17 @@ export function appendRows(existing,incoming,today){
   rows.push(row);seen.set(row.key,row);refs.add(ref);
  }
  return rows;
+}
+// Only the reviewed statement identity may propose this receipt. Never post on read.
+export async function jpikReceipt(row,entries){
+ if(row.source||row.credit!==5000000||row.debit!==0||row.date!=='2026-12-30'||
+    await sha(row.key+'|'+row.description)!=='920f86dddff09fda5683dde3cd8561be13dbd6e5844e0af107b13afe87cbd883')return null;
+ const reference=row.description.split(' ')[0];
+ if(entries.some(e=>e.pkuKey===row.key||[e.reference,e.bankReference].some(v=>refKey(v)===reference)||
+   (e.project===jpikId&&(e.kind==='jpik-termin-1'||(e.date===row.date&&e.amount===cents(row.credit)&&e.debit?.startsWith('1102'))))))return null;
+ return {date:row.date,reference,amount:cents(row.credit),posted:true,pkuKey:row.key,project:jpikId,
+  kind:'jpik-termin-1',stage:'Penerimaan Termin I JPIK GCI',debit:businessBank,credit:'4211 · Hibah / donasi dengan pembatasan',
+  bankDescription:row.description,url:'/finance/journal/pekanbaru'};
 }
 export function proposal(row,{entries,bank,payments,projects}){
  if(row.source||entries.some(e=>e.pkuKey===row.key))return null;
@@ -75,10 +87,17 @@ function distinctPostings(entries){
 export function overlayProjects(register,entries){
  for(const e of distinctPostings(entries)){
   if(!e.pkuKey||e.internalTransfer||!e.posted)continue;
+  if(e.cashKey===jpikId&&!register.projects.some(p=>p.key===jpikId))
+   register.projects.push({key:jpikId,opening:0,incoming:0,outgoing:0,balance:0,internal:0,closeout:0,matched:true,rows:[]});
   const project=register.projects.find(p=>p.key===e.cashKey);
   if(!project||project.rows.some(r=>r.id===e.source))continue;
+  if(e.debit===businessBank){
+   project.rows.push({id:e.source,date:e.date,description:e.stage,amount:e.amount,kind:'Penerimaan proyek',links:[{label:e.stage,url:e.url}]});
+   project.incoming+=e.amount;project.balance+=e.amount;
+  }else{
   project.rows.push({id:e.source,date:e.date,description:e.stage,amount:-e.amount,kind:'Pengeluaran',links:[{label:e.stage,url:e.url}]});
   project.outgoing+=e.amount;project.balance-=e.amount;
+  }
   if(project.fundingPosition)project.fundingPosition.net=project.balance-project.fundingPosition.outstanding;
   if(register.asOf<e.date)register.asOf=e.date;
  }

@@ -38,3 +38,16 @@ test('pay only a single exact project match and show one project movement',()=>{
   overlayProjects({projects:[project]},[posted,posted]);assert.equal(project.rows.length,1);assert.equal(project.balance,500);
  }
 });
+
+test('one JPIK receipt increases cash once, even on replay',()=>{
+ const key='JPIK-GCI-2027';
+ const entry={source:'fixture',date,project:key,cashKey:key,pkuKey:'fixture',debit:businessBank,amount:500000000,posted:true};
+ const register={asOf:date,projects:[]};
+ overlayProjects(register,[entry,entry]);overlayProjects(register,[entry]);
+ assert.equal(register.projects.length,1);
+ const [p]=register.projects;
+ assert.equal(p.rows.length,1);
+ assert.equal(p.incoming,500000000);
+ assert.equal(p.outgoing,0);
+ assert.equal(p.balance,businessDelta([entry,entry]));
+});
