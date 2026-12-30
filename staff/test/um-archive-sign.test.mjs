@@ -16,3 +16,13 @@ test('archive mark preserves PJUM and financial cells and rejects repeat',()=>{
  assert.deepEqual(files['xl/media/logo.png'],new Uint8Array([1,2]));
  assert.throws(()=>stamp(out,...args));
 });
+test('Drive metadata provides the update precondition when media has no ETag',async()=>{
+ const {readDrive}=await import('../src/um-archive-sign.mjs');
+ const read=(tag,content,canEdit=true)=>readDrive('test',{},async url=>url.includes('alt=media')?
+  new Response(content):Response.json({id:'test',size:'3',trashed:false,capabilities:{canEdit},
+   sha256Checksum:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'},{headers:tag?{etag:tag}:{}}));
+ assert.equal((await read('"v1"','abc')).tag,'"v1"');
+ await assert.rejects(read('"v1"','xyz'));
+ await assert.rejects(read(null,'abc'));
+ await assert.rejects(read('"v1"','abc',false));
+});
