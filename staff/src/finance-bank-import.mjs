@@ -1,3 +1,4 @@
+import {receiptPage} from './receipt-page.mjs';
 import {addArchive,recoverIndex} from './project-receipt-archive.mjs';
 import {addClaimReceipts} from './project-receipts.mjs';
 import {inboxPD,requestPD,signPD,pdRows,notifyPD} from './fpar-review.mjs';
@@ -193,6 +194,7 @@ export function arcPjum(data,owner=false){
 }
 
 export async function bankImportRoute(req,env,user,payload,ctx){
+ if(new URL(req.url).searchParams.get('view')==='receipt-page')return receiptPage(req,env,user);
  const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
  // Only the authorized dashboard GET overlaps the private source with D1.
  // Handle failures immediately, including when the register itself is unavailable.

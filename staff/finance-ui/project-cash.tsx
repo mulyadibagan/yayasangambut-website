@@ -488,7 +488,7 @@ function SourceReview({d}:{d:Analysis}){
  {source('1VJ1FUBDghL7EMBmazM4Cz1nNDReM0jqQ','PJUM 01')}{source('1LD7uA1kFeFRiXmJ5Rb6IAgDECO7a59gT','PJUM 02')}{source('1DIo4V9cSaxyg352bo2meM0OBArChszyq','PJUM 03')}{source('1phlnTCPavJC9K3wfefxGMK6g6TS-PNdf','PJUM 04')}
  </>}
  {d.key==='CORE25'&&<>
- <p>GL 2025 · Baris 39 mencatat Rp88.108.000 termasuk servis laptop Rp3.108.000. Bagian Core Fund Rp85.000.000 ditambah pelunasan Rp14.999.770 sesuai nilai PJUM Rp99.999.770. Periksa kredit akun 117 lintas tahun sebelum menyimpulkan sisa UM.</p>
+ <p>GL 2025 · Baris 39 mencatat Rp88.108.000 termasuk servis laptop Rp3.108.000. Bagian Core Fund Rp85.000.000 ditambah pelunasan Rp14.999.770 sesuai nilai PJUM Rp99.999.770. CK 496137 tanggal 3 Februari 2026 tercatat sebagai debit akun 117. Pada pemeriksaan jurnal sampai 30 Desember 2026, kredit penyelesaian PJUM belum ditemukan. Lihat <a href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">jurnal Core Fund 2025</a>.</p>
  <h4>PKS 013/BP/III/2025 · Rekonsiliasi empat triwulan</h4>
  <div style={{overflowX:'auto'}}><table><thead><tr><th>Triwulan</th><th>Laporan donor</th><th>PJUM 02</th><th>Donor − PJUM</th></tr></thead><tbody>
  {quarter.map(([q,a,b])=><tr key={q}><th>{q}</th><td>{amount(a)}</td><td>{amount(b)}</td><td>{amount(a-b)}</td></tr>)}
@@ -675,7 +675,7 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  <details><summary>{doc.groups.reduce((s,g)=>s+g.lines.length,0)} baris pengeluaran · {doc.groups.filter(g=>g.no).length} nomor kuitansi</summary>
  {doc.groups.map(g=><article key={g.no}>
  <strong>{g.no?'Kuitansi '+g.no:doc.links.some(url=>url.includes('/1OG5ZqO4tqxm14tuILU9nxK7LQbVjLlZg/'))?'Invoice 01226':'Rincian tanpa nomor pada kolom kuitansi'}</strong>
- {g.lines.map((line,n)=><div className="cvpair" key={n}><span>{line.date&&<small>{line.date.split(' 00:')[0]} · </small>}{line.description}{line.ref&&doc.links[line.ref.file-1]&&<><br/><a href={doc.links[line.ref.file-1].split("#")[0]+"#page="+line.ref.page} target="_blank" rel="noreferrer">{line.ref.note&&line.ref.note+" · "}Bukti {line.ref.file} · hlm. {line.ref.page} ↗</a>{line.ref.warning&&<strong style={{display:"block",color:"#963c19"}}>{line.ref.warning}</strong>}</>}</span><b>{value(line.amount)}</b></div>)}
+ {g.lines.map((line,n)=><div className="cvpair" key={n}><span>{line.date&&<small>{line.date.split(' 00:')[0]} · </small>}{line.description}{line.ref&&doc.links[line.ref.file-1]&&<><br/><a href={'/finance/bank/api?view=receipt-page&file='+encodeURIComponent(doc.links[line.ref.file-1].split('/')[5])+'&page='+line.ref.page} target="_blank" rel="noreferrer">{line.ref.note&&line.ref.note+" · "}Bukti {line.ref.file} · hlm. {line.ref.page} ↗</a>{line.ref.warning&&<strong style={{display:"block",color:"#963c19"}}>{line.ref.warning}</strong>}</>}</span><b>{value(line.amount)}</b></div>)}
  </article>)}</details></section>)}</div>:<div className="expense-doc" key={j}>
  <div className="cvpair">{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:<span>{f.label} · cek arsip</span>}<b>{value(f.amount)}</b></div>
  {f.report&&<a href={f.report} target="_blank" rel="noreferrer">Laporan PJUM ↗</a>}

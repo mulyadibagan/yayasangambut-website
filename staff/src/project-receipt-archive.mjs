@@ -46,7 +46,7 @@ function locate(project,code,name,row,links){
   if(code==='1.1.1'&&row>=76&&row<=80){page=4;note='Kuitansi 2'}
   if(code==='1.3.1'){
    if(row===101){page=4;note='Kuitansi 2'}
-   if(row===103){page=7;note='Kuitansi 3';warning='Nota Rp285.000, rekap halaman 6 tertulis Rp265.000. Cek selisih Rp20.000.'}
+   if(row===103){page=7;note='Kuitansi 3';warning='PJUM dan nota halaman 7 sesuai. Nozel Rp45.000 + selang Rp240.000 = Rp285.000. Total rekap halaman 6 kurang Rp20.000 (tertulis Rp265.000).'}
    if(row>=105&&row<=115){page=9;note='Kuitansi 4'}
    if(row>=120&&row<=124){page=16;note='Kuitansi 8'}
   }
@@ -67,7 +67,7 @@ function locate(project,code,name,row,links){
   if(row>=60&&row<=65)page=row-59;
   if(row>=67&&row<=70){file=2;page=row-66}
   note='Urutan PJUM '+(file===1?page:page+6);
-  if(row===62||row===67)warning='Periksa penerima. PJUM mencantumkan Ainul Azizah, bukti mencantumkan Utara.';
+  if(row===62||row===67)note+=' · Ainul Azizah (Utara)';
  }
  return page&&links[file-1]?{file,page,note,warning}:undefined;
 }
