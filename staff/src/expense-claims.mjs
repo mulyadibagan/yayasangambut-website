@@ -1,3 +1,4 @@
+import {syncClaims,claimCopy,claimName} from './report-archive.mjs';
 import {advanceAccess, advanceFinance} from './advances.mjs';
 import {reviewMessageId,sendExpenseClaimEmails} from './pjum-review-email.mjs';
 import {financeOwner} from './finance-access.mjs';
@@ -77,7 +78,7 @@ async function claimAttachments(env, form, save, types = attachmentTypes) {
       if (!pages) fail(400, 'PDF kuitansi tidak dapat dibaca atau tidak memiliki halaman.');
     }
     const filename = file.name.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 180);
-    files[kind] = {bytes, filename, mime, key: `expense-claims/${crypto.randomUUID()}${extension}`};
+    files[kind] = {bytes, filename, mime, ...(kind==='workbook'?{archiveV1:true}:{}), key: `expense-claims/${crypto.randomUUID()}${extension}`};
   }
   if (!env.MEDIA) fail(503, 'Penyimpanan lampiran belum tersedia.');
   const stored = [];
@@ -133,7 +134,7 @@ async function createClaim(env, user, form) {
       SELECT 'kpb:' || id || ':submit', id, json_object(
         'action', ?, 'notificationKey', 'kpb:' || id || ':submit',
         ${source?"'sourceEmailId', ?, 'kind','KPB','channel','email','recordedBy', ?,":''}
-        'requestId', id, 'recipient', ?, 'number', 'KPB ' || claim_number,
+        'requestId', id, 'recipient', ?, 'number', 'KPB ' || claim_number, 'filename','KPB_'||claim_number||'.xlsx',
         'amount', amount, 'actor', applicant_email, 'decision', 'submit'), submitted_at
       FROM yg_expense_claims WHERE id=last_insert_rowid() AND changes()>0`,source?'notifyEmailReview':'sendExpenseClaimUpdate',...(source?[source,user.email]:[]),reviewer);
     const [result] = await env.DB.batch([create, queue]);
@@ -297,7 +298,7 @@ function claimDetail(row, user, rows) {
     <p>${escape(row.applicant_name)} · ${escape(row.allocation)} · ${statuses[row.status]}</p>
     <p>Pembayaran pribadi ${row.expense_date} · ${escape(row.expense_reference)} · <strong>${currency.format(row.amount)}</strong></p>
     <ul>${Object.entries(attachmentTypes).filter(([kind]) => attachments[kind]).map(([kind, {label}]) =>
-      `<li><a href="${path}/${row.id}/files/${kind}">${label} · ${escape(attachments[kind].filename)}</a></li>`).join('')}
+      `<li><a href="${path}/${row.id}/files/${kind}">${label} · ${escape(kind==='workbook'&&attachments[kind].archiveV1&&row.claim_number?claimName(row.claim_number):attachments[kind].filename)}</a></li>`).join('')}
     ${!hasAttachments && row.evidence_url ? `<li><a href="${escape(row.evidence_url)}" rel="noreferrer">Bukti pembayaran pribadi</a></li>` : ''}
     ${!hasAttachments && row.supporting_url ? `<li><a href="${escape(row.supporting_url)}" rel="noreferrer">Dokumen pendukung</a></li>` : ''}
     ${row.payment_url ? `<li><a href="${escape(row.payment_url)}" rel="noreferrer">Bukti transfer Yayasan</a> ·
@@ -369,6 +370,11 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
     const file = row && JSON.parse(row.attachments || '{}')[kind];
     const object = file && await env.MEDIA?.get(file.key);
     if (!object) fail(404, 'Lampiran tidak ditemukan.');
+    if(kind==='workbook'&&file.archiveV1&&row.claim_number){
+      const bytes=new Uint8Array(await object.arrayBuffer());
+      try{return new Response(claimCopy(bytes,row.claim_number),{headers:{'Content-Type':file.mime,'Content-Disposition':'attachment; filename="'+claimName(row.claim_number)+'"','Cache-Control':'private, no-store'}});}
+      catch{return new Response(bytes,{headers:{'Content-Type':file.mime,'Content-Disposition':'attachment','Cache-Control':'private, no-store'}});}
+    }
     return new Response(object.body, {headers: {
       'Content-Type': kind === 'payment' ? 'application/pdf' : attachmentTypes[kind].mime,
       'Content-Disposition': "attachment; filename*=UTF-8''" +
@@ -395,6 +401,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
       if (form.get('action') === 'attach') await addLegacyAttachments(env, user, form, id);
       else await changeClaim(env, user, form, id, ctx);
     }
+    if(ctx&&(id===null||form.get('action')==='attach'))ctx.waitUntil(syncClaims(env,savedId).catch(()=>console.warn('Retry arsip KPB',savedId)));
     return new Response(null, {status: 303, headers: {Location: `${path}/${savedId}#rincian`}});
   }
   if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');

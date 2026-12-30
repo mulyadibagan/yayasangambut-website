@@ -1,3 +1,4 @@
+import {reportName} from './report-archive.mjs';
 const q=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
 
 export function queuePjumReviewEmail(env,row,event,at,note){
@@ -91,7 +92,7 @@ async function sendQueuedEmails(env,table,requestId){
 export function queuePjumSubmissionEmail(env,row,event,at,sourceEmailId=null){
  const report=JSON.parse(row.report);
  const number=String(report.report_number||row.id).replace(/[\r\n]+/g,' ').trim().slice(0,120)||row.id;
- const payload={...(sourceEmailId?{action:'notifyEmailReview',channel:'email',kind:'PJUM',sourceEmailId}:{action:'sendPjumSubmission'}),notificationKey:'pjum:'+event,requestId:row.id,number,amount:report.total,advanceAmount:row.total,recipient:'rienaprasiddha@yayasangambut.org'};
+ const payload={...(sourceEmailId?{action:'notifyEmailReview',channel:'email',kind:'PJUM',sourceEmailId}:{action:'sendPjumSubmission'}),notificationKey:'pjum:'+event,requestId:row.id,number,...(report.report_number&&/[0-9]/.test(number)?{filename:reportName(number)}:{}),amount:report.total,advanceAmount:row.total,recipient:'rienaprasiddha@yayasangambut.org'};
  return q(env,`INSERT INTO yg_pjum_review_emails (id,request_id,payload,next_attempt_at)
  SELECT ?,id,?,? FROM yg_advance_requests WHERE id=? AND last_event=? AND status='pjum_submitted'`,
  event,JSON.stringify(payload),at,row.id,event);
