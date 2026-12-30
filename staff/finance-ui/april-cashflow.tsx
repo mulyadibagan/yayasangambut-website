@@ -316,7 +316,7 @@ function AprilMutations({rows,selection,onBack}:{rows:AprilBankRow[];selection?:
    &&(!evidenceStatus||hasEvidence===(evidenceStatus==='linked'))
    &&(!search||[row.description,row.reference,...links.map(([,label])=>label)].some(value=>value?.toLocaleLowerCase('id-ID').includes(search)));
  }).sort((a,b)=>(b.date??'').localeCompare(a.date??''));
- return <details className="april-budget-detail april-mutations" ref={details}>
+ return <details className="april-budget-detail april-mutations" ref={details} open>
   <summary ref={summary}>Mutasi &amp; Bukti APRIL Dayun</summary>
   {onBack&&<button type="button" className="april-back-to-cashflow" onClick={onBack}>Kembali ke Cashflow</button>}
   <div className="april-mutation-filters">
