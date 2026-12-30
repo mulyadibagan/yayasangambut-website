@@ -1,4 +1,4 @@
-import {addArchive} from './project-receipt-archive.mjs';
+import {addArchive,recoverIndex} from './project-receipt-archive.mjs';
 import {addClaimReceipts} from './project-receipts.mjs';
 import {inboxPD,requestPD,signPD,pdRows,notifyPD} from './fpar-review.mjs';
 import {drafts,saveDraft,registeredAccounts} from './fpar.mjs';
@@ -280,7 +280,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const withReceipts=id!=='APRIL'&&new URL(req.url).searchParams.get("print")!=="1";
    const summary=activitySummary({withReceipts,project,activities,config,requests,records:docs.records,
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
-   if(withReceipts)await addArchive(env,summary,id);
+   if(withReceipts){
+    await addArchive(env,summary,id);
+    if(summary.archiveUnavailable&&financeOwner(user))summary.canRecoverArchive=true;
+   }
    const paid=claims.results.filter(r=>claimIds.has(r.id)&&r.status==='paid');
    const print=new URL(req.url).searchParams.get("print")==="1";
    const check=['SPMCLS','CORE26','MAEARTH'].includes(id);
@@ -456,6 +459,11 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   return Response.redirect(new URL('/finance/bank/api?view=fpar&id='+encodeURIComponent(id),req.url).href,303);
  }
  const data=await payload(req);
+ if(data?.action==='recover-receipt-index'){
+  if(!financeOwner(user)||!financeDashboardAccess(user))fail(403,'Hanya Direktur.');
+  if(!await recoverIndex(env,data.index))fail(409,'Indeks tidak sesuai dengan arsip terverifikasi.');
+  return response({ok:true});
+ }
  if(data?.action==='fpar-signature'){
   const result=await requestPD(env,user,data);
   ctx?.waitUntil(notifyPD(env,data.id));
