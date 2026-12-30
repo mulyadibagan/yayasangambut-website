@@ -4,6 +4,7 @@ import {useEffect,useState} from 'react';
 type Notification={id:string,number:string,applicant:string,total:number,note:string,href:string,title?:string,actionLabel?:string};
 export default function FinanceNotifications(){
  const [items,setItems]=useState<Notification[]>([]);
+ const [tasks,setTasks]=useState<Notification[]|null>(null);
  const [director,setDirector]=useState(false);
  const [error,setError]=useState(false);
  useEffect(()=>{
@@ -25,8 +26,8 @@ export default function FinanceNotifications(){
     if(!response.ok)throw Error();
     const data=await response.json();
     if(!Array.isArray(data.items))throw Error();
-    if(active){setItems(data.director?current(data.items):data.items);setDirector(data.director===true);setError(false);}
-   }catch{if(active){setItems([]);setError(true);}}
+    if(active){setTasks(Array.isArray(data.tasks)?data.tasks:null);setItems(data.director?current(data.items):data.items);setDirector(data.director===true);setError(false);}
+   }catch{if(active){setItems([]);setTasks(null);setError(true);}}
    finally{loading=false;}
   }
   refresh();
@@ -35,14 +36,21 @@ export default function FinanceNotifications(){
   return ()=>{active=false;window.removeEventListener('yg-payout-queue',sync);clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);};
  },[]);
  if(error)return <p role="status" className="yg-finance-notifications">Daftar tugas belum dapat dimuat. Sistem akan mencoba lagi otomatis.</p>;
- if(director){
-  if(!items.length)return null;
+ if(director)return items.length?<TaskList label="Tugas Direktur" items={items}/>:null;
+ return <>
+  {tasks&&<TaskList label="Tugas Finance" items={tasks}/>}
+  {items.length>0&&<DonationList items={items}/>}
+ </>;
+}
+
+function TaskList({label,items}:{label:string,items:Notification[]}){
+ if(!items.length)return <section className="yg-finance-notifications" aria-label={label}><strong>{label} (0)</strong> · Tidak ada tugas tertunda.</section>;
   const rupiah=(value:number)=>'Rp '+Number(value).toLocaleString('id-ID');
-  return <section aria-label="Tugas Direktur" className="yg-finance-notifications"
+  return <section aria-label={label} className="yg-finance-notifications"
    style={{margin:'5px auto',padding:'6px 12px',maxWidth:1200,fontSize:13,overflowWrap:'anywhere'}}>
    <details>
     <summary style={{cursor:'pointer',lineHeight:'28px'}}>
-     <strong>Tugas Direktur ({items.length})</strong> · {items[0].title?.split(' · ')[0]} · {rupiah(items[0].total)}
+     <strong>{label} ({items.length})</strong> · {items[0].title?.split(' · ')[0]} · {rupiah(items[0].total)}
      {items.length>1?' · +'+(items.length-1)+' lainnya':''}
     </summary>
     <ul style={{maxHeight:'40vh',overflowY:'auto'}}>
@@ -55,8 +63,9 @@ export default function FinanceNotifications(){
     </ul>
    </details>
   </section>;
- }
- if(!items.length)return null;
+}
+
+function DonationList({items}:{items:Notification[]}){
  return <section className="yg-finance-notifications" aria-label="Notifikasi Finance" aria-live="polite">
   <details>
    <summary style={{cursor:'pointer',fontSize:14,lineHeight:1.45,overflowWrap:'anywhere'}}>

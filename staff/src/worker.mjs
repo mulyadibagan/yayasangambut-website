@@ -20,7 +20,7 @@ import {donationsRoute} from './donations.mjs';
 import {sendExpenseClaimEmails, sendPjumReviewEmails} from './pjum-review-email.mjs';
 import {directorTasks} from './director-tasks.mjs';
 import {officialAdvanceNumber,lastOriginalAdvanceSequence,financeIntegrationRoute,readIntegratedFinance} from './finance-integration.mjs';
-import {financeNotifications} from './finance-notifications.mjs';
+import {financeNotifications,financeTasks} from './finance-notifications.mjs';
 import {syncAdvanceDrive} from './advance-drive.mjs';
 import {lettersApi,letterAccess} from './letters.mjs';
 import {teamSizesApi,teamSizesAccess} from './team-sizes.mjs';
@@ -340,7 +340,8 @@ async function route(req,env,ctx){
     if(url.pathname==='/finance/api/tasks'&&req.method==='GET'){
       const director=financeOwner(u);
       const items=director?await directorTasks(env,u,officialAdvanceNumber,lastOriginalAdvanceSequence):await financeNotifications(env,u);
-      return Response.json({director,items},{headers:{'Cache-Control':'private, no-store'}});
+      const tasks=director?undefined:await financeTasks(env,u,officialAdvanceNumber,lastOriginalAdvanceSequence);
+      return Response.json({director,items,tasks},{headers:{'Cache-Control':'private, no-store'}});
     }
     if(url.pathname==='/finance/controls')return financeScreen(req,u,controls(req,env,u,financeOwner(u),()=>bookInputs(env,url)));
     if(['POST','PUT'].includes(req.method)&&(url.pathname.startsWith('/finance/journal/')||url.pathname==='/finance/bank/api'))await install(env.DB);
