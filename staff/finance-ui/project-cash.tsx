@@ -286,7 +286,7 @@ export function CashStyles(){
 
 type ArchiveProof={name:string;url:string;links:string[];groups:{no:string;lines:{date:string;description:string;amount:number}[]}[]};
 type Activity={proofs?:{archive?:ArchiveProof[];label:string;url:string;amount:number;report?:string;sheet?:string;scan?:string;receipts?:{no:string;date:string;description:string;amount:number}[]}[];kpb?:number;code:string;name:string;budget:number|null;reported:number;pending:number;reserved:number;review:number};
-type Analysis={pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
+type Analysis={canRecoverArchive?:boolean;pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
  claims:number;review:number;projected:number;extra:number;debt:number;after:number;warnings:string[];source:string|null;url:string|null;
  documents:{step:'director'|'review'|'ready';id:string;number:string;amount:number}[]};
 const pct=(a:number,b:number|null)=>b&&b>0?format.format(a*100/b)+'%':'—';
@@ -427,6 +427,7 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
    {d.documents.map(r=><p key={r.id}><a href={'/finance/advances?view=um&id='+encodeURIComponent(r.id)}>{r.number}</a> · {stage[r.step]} · {money(r.amount)}</p>)}
    <div className="cash-metrics"><div>Proyeksi total talangan<b>{money(d.after)}</b></div></div>
   </details>}
+  {d.canRecoverArchive&&<ReceiptRecovery/>}
   {d.warnings.map(w=><p key={w} role="alert">{w}</p>)}
  </div>;
 }
@@ -505,6 +506,25 @@ function SourceReview({d}:{d:Analysis}){
  </section>
 }
 
+function ReceiptRecovery(){
+ const [msg,setMsg]=useState('');
+ return <details><summary>Pulihkan indeks bukti · Direktur</summary>
+ <p>Tempel isi indeks PJUM yang sudah diperiksa dari Drive. Sistem hanya menyimpan satu salinan privat yang cocok dengan versi terverifikasi. Saldo dan jurnal tidak berubah.</p>
+ <form onSubmit={async event=>{
+  event.preventDefault();
+  const index=String(new FormData(event.currentTarget).get('index')||'').trim();
+  setMsg('Memeriksa…');
+  try{
+   const res=await fetch('/finance/bank/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'recover-receipt-index',index})});
+   if(!res.ok||!(await res.json()).ok)throw Error();
+   setMsg('Indeks tersedia. Buka kembali tab Anggaran & realisasi.');
+  }catch{setMsg('Indeks belum tersimpan. Periksa berkas sumber dan akses Direktur.');}
+ }}>
+ <textarea name="index" aria-label="Indeks PJUM terverifikasi" autoComplete="off" spellCheck={false} required />
+ <button type="submit" disabled={msg==='Memeriksa…'||msg.startsWith('Indeks tersedia')}>Pulihkan indeks bukti</button>
+ <p role="status">{msg}</p>
+ </form></details>;
+}
 function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project["managementBudget"];funding:FundingComparison;d:Analysis;net:number;audit:number;stale:boolean}){
  const [filter,choose]=useState('Semua');
  const approved=d.reported-d.review+(d.kpb??0)+audit;
