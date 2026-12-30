@@ -242,6 +242,23 @@ type AprilBankRow = MonthlyBankRow & {
  evidence?:Array<{label?:string;url:string}>;
 };
 
+// Bank history uses allocation IDs. The project register uses the parent bank ID.
+function withAprilDocuments(row:AprilBankRow,project?:ReturnType<typeof useProjectCash>['project']){
+ if(project?.key!=='APRIL'||row.dateIssue||!row.date||!row.id)return row;
+ const id=row.id.split(':').slice(0,2).join(':');
+ const matches=project.rows.filter(entry=>entry.id===id&&entry.date===row.date&&entry.amount===row.credit-row.debit);
+ if(matches.length!==1||!matches[0].links?.length)return row;
+ const evidence=[...(row.evidence??[])];
+ const identity=(url:string)=>url.match(/^https:\/\/(?:drive|docs)\.google\.com\/(?:file|spreadsheets|document)\/d\/([\w-]+)/)?.[1]??url;
+ const seen=new Set(evidence.map(item=>identity(item.url)));
+ for(const link of matches[0].links){
+  if(!link.url||seen.has(identity(link.url)))continue;
+  seen.add(identity(link.url));
+  evidence.push({url:link.url,label:link.url.endsWith('/finance/advances/claims/3#rincian')?'KPB 2 · Bagian APRIL Dayun':link.label});
+ }
+ return {...row,evidence};
+}
+
 function aprilEvidence(row:AprilBankRow){
  const links=new Map((row.evidence??[]).map(item=>[item.url,item.label?.trim()||'Buka bukti']));
  if(row.credit>0&&aprilFunding(row)==='services'&&!Array.from(links.values()).some(label=>label.includes('10/YG-RAPP/26'))){
@@ -299,7 +316,7 @@ function AprilMutations({rows,selection,onBack}:{rows:AprilBankRow[];selection?:
    &&(!evidenceStatus||hasEvidence===(evidenceStatus==='linked'))
    &&(!search||[row.description,row.reference,...links.map(([,label])=>label)].some(value=>value?.toLocaleLowerCase('id-ID').includes(search)));
  }).sort((a,b)=>(b.date??'').localeCompare(a.date??''));
- return <details className="april-budget-detail april-mutations" ref={details}>
+ return <details className="april-budget-detail april-mutations" ref={details} open>
   <summary ref={summary}>Mutasi &amp; Bukti APRIL Dayun</summary>
   {onBack&&<button type="button" className="april-back-to-cashflow" onClick={onBack}>Kembali ke Cashflow</button>}
   <div className="april-mutation-filters">
@@ -794,7 +811,9 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  const refundIds=new Map(summary?.refunds??[]);
  const [budget,setBudget,error]=useAprilData<any>('/finance/advances/api/project?id=APRIL&timeline=1','Pembaruan anggaran dan klaim belum berhasil. Periksa data sebelum menggunakan proyeksi.');
  const history=useLiveBankHistory(baselineHistory);
- const cash=aprilCash(history.rows),s=budget?.budgetSummary,rows:ActivityBudget[]=budget?.activities||[];
+ const bank=aprilCash(history.rows);
+ const cash={...bank,rows:bank.rows.map((row:AprilBankRow)=>withAprilDocuments(row,view?.error?undefined:view?.project))};
+ const s=budget?.budgetSummary,rows:ActivityBudget[]=budget?.activities||[];
  const relatedReturns=(history.rows as AprilBankRow[]).filter(row=>
   row.credit>0 && /april\s*dayun/i.test(row.description) &&
   row.evidence?.some(item=>item.label?.startsWith('Kuitansi DON/')) &&
