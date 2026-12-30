@@ -53,6 +53,7 @@ export function ProjectIncomeSummary({full=false}:{full?:boolean}){
   return ()=>watch.disconnect();
  },[full]);
  const [project,setProject]=useState('');
+ const [business,setBusiness]=useState<(Omit<ReceiptRow,'rawDate'>&{id:string;date:string})[]>([]);
  const [archive,setArchive]=useState<ReceiptRow[]>([]);
  const [canEdit,setCanEdit]=useState(false);
  const [loadError,setLoadError]=useState(false);
@@ -71,7 +72,7 @@ export function ProjectIncomeSummary({full=false}:{full?:boolean}){
     const response=await fetch(receiptHistoryApi,{signal:controller.signal});
     if(!response.ok)throw Error();
     const data=await response.json();
-    setArchive(data.rows);setCanEdit(data.canEdit);
+    setBusiness(data.business??[]);setArchive(data.rows);setCanEdit(data.canEdit);
    }catch(error){if(!controller.signal.aborted)setLoadError(true);}
   })();
   return ()=>controller.abort();
@@ -85,8 +86,9 @@ export function ProjectIncomeSummary({full=false}:{full?:boolean}){
    coverage.push({...entry,year:historicalYear,from:'',to:''});
   }
   coverage.sort((a,b)=>a.year.localeCompare(b.year));
-  return {coverage,rows:[...historicalRows,...source.rows.filter(row=>!importedYears.has(row.year))]};
- },[archive,source]);
+  const extra=business.filter(b=>!source.rows.some(r=>r.id===b.id||(b.reference&&r.reference===b.reference&&r.date===b.date&&r.credit===b.credit))).map(b=>({...b,rawDate:date(b.date),debit:0,projectIncome:true}));
+  return {coverage,rows:[...historicalRows,...extra,...source.rows.filter(row=>!importedYears.has(row.year))]};
+ },[archive,source,business]);
  const report=useMemo(()=>summarizeProjectReceipts(combined,year),[combined,year]);
  const peak=Math.max(1,...report.years.map((entry:{incoming:number})=>entry.incoming));
  const current=report.years.find((entry:{year:string;to:string})=>entry.year===year);
@@ -148,7 +150,7 @@ export function ProjectIncomeSummary({full=false}:{full?:boolean}){
    <h3>Rincian penerimaan{project?' · '+project:''}</h3>
    {project&&<button type="button" onClick={()=>setProject('')}>Semua donor</button>}
    <div className="history-scroll"><table><thead><tr><th>Tahun</th><th>Proyek</th><th>Tanggal</th><th>Uraian / referensi</th><th>Penerimaan</th></tr></thead>
-    <tbody>{transactions.map(row=><tr key={row.id}><td>{row.year}</td><th>{row.project}</th><td>{row.rawDate||'—'}</td><td>{row.description}{row.reference&&<small>{row.year<'2022'?'Baris histori ':'Referensi '}{row.reference}</small>}</td><td>{money(row.credit)}</td></tr>)}</tbody>
+    <tbody>{transactions.map(row=><tr key={row.id}><td>{row.year}</td><th>{row.project}</th><td>{row.rawDate||'—'}</td><td>{business.some(b=>b.id===row.id)?<a href={'/finance/journal/pekanbaru#'+encodeURIComponent(row.id)}>{row.description}</a>:row.description}{row.reference&&<small>{row.year<'2022'?'Baris histori ':'Referensi '}{row.reference}</small>}</td><td>{money(row.credit)}</td></tr>)}</tbody>
    </table></div>
    {!transactions.length&&<p>Tidak ada penerimaan untuk pilihan ini.</p>}
   </section>}

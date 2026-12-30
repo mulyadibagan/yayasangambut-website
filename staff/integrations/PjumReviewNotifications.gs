@@ -43,7 +43,7 @@ function sendPjumReview_(payload) {
       'Referensi notifikasi: ' + marker
     ].filter(Boolean).join('\n\n');
     properties.setProperty(marker, 'sending');
-    GmailApp.sendEmail(recipient, submission ? '[YG Finance] Mohon pemeriksaan PJUM - ' + number : approval ? '[YG Finance] UM disetujui — siap diproses' : '[YG Finance] PJUM diperiksa - ' + number, body, {name:'YG Finance'});
+    GmailApp.sendEmail(recipient, submission ? '[YG Finance] Mohon pemeriksaan PJUM - ' + number : approval ? '[YG Finance] UM disetujui — siap diproses' : '[YG Finance] PJUM diperiksa - ' + number, body, submission ? {name:'YG Finance',cc:'mulyadi@yayasangambut.org'} : {name:'YG Finance'});
     properties.setProperty(marker, 'sent');
     return {ok:true,sent:true,notificationKey:key};
   } finally { lock.releaseLock(); }

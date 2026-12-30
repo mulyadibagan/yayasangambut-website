@@ -4,7 +4,7 @@ function sendExpenseClaimUpdate_(payload) {
   const decision = payload.decision;
   const key = 'kpb:' + id + ':' + decision;
   const emailPattern = /^[a-z0-9._%+-]+@yayasangambut\.org$/;
-  const recipient = String(payload.recipient || '');
+  const recipient = decision === 'submit' ? 'rienaprasiddha@yayasangambut.org' : String(payload.recipient || '');
   const actor = String(payload.actor || '');
   const number = String(payload.number || '');
   const note = String(payload.note || '');
@@ -44,7 +44,7 @@ function sendExpenseClaimUpdate_(payload) {
       'Referensi notifikasi: ' + marker
     ].filter(Boolean).join('\n\n');
     properties.setProperty(marker, 'sending');
-    GmailApp.sendEmail(recipient, subject, body, {name:'YG Finance'});
+    GmailApp.sendEmail(recipient, subject, body, submitted ? {name:'YG Finance',cc:'mulyadi@yayasangambut.org'} : {name:'YG Finance'});
     properties.setProperty(marker, 'sent');
     return {ok:true,sent:true,notificationKey:key};
   } finally {
