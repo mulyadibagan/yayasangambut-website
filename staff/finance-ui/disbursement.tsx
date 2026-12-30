@@ -5,7 +5,7 @@ import {usePathname} from 'next/navigation';
 const money=(value:number)=>'Rp'+value.toLocaleString('id-ID');
 type Entry={kind:"UM"|"KPB"|"Gaji",id:string|number,number:string|number,name?:string,title?:string,amount:number};
 type Stage={items:Entry[],UM:number,KPB:number,Gaji:number,total:number,count:number};
-type Report={pdHistory?:{id:string,number:string,amount:number,completed:string}[],pdInbox?:{accounts?:{source:string,target:string},mailSent?:boolean,accountIssue?:boolean,stage?:"director"|"transfer",id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
+type Report={pdInbox?:{accounts?:{source:string,target:string},mailSent?:boolean,accountIssue?:boolean,stage?:"director"|"transfer",id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
 const stages=[['review','Menunggu pemeriksaan'],['director','Menunggu persetujuan Direktur'],['ready','Siap dicairkan']] as const;
 
 const breakdown=(s:Stage)=>(['UM','KPB','Gaji'] as const).filter(k=>s[k]>0).map(k=>k+' '+money(s[k])).join(' · ');
@@ -103,11 +103,7 @@ export default function Disbursement(){
     })}
 
    </div>}
-   {!!report.pdHistory?.length&&<details className="yg-pay-list">
-    <summary>Riwayat pemindahbukuan ({report.pdHistory.length})</summary>
-    {report.pdHistory.map(pd=><a key={pd.id} href={'/finance/bank/api?view=fpar&id='+encodeURIComponent(pd.id)}>
-     <span>{pd.completed} · {pd.number}</span><strong>{money(pd.amount)}</strong></a>)}
-   </details>}
+
    {!!report.payrollReview?.length&&<details className="yg-pay-list">
     <summary style={{cursor:'pointer',color:'#795115'}}>Perlu verifikasi · {report.payrollReview.length} pengajuan gaji di luar total dan proyeksi</summary>
     {report.payrollReview.map(row=><a key={row.id} href={'/finance/payroll?id='+encodeURIComponent(row.id)}>
