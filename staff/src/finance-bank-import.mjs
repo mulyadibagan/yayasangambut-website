@@ -1,3 +1,4 @@
+import {addArchive} from './project-receipt-archive.mjs';
 import {addClaimReceipts} from './project-receipts.mjs';
 import {inboxPD,requestPD,signPD,pdRows,notifyPD} from './fpar-review.mjs';
 import {drafts,saveDraft,registeredAccounts} from './fpar.mjs';
@@ -279,6 +280,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const withReceipts=id!=='APRIL'&&new URL(req.url).searchParams.get("print")!=="1";
    const summary=activitySummary({withReceipts,project,activities,config,requests,records:docs.records,
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
+   if(withReceipts)await addArchive(env,summary,id);
    const paid=claims.results.filter(r=>claimIds.has(r.id)&&r.status==='paid');
    const print=new URL(req.url).searchParams.get("print")==="1";
    const check=['SPMCLS','CORE26','MAEARTH'].includes(id);
