@@ -488,6 +488,7 @@ function SourceReview({d}:{d:Analysis}){
  {source('1VJ1FUBDghL7EMBmazM4Cz1nNDReM0jqQ','PJUM 01')}{source('1LD7uA1kFeFRiXmJ5Rb6IAgDECO7a59gT','PJUM 02')}{source('1DIo4V9cSaxyg352bo2meM0OBArChszyq','PJUM 03')}{source('1phlnTCPavJC9K3wfefxGMK6g6TS-PNdf','PJUM 04')}
  </>}
  {d.key==='CORE25'&&<>
+ <p>GL 2025 · Baris 39 mencatat Rp88.108.000 termasuk servis laptop Rp3.108.000. Bagian Core Fund Rp85.000.000 ditambah pelunasan Rp14.999.770 sesuai nilai PJUM Rp99.999.770. Periksa kredit akun 117 lintas tahun sebelum menyimpulkan sisa UM.</p>
  <h4>PKS 013/BP/III/2025 · Rekonsiliasi empat triwulan</h4>
  <div style={{overflowX:'auto'}}><table><thead><tr><th>Triwulan</th><th>Laporan donor</th><th>PJUM 02</th><th>Donor − PJUM</th></tr></thead><tbody>
  {quarter.map(([q,a,b])=><tr key={q}><th>{q}</th><td>{amount(a)}</td><td>{amount(b)}</td><td>{amount(a-b)}</td></tr>)}
@@ -524,6 +525,17 @@ function ReceiptRecovery(){
  <button type="submit" disabled={msg==='Memeriksa…'||msg.startsWith('Indeks tersedia')}>Pulihkan indeks bukti</button>
  <p role="status">{msg}</p>
  </form></details>;
+}
+function SpmAuditEvidence(){
+ return <section className="expense-doc" aria-label="Bukti pembayaran langsung audit SPM-CLS">
+ <b>Pembayaran langsung · sudah termasuk dalam realisasi</b>
+ <div>12 Mei 2026 · Form PD 010 · Rp7.115.000</div>
+ <a href="https://drive.google.com/file/d/1fXWQJ81hzkQ5QGLAhz_S4kBq3_AleU60/view" target="_blank" rel="noreferrer">Form PD disetujui ↗</a>
+ <a href="https://drive.google.com/file/d/16Ls9XPzHewTo3GyNWDytUBk76zf9W2g2/view" target="_blank" rel="noreferrer">DP audit 50% · Invoice 067 · Rp3.885.000 ↗</a>
+ <a href="https://drive.google.com/file/d/1MfUlxP1sSgdMI9Q3Dh3Gi4mLYEcGaAqp/view" target="_blank" rel="noreferrer">Konsultansi akuntansi · Rp3.230.000 ↗</a>
+ <div>29 Juni 2026 · CK 923985</div>
+ <a href="https://drive.google.com/file/d/1GfHzEpkPaewD9ZM23NYFdPwWK-kI52dz/view" target="_blank" rel="noreferrer">Pelunasan audit · Invoice 081 · Rp3.885.000 ↗</a>
+ </section>;
 }
 function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project["managementBudget"];funding:FundingComparison;d:Analysis;net:number;audit:number;stale:boolean}){
  const [filter,choose]=useState('Semua');
@@ -634,6 +646,7 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  <h3>Anggaran dan penggunaan per kegiatan</h3>
  <SourceReview d={d}/>
  {coreAdvance&&<p>UM berjalan mengikuti akun 117 dan ditampilkan satu kali.</p>}
+ {d.key==='BPDPKS'&&<p>Riwayat 2025 · GL tab BPDB baris 6 dan 9 memuat UM Rp108.000.000 dan penggantian Rp88.000.000. Cocokkan dengan PJUM dan status register 2025 sebelum memproses ulang.</p>}
  <small>Pilih kode kegiatan untuk melihat bukti. UM berjalan dan dokumen dalam pemeriksaan belum masuk penggunaan.{!!allocationOnly&&' Penggunaan mencakup alokasi MGT satu kali. Talangan tidak menambah biaya.'}</small>
  <div className="cvfilters" role="group" aria-label="Filter serapan">{cols.map((c,i)=><button type="button" key={c} aria-pressed={filter===c} onClick={()=>choose(c)}>{c} · {groups[i].length}</button>)}</div>
  {!available&&<div role="status">Realisasi belum tersedia</div>}
@@ -642,7 +655,8 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  <table><thead><tr><th>Kode dan kegiatan</th><th>Anggaran</th><th>{d.key==='SPM25'?'Realisasi PJUM':d.key==='CORE25'?'Realisasi donor':'Penggunaan'}</th><th>{d.key==='SPM25'?'Pagu dikurangi PJUM':'Sisa'}</th><th>Serapan</th><th>UM berjalan</th></tr></thead>
  <tbody>{list.map((r,i)=>{
  const {a,used}=r,total=usage(r),over=exceeds(r);
- return <tr key={a.code+i} className={over?'warn':''}><td><details><summary>{a.code} · {a.name}{a.proofs?.some(f=>f.archive?.length)&&<small> · Rincian PJUM</small>}{a.proofs?.some(f=>f.receipts?.length)&&<small> · {a.proofs.reduce((n,f)=>n+(f.receipts?.length||0),0)} kuitansi tertaut</small>}{a.code==='MGT'&&!!allocationOnly&&<small> · Alokasi internal</small>}</summary>
+ const auditProof=d.key==='SPMCLS'&&d.asOf.startsWith('2026')&&!d.historical&&!stale&&available&&a.code==='2.1.3'&&audit===1100000000&&used===audit&&!a.proofs?.length;
+ return <tr key={a.code+i} className={over?'warn':''}><td><details><summary>{a.code} · {a.name}{auditProof&&<small> · 3 invoice tertaut</small>}{a.proofs?.some(f=>f.archive?.length)&&<small> · Rincian PJUM</small>}{a.proofs?.some(f=>f.receipts?.length)&&<small> · {a.proofs.reduce((n,f)=>n+(f.receipts?.length||0),0)} kuitansi tertaut</small>}{a.code==='MGT'&&!!allocationOnly&&<small> · Alokasi internal</small>}</summary>
  {a.code==='MGT'&&internal&&<div className="cvpair">Alokasi internal<b>{value(internal.allocated)}</b></div>}
  <div>Realisasi dokumen {available?value(used):'—'}</div>
   {!!a.review&&<div className="cvpair">Diperiksa<b>{available?value(a.review):'—'}</b></div>}
@@ -656,6 +670,8 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  {f.archive.map(doc=><section key={doc.url}>
  <a href={doc.url} target="_blank" rel="noreferrer">PJUM · {doc.name} ↗</a>
  {doc.links.map((url,n)=><a key={url} href={url} target="_blank" rel="noreferrer">Bukti{doc.links.length>1?' '+(n+1):''} ↗</a>)}
+ {doc.groups.some(g=>!g.no)&&<small>Periksa nomor pada bukti asli · {doc.groups.filter(g=>!g.no).reduce((n,g)=>n+g.lines.length,0)} baris tanpa nomor di laporan</small>}
+ {doc.links.some(url=>url.includes('/15OId-fkdRj9LIX5ec1Qgip0gswZ4lTj8/'))&&doc.groups.some(g=>String(g.no)==='10')&&<p>Hotel Berlian · 6–7 Agustus 2025 · halaman 10–12. Tiga kamar berbeda masing-masing Rp317.000. Kuitansi 10 kamar 304 (folio 0027759), 11 kamar 311 (0027758), 12 kamar 310 (0027757).</p>}
  <details><summary>{doc.groups.reduce((s,g)=>s+g.lines.length,0)} baris pengeluaran · {doc.groups.filter(g=>g.no).length} nomor kuitansi</summary>
  {doc.groups.map(g=><article key={g.no}>
  <strong>{g.no?'Kuitansi '+g.no:'Nomor kuitansi tidak tercantum'}</strong>
@@ -671,7 +687,7 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  <div className="cvpair"><span>{line.description}</span><b>{value(line.amount)}</b></div>
  </article>)}</details>:f.url.includes('view=um')?<small>Menunggu laporan PJUM.</small>:<div><small>Rincian kuitansi belum terverifikasi untuk kode ini.</small></div>}
  </div>)}
- {!a.proofs?.length&&used>0&&<small>Dokumen per kode belum tertaut</small>}
+ {auditProof?<SpmAuditEvidence/>:!a.proofs?.length&&used>0&&<small>Dokumen per kode belum tertaut</small>}
  </details></td>
  <td data-label="Anggaran">{value(a.budget)}</td><td data-label="Penggunaan">{available?value(total):'—'}</td>
  <td data-label="Sisa">{available&&a.budget!==null?value(a.budget-total):'—'}</td>
