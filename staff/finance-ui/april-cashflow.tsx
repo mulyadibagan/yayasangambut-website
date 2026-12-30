@@ -671,7 +671,7 @@ function FirstTermAllocation({receipts,activities,claim,start,end}:{receipts:Apr
  </>}
  </section>;
 }
-type DayunLine={key:string;code?:string;number:string;activity:string;service:boolean;status:string;date:string|null;ref:string|null;cash:number;realized:number|null;due:number;kind:'UM'|'KPB'};
+type DayunLine={receipts?:{code:string;no:number|string;description:string;amount:number;date?:string;page?:number;end?:number}[];key:string;code?:string;number:string;activity:string;service:boolean;status:string;date:string|null;ref:string|null;cash:number;realized:number|null;due:number;kind:'UM'|'KPB'};
 function DayunExpenses({lines}:{lines:DayunLine[]}){
  const [filter,setFilter]=useState('Semua'),[fund,setFund]=useState('Semua dana'),[query,setQuery]=useState('');
  const categories=['Semua','Belum dilaporkan','Sudah dilaporkan','KPB dibayar','KPB menunggu'];
@@ -715,7 +715,7 @@ function DayunExpenses({lines}:{lines:DayunLine[]}){
  {!visible.length?<p role="status">Tidak ada transaksi yang sesuai.</p>:<table className="dy-table"><thead><tr>{['Kegiatan','Dokumen','Status','Kas keluar','Realisasi'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
  <tbody>{visible.map(r=><tr key={r.key+':'+(r.code||'')}>
  <th scope="row">{r.code&&!r.activity.startsWith(r.code)?r.code+' · ':''}{r.activity}<small>{r.service?'Dana jasa':'Dana kegiatan'} · {r.date?date(r.date):'Tanggal belum tersedia'}</small></th>
- {cell('Dokumen',<><a href={r.kind==='UM'?'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(r.key.slice(3)):'/finance/advances/claims'}>{r.kind==='UM'?'UM ':''}{r.number}</a>{category(r)===2&&<small><a href={'/finance/advances?id='+encodeURIComponent(r.key.slice(3))+'&view=review'}>Lihat PJUM</a></small>}{r.ref&&<small>Ref. {r.ref}</small>}</>)}
+ {cell('Dokumen',<><a href={r.kind==='UM'?'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(r.key.slice(3)):reportUrl(r)}>{r.kind==='UM'?'UM ':''}{r.number}</a>{category(r)===2&&<small><a href={'/finance/advances?id='+encodeURIComponent(r.key.slice(3))+'&view=review'}>Lihat PJUM</a></small>}{r.ref&&<small>Ref. {r.ref}</small>}</>)}
  {cell('Status',<><span className="dy-tag" data-pending={[1,4].includes(category(r))}>{categories[category(r)]}</span><small>{r.kind==='UM'?advanceStatus[r.status]:r.due?'Tagihan '+money(r.due):'Tanpa PJUM'}</small></>)}
  {cell('Kas keluar',r.due?'—':money(r.cash))}
  {cell('Realisasi',<>{r.realized==null?'—':money(r.realized)}{category(r)===2&&r.realized!=null&&r.cash>r.realized&&<small>Selisih UM {money(r.cash-r.realized)}</small>}</>)}
@@ -1406,6 +1406,26 @@ function activitySummary(lines:DayunLine[],settled=false){
  return {groups,canSplit,unmapped:mapped.filter(l=>!linked.has(l)),total:sum(groups.map(g=>g.budget)),
   monthly:[0,1,2].map(i=>sum(groups.map(g=>g.months[i])))};
 }
+function reportUrl(l:DayunLine){
+ if(l.kind==='KPB')return /^kpb:\d+$/.test(l.key)?'/finance/advances/claims/'+l.key.slice(4)+'#rincian':'/finance/advances/claims';
+ return '/finance/advances?id='+encodeURIComponent(l.key.slice(3))+(l.realized!=null?'&view=review':'&view=um');
+}
+function ExpenseDocuments({docs}:{docs:DayunLine[]}){
+ return <>{docs.map(l=>{
+  const rows=(l.receipts||[]).filter(r=>r.code===l.code);
+  const verified=!!rows.length&&rows.reduce((n,r)=>n+r.amount,0)===l.realized;
+  return <section key={l.key} style={{paddingBlock:10}}>
+   <a href={reportUrl(l)} target="_blank" rel="noreferrer"><strong>{l.kind==='UM'&&l.realized!=null?'PJUM untuk ':''}{l.number} ↗</strong></a>
+   {l.due?<p>Belum dibayar</p>:l.realized==null?<p>UM cair {money(l.cash)} · Menunggu PJUM</p>:<>
+    <p>{money(l.realized)}{verified?' · '+rows.length+' kuitansi':' · Buka laporan untuk memeriksa rincian.'}</p>
+    {l.key==='kpb:3'&&<p><a href="/finance/advances/claims/3/files/workbook">Unduh Excel KPB 2</a> · <a href="/finance/advances/claims/3/files/receipts">Unduh PDF kuitansi</a></p>}
+    {verified&&<div className="scroll"><table aria-label={'Kuitansi '+l.number+' kegiatan '+l.code}><thead><tr><th>No.</th><th>Tanggal</th><th>Pengeluaran</th><th className="amount">Jumlah</th></tr></thead>
+    <tbody>{rows.map(r=><tr key={r.no}><td>{r.no}</td><td style={{whiteSpace:'nowrap'}}>{r.date?date(r.date):'—'}</td><td>{r.description}{r.page&&<small style={{display:'block'}}>PDF hlm. {r.page}{r.end!==r.page?'–'+r.end:''}</small>}</td><td className="amount">{money(r.amount)}</td></tr>)}</tbody>
+    <tfoot><tr><th colSpan={3}>Total kegiatan {l.code}</th><th className="amount">{money(l.realized)}</th></tr></tfoot></table></div>}
+   </>}
+  </section>
+ })}</>
+}
 function DayunRab({lines,registerTotal,settled}:{settled:boolean;lines:DayunLine[]|null;registerTotal?:number}){
  const {groups,unmapped,total,monthly,canSplit}=activitySummary(lines||[],settled);
  const actual=groups.reduce((n,g)=>n+g.actual,0);
@@ -1456,11 +1476,12 @@ function DayunRab({lines,registerTotal,settled}:{settled:boolean;lines:DayunLine
  {i===4&&lines&&g.budget>0&&<progress aria-label={'Serapan '+g.code} max={g.budget} value={Math.max(0,Math.min(g.actual,g.budget))}/>}</div>)}</div>
 
  {lines&&<div>{!g.docs.length?'Belum ada dokumen tertaut':g.open?'Masih ada laporan atau pembayaran tertunda':'Realisasi tercatat'}{g.actual>g.budget&&<strong role="alert"> · Melebihi pagu {money(g.actual-g.budget)}</strong>}</div>}
- <details><summary style={{cursor:'pointer',padding:'8px 0'}}>Rincian · {g.items.length} komponen dan {g.docs.length} dokumen</summary>
+ {g.docs.length>0&&<details><summary style={{cursor:'pointer',padding:'10px 0'}}>Rincian pengeluaran dan laporan · {g.docs.length} dokumen</summary>
+ <ExpenseDocuments docs={g.docs}/>
+ </details>}
+ <details><summary style={{cursor:'pointer',padding:'8px 0'}}>Rencana anggaran · {g.items.length} komponen</summary>
  <p>{schedule(g.months)}</p>
- {lines&&<p>Kas keluar bruto {money(g.cash)} · PJUM dilaporkan {money(g.pjum)} · KPB dibayar {money(g.kpb)} · Sisa pagu sebelum UM {money(g.budget-g.actual)}</p>}
  {g.items.map(r=><div key={r.code} style={{paddingBlock:6}}>{r.code} · {r.name} · <b>{money(r.months.reduce((a,b)=>a+b,0))}</b><br/><small>{schedule(r.months)}</small></div>)}
- {g.docs.map((l,i)=><p key={i}><a href={l.kind==='UM'?'/finance/advances?id='+encodeURIComponent(l.key.slice(3)):'/finance/advances/claims'}>{l.number}</a> · {l.code} · {l.due?'Belum dibayar':l.realized==null?'Belum dilaporkan':money(l.realized)}</p>)}
  </details></article>)}
  </section>
 }
@@ -1495,7 +1516,7 @@ function TermOne({rows,lines,claims,timeline}:{rows:ActivityBudget[];lines:Dayun
  {facts.filter(([,n])=>n>0).map(([label,n])=><div className="dyn-line" key={label}><span>{label}</span><b>{money(n)}</b></div>)}
  {timeline?.filter(t=>t.budgetCode===r.code).map((t,i)=><div key={i}>{t.title} · {t.months}</div>)}
  {docs.map(l=><div key={l.key} style={{display:'flex',flexWrap:'wrap',gap:12,paddingBlock:6}}>
- <a href={l.kind==='UM'?'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(l.key.slice(3)):'/finance/advances/claims'}>{l.kind==='UM'?'UM ':''}{l.number}</a>
+ <a href={l.kind==='UM'?'/finance/advances?project=APRIL&view=um&id='+encodeURIComponent(l.key.slice(3)):reportUrl(l)}>{l.kind==='UM'?'UM ':''}{l.number}</a>
  {l.kind==='UM'&&!['disbursed','pjum_draft','pjum_returned'].includes(l.status)&&<a href={'/finance/advances?id='+encodeURIComponent(l.key.slice(3))+'&view=review'}>Lihat PJUM</a>}
  {l.date&&<span>{date(l.date)}</span>}</div>)}
  {!docs.length&&<a href="/finance/advances?project=APRIL">Telusuri UM dan PJUM ↗</a>}</details>})}

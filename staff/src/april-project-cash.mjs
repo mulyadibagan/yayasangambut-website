@@ -1,3 +1,4 @@
+import {readAdvanceWorkbook} from './pjum-excel.mjs';
 import {canonicalStaffName} from './payroll-identity.mjs';
 import {payrollReport} from './payroll-data.mjs';
 import {dayunFunds} from './fund-advance.mjs';
@@ -107,6 +108,57 @@ export function dayunDistribution(ums,report,saving){
  }
  return rows.map(r=>({name:r.name,fee:r.fees[0]+r.fees[1],first:r.saved[0],second:r.saved[1]}));
 }
+// Read only the numbered index in the paid claim. Never add receipt amounts to the register.
+export function aprilReceiptIndex(bytes){
+ const book=readAdvanceWorkbook(bytes,true);
+ const sheet=book.sheets.find(s=>/name="Indeks Kuitansi"/i.test(s));
+ if(!sheet)return [];
+ const cells=book.readSheet(sheet);
+ const receipts=[],totals=new Map();
+ for(let i=2;i<=56;i++){
+  const get=c=>cells.get(c+i);
+  const no=Number(get('A')),code=String(get('B')),serial=Number(get('D')),description=String(get('E')||'').trim(),amount=Number(get('F')),page=Number(get('G')),end=Number(get('H'));
+  if(no!==i-1||!description||!Number.isSafeInteger(amount)||amount<=0||!Number.isFinite(serial)||serial<45000||serial>48000||!Number.isInteger(page)||!Number.isInteger(end)||page<1||end<page)return [];
+  const date=new Date((Math.floor(serial)-(book.date1904?24107:25569))*86400000).toISOString().slice(0,10);
+  if(date<'2026-10-08'||date>'2026-11-09')return [];
+  receipts.push({code,no,date,description,amount,page,end});
+  totals.set(code,(totals.get(code)||0)+amount);
+ }
+ if(totals.size!==4||totals.get('1.1')!==9918000||totals.get('2.1')!==11300000||totals.get('2.2')!==3356000||totals.get('3.4')!==2760000)return [];
+ const main=book.sheets.find(s=>/name="KPB"/i.test(s));
+ if(!main)return [];
+ const primary=book.readSheet(main),numbers=new Set();
+ for(let row=15;row<=90;row++){
+  const no=Number(primary.get('K'+row));
+  if(!no)continue;
+  if(!Number.isInteger(no)||no<1||no>55||numbers.has(no))return [];
+  numbers.add(no);
+  if(primary.get('A'+row)!==cells.get('D'+(no+1))||primary.get('B'+row)!==cells.get('E'+(no+1))||Number(primary.get('J'+row))!==receipts[no-1].amount)return [];
+ }
+ if(numbers.size!==55)return [];
+ return receipts;
+}
+async function aprilDetails(env,expenses,claims,um,settled){
+ const claim=claims.find(c=>Number(c.id)===3&&Number(c.claim_number)===2&&c.amount===27334000);
+ if(settled&&claim){
+  try{
+   const key=JSON.parse(claim.attachments||'{}').workbook?.key;
+   const file=key&&await env.MEDIA?.get(key);
+   const line=expenses.find(l=>l.key==='kpb:3'&&l.realized===27334000);
+   if(file&&line&&file.size<=5*1024*1024)line.receipts=aprilReceiptIndex(new Uint8Array(await file.arrayBuffer()));
+  }catch{/* The report link stays available when the index cannot be verified. */}
+ }
+ for(const line of expenses){
+  if(line.service||line.kind!=='UM'||!line.realized)continue;
+  const a=um.find(r=>'um:'+r.id===line.key);
+  try{
+   const items=JSON.parse(a.report).items.filter(it=>a.allocations?.length===1||it.activity_code===line.code);
+   if(!items.length||items.some(it=>!it.description||!Number.isSafeInteger(it.subtotal)||it.subtotal<=0||!it.receipt_no)||new Set(items.map(it=>String(it.receipt_no))).size!==items.length||items.reduce((n,it)=>n+it.subtotal,0)!==line.realized)continue;
+   line.receipts=items.map(it=>({code:line.code,no:String(it.receipt_no),date:it.date,description:it.description,amount:it.subtotal}));
+  }catch{/* A summary without supporting lines must not be split manually. */}
+ }
+}
+
 export function dayunExpenseLines(a){
  const sent=['pjum_submitted','pjum_checked','settlement','closed'].includes(a.status);
  const base={key:'um:'+a.id,kind:'UM',number:a.number,activity:a.activity,service:a.service,date:a.date,ref:a.ref,status:a.status,
@@ -144,7 +196,7 @@ export async function aprilProjectCashRoute(req, env, user) {
   const [requests,kpb,postings,cheque]=await env.DB.batch([
     env.DB.prepare(`SELECT id,seq,created_at,paid_date,payment_reference,status,total,actual,payload,report FROM yg_advance_requests
       WHERE json_extract(payload,'$.project_id')='APRIL' ORDER BY seq`),
-    env.DB.prepare(`SELECT id,payment_date,claim_number,allocation,title,status,amount,expense_reference,applicant_email,payment_reference
+    env.DB.prepare(`SELECT id,attachments,payment_date,claim_number,allocation,title,status,amount,expense_reference,applicant_email,payment_reference
       FROM yg_expense_claims WHERE upper(allocation||' '||title) LIKE '%APRIL%' OR upper(allocation||' '||title) LIKE '%APRDYN%'`),
     env.DB.prepare(`SELECT json_extract(setting_value,'$.bankId') AS bankId,json_extract(setting_value,'$.amount') AS amount
       FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*'
@@ -176,6 +228,7 @@ export async function aprilProjectCashRoute(req, env, user) {
     }
     const service={funds:groups.services,draft:serviceTotal(['pjum_draft','pjum_returned']),reported:serviceTotal(['pjum_submitted','pjum_checked','settlement','closed']),saving,...(distribution?{distribution}:{})};
     const expenses=um.flatMap(dayunExpenseLines).concat(claimLines);
+    if(financeDashboardAccess(user))await aprilDetails(env,expenses,claims,um,settled);
     return Response.json({expenses,service,activityFunds:groups.activities,settled,openActivities:um.filter(a=>!a.service&&['disbursed','pjum_draft','pjum_returned'].includes(a.status)).reduce((n,a)=>n+a.total,0),reported,due,paid,estimate,projected,warnings,
       refunds:rows.filter(r=>r.kind==='refund'&&r.id).map(r=>[r.id,r.credit])},
       {headers:{'Cache-Control':'private, no-store'}});

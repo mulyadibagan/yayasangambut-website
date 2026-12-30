@@ -4,9 +4,9 @@ const decode=s=>String(s||'').replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[a-f\d]+);
 const attr=(s,key)=>decode(s.match(new RegExp('(?:^|\\s)'+key+'="([^"]*)"'))?.[1]||'');
 const texts=s=>[...s.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m=>decode(m[1])).join('');
 
-export function readAdvanceWorkbook(bytes){
+export function readAdvanceWorkbook(bytes,normalizePrefix=false){
  let files,expanded=0;try{files=unzipSync(bytes,{filter:f=>{const keep=/^(?:xl\/(?:workbook.xml|_rels\/workbook.xml.rels|sharedStrings.xml|worksheets\/sheet\d+.xml))$/.test(f.name);if(keep){expanded+=f.originalSize;if(f.originalSize>8*1024*1024||expanded>16*1024*1024)throw Error('size');}return keep;}});}catch{fail(400,'Excel tidak valid atau terlalu besar.');}
- const doc=p=>{if(!files[p])fail(400,'Struktur Excel tidak lengkap.');const text=strFromU8(files[p]);if(/<!DOCTYPE|<!ENTITY/i.test(text))fail(400,'Deklarasi XML tidak didukung.');return text;};
+ const doc=p=>{if(!files[p])fail(400,'Struktur Excel tidak lengkap.');const text=strFromU8(files[p]);if(/<!DOCTYPE|<!ENTITY/i.test(text))fail(400,'Deklarasi XML tidak didukung.');return normalizePrefix?text.replace(/<(\/?)x:/g,"<$1"):text;};
  const ss=files['xl/sharedStrings.xml']?[...doc('xl/sharedStrings.xml').matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map(x=>texts(x[1])):[];
  const workbook=doc('xl/workbook.xml');
  const sheets=[...workbook.matchAll(/<sheet\s([^>]+)\/?\s*>/g)].map(m=>m[1]),relationships=[...doc('xl/_rels/workbook.xml.rels').matchAll(/<Relationship\s([^>]+)\/?\s*>/g)].map(m=>m[1]);
