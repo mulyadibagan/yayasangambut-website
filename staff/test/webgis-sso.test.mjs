@@ -33,3 +33,22 @@ test('SID single entry requires verified Workspace staff or the registered villa
  user={...u,email:'other@example.org'}
  await assert.rejects(issueCode(env,user,target))
 })
+
+test('WebGIS callback, preflight and exchange stay on the initiating site',async()=>{
+ const {issueCode}=await import('../src/webgis-sso.mjs')
+ const url=new URL('https://staff.yayasangambut.org/api/webgis/exchange')
+ const env={DB:{prepare:sql=>({bind:()=>({first:async()=>sql.includes('FROM users')?{id:'test',email:'test@yayasangambut.org',role:'staff'}:sql.startsWith('DELETE FROM webgis_codes')?{user_id:'test',scope:'webgis-staff',role:'staff'}:null,run:async()=>({})})})}}
+ const old='https://webgisyg.id', next='https://lanskap.yayasangambut.org'
+ for(const origin of [old,next]){
+  const state=(origin===next?'lanskap_':'')+'x'.repeat(43)
+  const result=await issueCode(env,{id:'test',email:'test@yayasangambut.org',role:'staff'},{purpose:'staff',state,challenge:'y'.repeat(43)})
+  assert.equal(result.headers.get('Location').split('#')[0],origin+'/staff-login.html')
+  const opts=await broker(new Request(url,{method:'OPTIONS',headers:{Origin:origin}}),{},url)
+  assert.equal(opts.headers.get('Access-Control-Allow-Origin'),origin)
+  for(const site of [old,next,'https://invalid.example']){
+   const req=new Request(url,{method:'POST',headers:{Origin:site},body:JSON.stringify({code:'test',state,verifier:'a'.repeat(43)})})
+   const res=await broker(req,env,url)
+   assert.equal(res.status,site===origin?200:403)
+  }
+ }
+})
