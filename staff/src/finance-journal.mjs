@@ -1272,7 +1272,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
    <p>Bintaro · 1102 · register hingga ${escape(cutoff)} · ${closing===null?'—':bankMoney(closing)}</p>
    <p>Pekanbaru Nangka · 1102.02 · Tabungan Bisnis ••••9894 · ${bankMoney(extra)} berdasarkan jurnal</p>
    <p>Total tercatat ${closing===null?'—':bankMoney(closing+extra)}. <a href="/finance/journal/pekanbaru">Impor dan cocokkan mutasi Pekanbaru · transfer internal</a></p>
-   ${business.map(e=>`<p>${escape(e.date)} · ${escape(e.stage)} · ${bankMoney(e.debit.startsWith('1102.02 ')?e.amount:-e.amount)} · ${sourceLink('Bukti',e.reports[0].url,url.origin)}</p>`).join('')}
+   ${business.map(e=>`<p>${escape(e.date)} · ${escape(e.stage)} · ${bankMoney(e.debit.startsWith('1102.02 ')?e.amount:-e.amount)} · ${sourceLink('Bukti',e.reports?.[0]?.url||e.url,url.origin)}</p>`).join('')}
    </section>`:'';
   return breakdown+`<section><h2>Posisi kas Mandiri</h2>${opening?.precisionNote ? "<p>"+escape(opening.precisionNote)+"</p>" : ""}
     <p class="note">Cakupan tanggal transaksi register ${escape(from || '—')} sampai ${escape(to || '—')}.</p>
