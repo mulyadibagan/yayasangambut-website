@@ -353,7 +353,9 @@ async function route(req,env,ctx){
       const headers={'Cache-Control':'private, no-store'};
       if(req.method==='GET'){
         const row=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(key).first();
-        return Response.json({rows:row?JSON.parse(row.setting_value):[],canEdit:financeOwner(u)},{headers});
+        const {businessIncome}=await import('./project-income-pku.mjs');
+        const business=financeDashboardAccess(u)?await businessIncome(env):[];
+        return Response.json({rows:row?JSON.parse(row.setting_value):[],business,canEdit:financeOwner(u)},{headers});
       }
       if(req.method!=='PUT')fail(405,'Metode tidak didukung.');
       if(!financeOwner(u)||req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Histori penerimaan dikelola oleh Direktur.');

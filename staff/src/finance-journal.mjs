@@ -1119,7 +1119,7 @@ function bankReconciliation(history, opening, entries, projects, url, notes, sum
         }
         if(sheet&&!Array.from(row.documents.keys()).some(h=>URL.parse(h)?.pathname===URL.parse(sheet).pathname))
           addBankDocument(row.documents,{url:sheet,label:'Rincian pengembalian UM · '+n.at.slice(0,10)},url);
-        if(!(/^(?:Pembaruan verifikasi .*Salinan final .*telah diperiksa\.|Telaah bukti 24 Des 2026 · )/i.test(text)))continue;
+        if(!(/^(?:Referensi tambahan [^·]+ · |Cek \d{6} · UM |Pembaruan verifikasi .*Salinan final .*telah diperiksa\.|Telaah bukti 24 Des 2026 · )/i.test(text)))continue;
         if(text.startsWith('Telaah bukti 24 Des 2026 · ')){
           for(const [,mid] of text.matchAll(/https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/([a-f0-9]{16})(?=$|\s)/g)){
             if(![...row.documents.keys()].some(h=>h.endsWith('/'+mid)))

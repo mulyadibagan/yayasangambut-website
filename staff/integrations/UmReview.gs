@@ -33,7 +33,7 @@ function notifyUmReview_(p) {
     }
     const body = ['Yth. Bu Riena,','Mohon periksa pengajuan UM ' + p.number + ' di YG Finance.', 'Nominal UM: Rp' + String(p.amount).replace(/\B(?=(\d{3})+(?!\d))/g,'.'), 'Tautan pemeriksaan: https://finance.yayasangambut.org/finance/advances?id=' + id, 'Referensi notifikasi: ' + marker].join('\n\n');
     props.setProperty(marker,'sending');
-    GmailApp.sendEmail(recipient,'[YG Finance] Mohon pemeriksaan UM - ' + p.number,body,{name:'YG Finance'});
+    GmailApp.sendEmail(recipient,'[YG Finance] Mohon pemeriksaan UM - ' + p.number,body,{name:'YG Finance',cc:'mulyadi@yayasangambut.org'});
     props.setProperty(marker,'sent');
     return done('sent');
   } finally { lock.releaseLock(); }
