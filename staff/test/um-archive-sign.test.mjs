@@ -26,3 +26,14 @@ test('Drive metadata provides the update precondition when media has no ETag',as
  await assert.rejects(read(null,'abc'));
  await assert.rejects(read('"v1"','abc',false));
 });
+
+test('missing HTTP ETag uses matching Drive resource revision only',async()=>{
+ const {readDrive}=await import('../src/um-archive-sign.mjs');
+ const info={id:'test',headRevisionId:'abc1',md5Checksum:'900150983cd24fb0d6963f7d28e17f72',size:'3',fileSize:'3'};
+ const read=changes=>readDrive('test',{},async url=>url.includes('alt=media')?new Response('abc'):
+  Response.json(url.includes('/v2/')?{...info,etag:'"file1"',...changes}:info));
+ const file=await read({});
+ assert.equal(file.tag,'"file1"');
+ assert.equal(file.api,'v2');
+ for(const changes of [{id:'other'},{headRevisionId:'new'},{fileSize:'4'},{etag:null},{md5Checksum:'different'},{labels:{trashed:true}}])await assert.rejects(read(changes));
+});
