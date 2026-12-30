@@ -284,7 +284,8 @@ export function CashStyles(){
  `}</style>;
 }
 
-type Activity={proofs?:{label:string;url:string;amount:number;report?:string;sheet?:string;scan?:string;receipts?:{no:string;date:string;description:string;amount:number}[]}[];kpb?:number;code:string;name:string;budget:number|null;reported:number;pending:number;reserved:number;review:number};
+type ArchiveProof={name:string;url:string;links:string[];groups:{no:string;lines:{date:string;description:string;amount:number}[]}[]};
+type Activity={proofs?:{archive?:ArchiveProof[];label:string;url:string;amount:number;report?:string;sheet?:string;scan?:string;receipts?:{no:string;date:string;description:string;amount:number}[]}[];kpb?:number;code:string;name:string;budget:number|null;reported:number;pending:number;reserved:number;review:number};
 type Analysis={pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
  claims:number;review:number;projected:number;extra:number;debt:number;after:number;warnings:string[];source:string|null;url:string|null;
  documents:{step:'director'|'review'|'ready';id:string;number:string;amount:number}[]};
@@ -621,14 +622,25 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  <table><thead><tr><th>Kode dan kegiatan</th><th>Anggaran</th><th>{d.key==='SPM25'?'Realisasi PJUM':d.key==='CORE25'?'Realisasi donor':'Penggunaan'}</th><th>{d.key==='SPM25'?'Pagu dikurangi PJUM':'Sisa'}</th><th>Serapan</th><th>UM berjalan</th></tr></thead>
  <tbody>{list.map((r,i)=>{
  const {a,used}=r,total=usage(r),over=exceeds(r);
- return <tr key={a.code+i} className={over?'warn':''}><td><details><summary>{a.code} · {a.name}{a.proofs?.some(f=>f.receipts?.length)&&<small> · {a.proofs.reduce((n,f)=>n+(f.receipts?.length||0),0)} kuitansi tertaut</small>}{a.code==='MGT'&&!!allocationOnly&&<small> · Alokasi internal</small>}</summary>
+ return <tr key={a.code+i} className={over?'warn':''}><td><details><summary>{a.code} · {a.name}{a.proofs?.some(f=>f.archive?.length)&&<small> · Rincian PJUM</small>}{a.proofs?.some(f=>f.receipts?.length)&&<small> · {a.proofs.reduce((n,f)=>n+(f.receipts?.length||0),0)} kuitansi tertaut</small>}{a.code==='MGT'&&!!allocationOnly&&<small> · Alokasi internal</small>}</summary>
  {a.code==='MGT'&&internal&&<div className="cvpair">Alokasi internal<b>{value(internal.allocated)}</b></div>}
  <div>Realisasi dokumen {available?value(used):'—'}</div>
   {!!a.review&&<div className="cvpair">Diperiksa<b>{available?value(a.review):'—'}</b></div>}
  <div className="cvpair">Sisa setelah penggunaan<b>{available&&a.budget!==null?value(a.budget-total):'—'}</b></div>
  {!!a.pending&&<div className="cvpair">UM dalam proses<b>{value(a.pending)}</b></div>}
  {!!a.reserved&&<div className="cvpair">UM cair menunggu laporan<b>{value(a.reserved)}</b></div>}
- {a.proofs?.map((f,j)=><div className="expense-doc" key={j}>
+ {a.proofs?.map((f,j)=>f.archive?.length?<div className="expense-doc" key={j}>
+ <div className="cvpair"><b>Pengeluaran aktual</b><b>{value(f.amount)}</b></div>
+ {f.report&&<a href={f.report} target="_blank" rel="noreferrer">Laporan PJUM di sistem ↗</a>}
+ {f.url&&!f.archive.some(doc=>doc.url.split('?')[0]===f.url.split('?')[0])&&<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>}
+ {f.archive.map(doc=><section key={doc.url}>
+ <a href={doc.url} target="_blank" rel="noreferrer">PJUM · {doc.name} ↗</a>
+ {doc.links.map((url,n)=><a key={url} href={url} target="_blank" rel="noreferrer">Bukti{doc.links.length>1?' '+(n+1):''} ↗</a>)}
+ <details><summary>{doc.groups.reduce((s,g)=>s+g.lines.length,0)} baris pengeluaran · {doc.groups.filter(g=>g.no).length} nomor kuitansi</summary>
+ {doc.groups.map(g=><article key={g.no}>
+ <strong>{g.no?'Kuitansi '+g.no:'Nomor kuitansi tidak tercantum'}</strong>
+ {g.lines.map((line,n)=><div className="cvpair" key={n}><span>{line.date&&<small>{line.date.split(' 00:')[0]} · </small>}{line.description}</span><b>{value(line.amount)}</b></div>)}
+ </article>)}</details></section>)}</div>:<div className="expense-doc" key={j}>
  <div className="cvpair">{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:<span>{f.label} · cek arsip</span>}<b>{value(f.amount)}</b></div>
  {f.report&&<a href={f.report} target="_blank" rel="noreferrer">Laporan PJUM ↗</a>}
  {f.sheet&&<a href={f.sheet} target="_blank" rel="noreferrer">Laporan KPB ↗</a>}
