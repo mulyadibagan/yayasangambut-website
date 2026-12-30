@@ -1,7 +1,7 @@
 // Display only. An expired contract or zero cash does not establish closure.
 const ends = new Map([
  ['ARC3','2026-12-31'], ['PENABULU','2027-02-28'],
- ['SPMCLS','2027-03-31'], ['APRIL','2027-09-14']
+ ['JPIK-GCI-2027','2027-03-15'], ['SPMCLS','2027-03-31'], ['APRIL','2027-09-14']
 ]);
 export function projectKey(key){
  return key==='__APRIL'?'APRIL':key==='AK_CORE_2025'?'CORE25':key;

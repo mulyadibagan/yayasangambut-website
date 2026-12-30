@@ -31,7 +31,7 @@ const money=(n:number)=>(n<0?'−':'')+'Rp'+format.format(Math.abs(n)/100);
 const date=(s:string)=>new Date(s+'T12:00:00Z').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 const aliases:Record<string,string>={AK_CORE_2025:'CORE25',__APRIL:'APRIL'};
 
-export function useProjectCash(selection:ReactNode,april:boolean){
+export function useProjectCash(selection:ReactNode,april:boolean,jpik=false){
  const root=useRef<HTMLElement>(null);
  const [selected,setSelected]=useState({key:'',name:'',mutations:false,year:''});
  const [report,setReport]=useState<Report|null>(null);
@@ -42,7 +42,7 @@ export function useProjectCash(selection:ReactNode,april:boolean){
   const tab=root.current?.querySelector('nav[aria-label="Rincian proyek"] [aria-pressed="true"]');
   const key=select?.value||'';
   setSelected({key:aliases[key]||key,name:select?.selectedOptions[0]?.textContent||key,mutations:tab?.textContent?.trim()==='Mutasi rekening',year});
- },[selection,april]);
+ },[selection,april,jpik]);
  useEffect(()=>{
   const controller=new AbortController();
   let busy=false;
@@ -131,7 +131,6 @@ export function ProjectCash({state,pane=0}:{state:State;pane?:number}){
  metrics.push(['Alokasi internal bersih',p.internal||0]);
  if(p.closeout)metrics.push(['Dipindahkan ke saving umum',-p.closeout]);
  return <section data-project={p.key} data-source="register" className={'cash-register '+(archive||p.key==='APRIL'?'':'cash-current')} aria-label={'Lembar Kas '+name} data-live-spm-management={p.managementBudget&&!archive?'true':undefined}>
-  {!archive&&<nav aria-label="Proyek lintas tahun"><a href="/finance/advances/jpik">Kas &amp; RAB JPIK GCI · Riau 2026–2027 ↗</a></nav>}
   <style>{`
   .yg-cash-view .cash-register[data-source] :is(.yg-activity,.yg-tools,.yg-print) button,.yg-cash-view .cash-register[data-source] details>button,.yg-cash-view .cash-register nav[aria-label="Pembukuan proyek"] a{
     display:inline-flex;align-items:center;justify-content:center;min-height:40px;max-width:100%;padding:8px 13px;margin:4px 6px 4px 0;border:1px solid #abcac0;border-radius:9px;background:#f3f9f6;color:#145547;font:inherit;font-size:14px;font-weight:600;text-decoration:none;white-space:normal;cursor:pointer}

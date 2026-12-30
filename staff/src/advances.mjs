@@ -395,7 +395,15 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
  if(path===prefix+'/jpik'&&req.method==='GET'){
   const source=await projectSource(env,u,jpikId);
   const rows=await q(env,"SELECT id,status,payload,report FROM yg_advance_requests WHERE json_extract(payload,'$.project_id')=?",jpikId).all();
-  return jpikCash(await readIntegratedFinance(env,undefined,{reconcileAdvances:false}),projectCommitments(source,rows.results));
+  const ledger=await readIntegratedFinance(env,undefined,{reconcileAdvances:false});
+  const summary=projectCommitments(source,rows.results);
+  if(new URL(req.url).searchParams.get('view')==='summary'){
+   const cash=ledger.projects.find(p=>p.id===jpikId);
+   return Response.json({name:source.name,activities:summary.activities,
+    cash:ledger.cashAvailable?{incoming:cash?.cashIn??0,outgoing:cash?.cashOut??0,balance:cash?.netCash??0}:null
+   },{headers:{'Cache-Control':'private, no-store'}});
+  }
+  return jpikCash(ledger,summary);
  }
  if(path===prefix+'/budget'&&req.method==='GET')return new Response(budgetPage(await loadBudget(env),manager(u)),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  if(path===prefix+'/dayun'&&req.method==='GET'){

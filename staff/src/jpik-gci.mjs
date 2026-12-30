@@ -4,7 +4,7 @@ export const jpikName='Pemantauan GCI – JPIK Riau';
 export const jpikPic=u=>!!u&&!u.disabled&&u.email?.toLowerCase()==='zamharier@yayasangambut.org';
 export const jpikAccess=u=>jpikPic(u)||financeDashboardAccess(u);
 function line(code,title,rate,quantity=1,days=1,unit='paket'){
- return {description:code+' · '+title,quantity,times:1,days,unit,rate};
+ return {description:code+' · '+title,quantity,times:1,frequencyUnit:"kali",days,durationUnit:"hari",unit,rate};
 }
 function group(code,name,detailLines){
  return {code,name,detailLines,budget:detailLines.reduce((n,l)=>n+l.quantity*l.times*l.days*l.rate,0),legacyCommitted:0,legacyRealized:0};
