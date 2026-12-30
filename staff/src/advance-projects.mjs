@@ -83,16 +83,18 @@ export async function projectSource(env,u,projectId){
 export const reservedStatus=s=>!['draft','returned','cancelled'].includes(s);
 export function projectCommitments(source,requests,excludeId){
  return {...source,activities:source.activities.map(a=>{
-  let draft=0,pending=a.archivePending||0,disbursed=0,reported=0,reportDraft=0,outstanding=a.archiveOutstanding||0;
+  let extra=0,draft=0,pending=a.archivePending||0,disbursed=0,reported=0,reportDraft=0,outstanding=a.archiveOutstanding||0;
   for(const request of requests){if(request.id===excludeId||request.status==='cancelled')continue;const p=typeof request.payload==='string'?JSON.parse(request.payload):request.payload;
    const legacy=p.legacy,allocations=legacy?archiveAllocations(source,{...legacy,code:legacy.code,project:legacy.project}):p.allocations;
    if(!legacy&&p.project_id!==source.id)continue;
    if(legacy&&!source.archive?.some(r=>r.id===legacy.id))continue;
-   const allocation=allocations?.find(x=>x.code===a.code);if(!allocation)continue;
+   const jpik=source.id===jpikId&&!legacy;
+   const allocation=allocations?.find(x=>x.code===a.code)??(jpik?{amount:0}:null);if(!allocation)continue;
    const report=typeof request.report==='string'?JSON.parse(request.report):request.report;
-   const value=report?(allocations.length===1?report.total:(report.items||[]).filter(i=>i.activity_code===a.code).reduce((n,i)=>n+i.subtotal,0)):0;
+   const value=report?(!jpik&&allocations.length===1?report.total:(report.items||[]).filter(i=>i.activity_code===a.code).reduce((n,i)=>n+i.subtotal,0)):0;
    if(report){
     if(['pjum_submitted','pjum_checked','settlement','closed'].includes(request.status)){
+     if(jpik)extra+=Math.max(0,value-allocation.amount);
      const existing=legacy?source.archive.find(r=>r.id===legacy.id)?.reported||0:0,delta=Math.max(0,(value||0)-existing);reported+=delta;if(legacy)outstanding=Math.max(0,outstanding-delta);
     }else reportDraft+=value||0;
    }
@@ -101,7 +103,7 @@ export function projectCommitments(source,requests,excludeId){
    else if(['submitted','checked','approved'].includes(request.status))pending+=allocation.amount;
    else {disbursed+=allocation.amount;if(request.status!=='closed')outstanding+=Math.max(0,allocation.amount-(['pjum_submitted','pjum_checked','settlement'].includes(request.status)?value||0:0));}
   }
-  return {...a,draft,pending,disbursed,reported:(a.legacyRealized||0)+reported,reportDraft,outstanding,remaining:source.closed?0:a.budget===null?null:Math.max(0,a.budget-a.legacyCommitted-pending-disbursed)};
+  return {...a,draft,pending,disbursed,reported:(a.legacyRealized||0)+reported,reportDraft,outstanding,remaining:source.closed?0:a.budget===null?null:Math.max(0,a.budget-a.legacyCommitted-pending-disbursed-extra)};
  })};
 }
 export async function linkAdvanceProject(env,u,data){
@@ -125,4 +127,16 @@ export async function linkAdvanceProject(env,u,data){
   return {code,name:row.name,amount,budget:row.budget,legacyCommitted:row.legacyCommitted+(row.archivePending||0)};
  });
  return data;
+}
+
+// Reserve each group's larger amount, without changing the original UM allocation.
+export function checkJpikCommitment(source,others,payload,report){
+ const groups=projectCommitments(source,others).activities;
+ const items=report?.items||[];
+ if(items.some(i=>!groups.some(g=>g.code===i.activity_code)))fail(400,'Pilih paket A, B atau C untuk setiap rincian PJUM JPIK.');
+ for(const g of groups){
+  const advance=payload.allocations.find(a=>a.code===g.code)?.amount||0;
+  const actual=items.filter(i=>i.activity_code===g.code).reduce((s,i)=>s+i.subtotal,0);
+  if(Math.max(advance,actual)>g.remaining)fail(409,'Sisa pagu '+g.code+' tidak cukup. Periksa UM dan PJUM lain.');
+ }
 }

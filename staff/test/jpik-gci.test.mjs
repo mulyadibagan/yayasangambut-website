@@ -42,3 +42,24 @@ test('combined choices keep the original ceilings and allocation codes',async()=
  await assert.rejects(link([a,c]));
  await assert.rejects(link([a,b,item('A',1)]));
 });
+
+test('Ariel: UM A+B then PJUM A+B+C reserves C once, including before settlement',async()=>{
+ const {checkJpikCommitment}=await import('../src/advance-projects.mjs');
+ const source=await projectSource({},pic,jpikId);
+ const items=jpikBudget().map(g=>({activity_code:g.code,subtotal:g.budget}));
+ const link=items=>linkAdvanceProject({},pic,{project_id:jpikId,items});
+ const payload=await link(items.slice(0,2)),report={items,total:56000000},c=await link(items.slice(2));
+ checkJpikCommitment(source,[],payload,report);
+ assert.equal(payload.allocations.reduce((n,a)=>n+a.amount,0),55000000);
+ for(const status of ['pjum_submitted','pjum_checked','settlement','closed']){
+  const row={id:'ariel',status,payload,report};
+  const summary=projectCommitments(source,[row]);
+  assert.deepEqual(summary.activities.map(a=>a.remaining),[0,0,0]);
+  assert.deepEqual(summary.activities.map(a=>a.reported),[5000000,50000000,1000000]);
+  assert.equal(summary.activities.reduce((sum,a)=>sum+a.disbursed,0),55000000);
+  assert.throws(()=>checkJpikCommitment(source,[row],c,null),/GCI-C/);
+ }
+ assert.throws(()=>checkJpikCommitment(source,[{id:'other',payload:c,status:'submitted'}],payload,report),/GCI-C/);
+ assert.throws(()=>checkJpikCommitment(source,[],payload,{items:[{subtotal:1}]}),/Pilih paket/);
+ assert.throws(()=>checkJpikCommitment(source,[],payload,{items:[...items,items[2]]}),/GCI-C/);
+});

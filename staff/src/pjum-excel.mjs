@@ -60,6 +60,8 @@ export function importPjumExcel(bytes,includeLayout=false){
   if(/^(?:no(?:mor)?\.?\s*(?:receipt|k[wu]itansi|bukti))$/i.test(String(get('K',r)||'').trim())){
    payees=['L','M','N'].filter(col=>/^(?:nama )?penerima$/i.test(String(get(col,r)||'').trim()));
   }
+  const group=String(get('A',r)||'').trim().match(/^GCI[-_ ]([ABC])\b/i);
+  if(group)activity='GCI-'+group[1].toUpperCase();
   const code=String(get('A',r)||'').trim().match(/^(\d+(?:\.\d+)+)\.?(?:\s|$)/);if(code)activity=code[1];
   if(!/^\d+(?:\.\d+)?$/.test(get('A',r)||'')||!get('B',r))continue;
   const serial=Number(get('A',r));if(serial<36526||serial>73050)continue;

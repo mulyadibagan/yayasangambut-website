@@ -9,7 +9,7 @@ import {reviewMessageId,queueUmReview,queuePjumSubmissionEmail,queueUmApprovalEm
 import {advanceDriveStatus,archiveAdvanceFile,syncAdvanceDrive,savePrintWorkbook} from './advance-drive.mjs';
 import {pkuEntries,overlayProjects} from './pku-ledger.mjs';
 import {jpikAccess,jpikId,jpikCash,jpikPic} from './jpik-gci.mjs';
-import {advanceProjects,projectSource,projectCommitments,linkAdvanceProject} from './advance-projects.mjs';
+import {advanceProjects,projectSource,projectCommitments,checkJpikCommitment,linkAdvanceProject} from './advance-projects.mjs';
 import {fail,now} from './core.mjs';
 import {staffBank} from './payroll-staff-bank.mjs';
 import {payrollSource,staffKey} from './payroll-data.mjs';
@@ -250,6 +250,18 @@ async function mutate(env,row,u,action,changes,snapshot={},allocation=null,guard
   " AND status='settlement' AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1')=? AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1') IS ? AND (SELECT setting_value FROM finance_settings WHERE setting_key=?)=? AND NOT EXISTS (SELECT 1 FROM yg_advance_requests other WHERE other.id<>yg_advance_requests.id AND other.settlement_reference=?)":
   guard&&action==='disburse'?
   " AND status IN ('submitted','checked','approved') AND paid_date IS NULL AND payment_reference IS NULL AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1')=?":guard?" AND status IN ('pjum_checked','pjum_submitted') AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_bank_history_v1')=? AND (SELECT setting_value FROM finance_settings WHERE setting_key='finance_reconciliation_v1') IS ?":'';
+ let budgetGuard='',budgetValues=[];
+ if(['submit','report_submit'].includes(action)){
+  const p=JSON.parse(changes.payload||row.payload);
+  if(p.project_id===jpikId){
+   const others=(await q(env,"SELECT id,version,status,payload,report FROM yg_advance_requests WHERE id<>? AND json_extract(payload,'$.project_id')=?",row.id,jpikId).all()).results;
+   checkJpikCommitment(await projectSource(env,u,jpikId),others,p,action==='report_submit'?JSON.parse(row.report):null);
+   // Compare every competing version in the same UPDATE that advances the workflow.
+   budgetGuard=` AND NOT EXISTS(SELECT 1 FROM yg_advance_requests other WHERE other.id<>? AND json_extract(other.payload,'$.project_id')=?
+    AND NOT EXISTS(SELECT 1 FROM json_each(?) v WHERE v.key=other.id AND v.value=other.version))`;
+   budgetValues=[row.id,jpikId,JSON.stringify(Object.fromEntries(others.map(x=>[x.id,x.version])))];
+  }
+ }
  const event=crypto.randomUUID(),at=now(),fields=Object.keys(changes);const allowed=new Set(['status','payload','total','report','actual','paid_date','payment_reference','settlement_reference','note']);if(fields.some(k=>!allowed.has(k)))throw Error('Invalid advance mutation');
  const assignment=key=>key==='payload'&&allocation?`payload=json_set(?, '$.document_number', printf('%02d', 1+MAX(?, (
   SELECT COALESCE(MAX(CASE WHEN json_extract(a.payload,'$.document_number') IS NOT NULL
@@ -261,7 +273,7 @@ async function mutate(env,row,u,action,changes,snapshot={},allocation=null,guard
   [changes[key],allocation.floor,allocation.projectId,allocation.projectId,allocation.suffix]:[changes[key]]);
  try{
   const result=await env.DB.batch([
-   q(env,'UPDATE yg_advance_requests SET '+fields.map(assignment).join(',')+',version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?'+guardSql+emailGuard,...values,event,at,row.id,row.version,...(guard||[]),...(source?[source]:[])),
+   q(env,'UPDATE yg_advance_requests SET '+fields.map(assignment).join(',')+',version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?'+guardSql+emailGuard+budgetGuard,...values,event,at,row.id,row.version,...(guard||[]),...(source?[source]:[]),...budgetValues),
    q(env,'INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,?,version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?',event,u.email,action,JSON.stringify(snapshot),row.id,event),
    ...(action==='submit'?[queueUmReview(env,row.id,event,at)]:[]),
    ...(action==='report_submit'?[queuePjumSubmissionEmail(env,row,event,at,source)]:[]),
@@ -817,7 +829,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   snapshot.evidence_reviewed=true;snapshot.checks=data.checks;
  }
  if(action==='settle'){
-  await proof(env,id,'settlement');if(amount(body.amount)!==Math.abs(row.total-row.actual))fail(400,'Nominal penyelesaian harus sama dengan selisih UM dan realisasi.');const settledDate=date(body.date);if(settledDate>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}))fail(400,'Tanggal penyelesaian tidak boleh di masa depan.');changes.settlement_reference=string(body.reference,160);Object.assign(snapshot,{amount:body.amount,date:settledDate,reference:changes.settlement_reference,direction:row.total>row.actual?'refund':'reimbursement'});
+  await proof(env,id,'settlement');if(amount(body.amount)!==Math.abs(row.total-row.actual))fail(400,'Nominal penyelesaian harus sama dengan selisih UM dan realisasi.');const settledDate=date(body.date);if(settledDate>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}))fail(400,'Tanggal penyelesaian tidak boleh di masa depan.');changes.settlement_reference=string(body.reference,160);Object.assign(snapshot,{amount:body.amount,date:settledDate,reference:changes.settlement_reference,direction:row.total>row.actual?'refund':'reimbursement',...(row.actual>row.total?{verifiedPostingV1:true}:{})});
  }
  let updated=await mutate(env,row,u,action,changes,{...snapshot,note:changes.note||''},allocation);
  if(action==='report_submit'&&ctx)ctx.waitUntil(syncAdvanceDrive(env,id).catch(()=>console.warn('Retry arsip PJUM',id)));
