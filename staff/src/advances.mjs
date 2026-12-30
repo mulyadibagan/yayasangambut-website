@@ -591,6 +591,11 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
  }
  const match=path.match(/^\/finance\/advances\/api\/([a-f0-9-]{36})(?:\/(files|[a-z_]+)(?:\/([a-f0-9-]{36}))?)?$/);if(!match)fail(404,'Halaman tidak ditemukan.');
  const [,id,action,fileId]=match,row=await read(env,id);visible(u,row);
+ if(action==='archive_sign'&&!fileId&&['GET','POST'].includes(req.method)){
+  if(!advanceFinance(u)&&!director(u))fail(403,'Akses arsip terbatas.');
+  const {archiveSign}=await import('./um-archive-sign.mjs');
+  return json(await archiveSign(env,await numberedAdvance(env,row),u.email.toLowerCase(),req.method==='POST'?await input(req):null));
+ }
  const sheetPreview=new URL(req.url).searchParams.get('view')==='sheet';
  if(action==='files'&&fileId&&req.method==='GET'){
   const file=await q(env,'SELECT * FROM yg_advance_files WHERE id=? AND request_id=?',fileId,id).first();if(!file)fail(404,'Berkas tidak ditemukan.');const object=await env.MEDIA.get(file.storage_key);if(!object)fail(404,'Berkas belum tersedia.');
