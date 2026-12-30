@@ -33,7 +33,7 @@ import {driveCallback,driveConnect} from './agenda-drive.mjs';
 import {assetApi} from './assets.mjs';
 import {financeOwner,financeDashboardAccess,aprilCashAccess} from './finance-access.mjs';
 import {aprilProjectCashRoute,projectCashMenu} from './april-project-cash.mjs';
-import {advanceAccess,advancesRoute,syncPaidAdvances} from './advances.mjs';
+import {advanceAccess,advancesRoute,syncPaidAdvances,syncOfficialUm} from './advances.mjs';
 import {expenseClaimsRoute} from './expense-claims.mjs';
 import {payrollAccess,payrollOperator,payrollRoute} from './payroll.mjs';
 import {financeEmailSync} from './finance-email-sync.mjs';
@@ -476,7 +476,7 @@ export default {async scheduled(event,env,ctx){
   ctx.waitUntil(resumeReceiptJobs(env));
   ctx.waitUntil(postApproved(env,install,bookInputs,null,event.scheduledTime).catch(()=>console.warn("PJUM Director: retry scheduled")));
   ctx.waitUntil(runDeadlines(env,event.scheduledTime,install,bookInputs).finally(()=>sendPjumReviewEmails(env)));
-  ctx.waitUntil(syncPaidAdvances(env));ctx.waitUntil(syncInvoiceDrive(env));ctx.waitUntil(syncAdvanceDrive(env));ctx.waitUntil(syncDonationDrive(env));ctx.waitUntil(syncCalendars(env));ctx.waitUntil(sendPayrollNotifications(env));ctx.waitUntil(sendExpenseClaimEmails(env));ctx.waitUntil(syncTeamTimesheets(env));},async fetch(req,env,ctx){
+  ctx.waitUntil(syncPaidAdvances(env));ctx.waitUntil(syncInvoiceDrive(env));ctx.waitUntil(syncAdvanceDrive(env));ctx.waitUntil(syncOfficialUm(env));ctx.waitUntil(syncDonationDrive(env));ctx.waitUntil(syncCalendars(env));ctx.waitUntil(sendPayrollNotifications(env));ctx.waitUntil(sendExpenseClaimEmails(env));ctx.waitUntil(syncTeamTimesheets(env));},async fetch(req,env,ctx){
   let r;try{r=await financeEntry(req,env,ctx,route,{session,token,sha,cookies,cookie});}catch(e){if(/YG_LOCK|YG_DUP/.test(e.message))e=new HttpError(409,'Periode terkunci atau jurnal sudah tercatat. Periksa kontrol pembukuan.');r=json({error:e instanceof HttpError?e.message:'Layanan sementara tidak tersedia. Coba kembali atau hubungi administrator.'},e instanceof HttpError?e.status:500);}
   const out=new Response(r.body,r);out.headers.set('X-Content-Type-Options','nosniff');out.headers.set('Referrer-Policy','same-origin');out.headers.set('X-Frame-Options','DENY');out.headers.set('X-Robots-Tag','noindex, nofollow');out.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
   if(new URL(req.url).pathname==='/finance'||new URL(req.url).pathname.startsWith('/finance/'))out.headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://drive.google.com https://lh3.googleusercontent.com; font-src 'self' data:; connect-src 'self' https://docs.google.com https://script.google.com https://script.googleusercontent.com; worker-src 'self' blob:; frame-src 'self' blob: https://drive.google.com https://docs.google.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
