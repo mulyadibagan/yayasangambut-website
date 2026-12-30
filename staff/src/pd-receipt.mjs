@@ -30,3 +30,28 @@ export async function receiptIndex(env,entries){
  }catch{return new Map()}
  return result;
 }
+
+export function applyTransferReviews(report,proofs){
+ if(report.checks.BTR!==0||report.checks.PKU!==0)return;
+ for(const {e,url} of proofs.values()){
+  const rows=report.rows.filter(r=>r.source===e.source);
+  if(rows.length!==2||!Number.isSafeInteger(e.amount)||e.amount<=0)continue;
+  const b=rows.find(r=>r.account==='BTR'&&r.id===e.bankId);
+  const p=rows.find(r=>r.account==='PKU'&&r.id==='PKU:'+e.pkuKey);
+  if(!b||!p||b.pair!==p.id||p.pair!==b.id||b.outgoing!==e.amount||p.incoming!==e.amount||
+     b.incoming!==0||p.outgoing!==0)continue;
+  if(!rows.every(r=>{
+   const v=r.review;
+   return r.date===e.date&&r.reference===e.reference&&r.status==='Cocok dengan jurnal'&&
+    v?.checked&&!v.issue&&!v.errors?.length&&v.hits?.some(h=>h.url===url)&&
+    !v.hits.some(h=>h.reading&&!/^Isi struk cocok(?: ·|$)/.test(h.reading));
+  }))continue;
+  for(const {review:v} of rows){
+   v.state=v.statement?'complete':'waiting';
+   v.receipt=true;
+   v.confirmed=true;
+   v.recheck=false;
+   v.status='Bukti transfer terverifikasi · Form PD, kedua mutasi dan jurnal cocok';
+  }
+ }
+}
