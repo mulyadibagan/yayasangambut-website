@@ -1,3 +1,4 @@
+import {receiptIndex} from './pd-receipt.mjs';
 import {reviewLinks} from './review-links.mjs';
 import {registerAdvances} from './register-advances.mjs';
 import {projectRegister} from './project-register.mjs';
@@ -926,7 +927,7 @@ export function bankDocumentIndex(rows,entries,url){
       return Array.from(docs,([url,{label}])=>({url,label}));
     });
   }
-  for(const e of entries)if(e.posted&&e.pkuKey&&!e.internalTransfer&&e.reports?.length){
+  for(const e of entries)if(e.posted&&e.pkuKey&&(!e.internalTransfer||e.reports?.some(r=>r.number==="Bukti transfer Mandiri"))&&e.reports?.length){
     byEntry.set(e,new Map(e.reports.map(d=>[new URL(d.url,url.origin).href,{label:d.number}])));
   }
   return {byEntry,links:(id,key,date,cents)=>projects.get(id)?.(key,date,cents)??[]};
@@ -1430,6 +1431,11 @@ export function pendingRefunds(proposed,posted){
 
 async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const {posted,postedCash,settlements,pjum:postedPjum,manual,entries:postedEntries}=await postedJournalSources(env);
+  if(financeDashboardAccess(user)){
+    for(const {e,url:pdf} of (await receiptIndex(env,postedCash)).values()){
+      if(!e.reports?.some(r=>r.url===pdf))e.reports=[{number:'Bukti transfer Mandiri',url:pdf},...(e.reports||[])];
+    }
+  }
   if (view === 'rekonsiliasi-bank') {
     const bankRaw = await repaymentSetting(env, staffBankKey);
     const history = bankRaw ? await withBankEvidence(env,JSON.parse(bankRaw),url) : null;
