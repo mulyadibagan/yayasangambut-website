@@ -8,11 +8,18 @@ export function reportName(number){
  if(!code||!/[0-9]/.test(code))throw Error('Nomor PJUM tidak valid.');
  return 'PJUM_'+code+'.xlsx';
 }
-export const claimName=n=>'KPB_'+n+'.xlsx';
+// claim_number remains the unique lifetime key. Count all numbered records,
+// including withdrawals, in original WIB filing order. Pre-2027 archives retain their labels.
+const yearOf = alias => `strftime('%Y',coalesce(json_extract(${alias}.attachments,'$.firstSubmittedAt'),${alias}.submitted_at),'+7 hours')`;
+export const officialClaimSQL = alias => `CASE WHEN ${alias}.claim_number IS NOT NULL AND ${yearOf(alias)}>='2027'
+ THEN printf('%02d/%s',(SELECT count(*) FROM yg_expense_claims prior
+ WHERE prior.claim_number<=${alias}.claim_number AND ${yearOf('prior')}=${yearOf(alias)}),${yearOf(alias)})
+ ELSE ${alias}.claim_number END`;
+export const claimName=n=>'KPB_'+String(n).replace('/','_')+'.xlsx';
 
 // Never change the uploaded evidence. Only stamp the designated number field in the export.
 export function claimCopy(bytes,n){
- if(!Number.isSafeInteger(n)||n<1)throw Error('Nomor KPB belum tersedia.');
+ if(!(Number.isSafeInteger(n)&&n>0)&&!(typeof n==='string'&&/^(?:0[1-9]|[1-9]\d+)\/20\d{2}$/.test(n)))throw Error('Nomor KPB belum tersedia.');
  const book=readAdvanceWorkbook(bytes,true),sheet=book.sheets[0],cells=book.readSheet(sheet);
  const modern=/^No\.?\s*KPB$/i.test(String(cells.get('B11')||'').trim());
  const label=String(cells.get(modern?'B11':'A9')||'').trim();
@@ -45,7 +52,7 @@ const q=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
 export async function syncClaims(env,id=null,deps={}){
  const root=env.FINANCE_DRIVE_FOLDER_ID;
  if(!root||!env.MEDIA)return;
- const rows=await q(env,`SELECT c.id,c.claim_number,c.attachments FROM yg_expense_claims c
+ const rows=await q(env,`SELECT c.id,c.claim_number,c.attachments,${officialClaimSQL("c")} official FROM yg_expense_claims c
  LEFT JOIN finance_settings s ON s.setting_key='kpb_drive_v1:'||c.id
  WHERE c.claim_number IS NOT NULL AND json_extract(c.attachments,'$.workbook.archiveV1')=1
  AND (coalesce(json_extract(s.setting_value,'$.done'),0)=0 OR
@@ -60,6 +67,7 @@ export async function syncClaims(env,id=null,deps={}){
    await (deps.validFolder||validFolder)(access,root,parent);
    const call=(path,options)=>(deps.google||google)(access,path,options);
    const files=JSON.parse(row.attachments);
+   const number=row.official ?? row.claim_number;
    if(!(await state()).ids){
     const {ids}=await call('/drive/v3/files/generateIds?count=2&space=drive&type=files');
     if(ids?.length!==2)throw Error('ID Drive tidak tersedia.');
@@ -68,9 +76,9 @@ export async function syncClaims(env,id=null,deps={}){
    const saved=await state();
    if(saved.root!==root)throw Error('Folder berubah.');
    for(const [index,kind] of ['workbook','receipts'].entries()){
-    const file=files[kind],driveId=saved.ids[index],name=index?'KPB_'+row.claim_number+'_Kuitansi.pdf':claimName(row.claim_number);
+    const file=files[kind],driveId=saved.ids[index],name=index?claimName(number).replace('.xlsx','_Kuitansi.pdf'):claimName(number);
     const raw=new Uint8Array(await (await env.MEDIA.get(file.key)).arrayBuffer());
-    const bytes=index?raw:claimCopy(raw,row.claim_number);
+    const bytes=index?raw:claimCopy(raw,number);
     const md5=createHash('md5').update(bytes).digest('hex');
     const get=async()=>{
      const r=await (deps.fetch||fetch)('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(driveId)+'?supportsAllDrives=true&fields=name,md5Checksum,mimeType,trashed,parents,appProperties',{headers:{Authorization:'Bearer '+access}});
@@ -79,11 +87,25 @@ export async function syncClaims(env,id=null,deps={}){
      return r.json();
     };
     let meta=await get();
+    // Rename the existing legacy archive in place only after checking ownership and contents.
+    const oldName=index?'KPB_'+row.claim_number+'_Kuitansi.pdf':claimName(row.claim_number);
+    if(file && files.workbook.revisionId && oldName!==name && meta?.name===oldName &&
+      !meta.trashed && meta.mimeType===file.mime && meta.parents?.includes(root) &&
+      meta.appProperties?.ygClaim===String(row.id) && meta.appProperties.kind===kind){
+      const prior=index?raw:claimCopy(new Uint8Array(await (await env.MEDIA.get(file.priorKey)).arrayBuffer()),row.claim_number);
+      if(createHash('md5').update(prior).digest('hex')!==meta.md5Checksum)throw Error('Periksa arsip lama.');
+      await call('/drive/v3/files/'+encodeURIComponent(driveId)+'?supportsAllDrives=true&fields=id',
+       {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+      meta=await get();
+    }
     if(!index && file.revisionId && meta && meta.md5Checksum!==md5 && meta.name===name &&
         !meta.trashed && meta.mimeType===file.mime && meta.parents?.includes(root) &&
         meta.appProperties?.ygClaim===String(row.id) && meta.appProperties.kind===kind){
      const prior=await env.MEDIA.get(file.priorKey);
-     const original=claimCopy(new Uint8Array(await prior.arrayBuffer()),row.claim_number);
+     const priorBytes=new Uint8Array(await prior.arrayBuffer());
+     const original=claimCopy(priorBytes,number);
+     if(createHash('md5').update(claimCopy(priorBytes,row.claim_number)).digest('hex')!==meta.md5Checksum)
+     
      if(createHash('md5').update(original).digest('hex')!==meta.md5Checksum)throw Error('Arsip diubah di luar sistem.');
      await call('/upload/drive/v3/files/'+encodeURIComponent(driveId)+'?uploadType=media&supportsAllDrives=true&fields=id',
        {method:'PATCH',headers:{'Content-Type':file.mime},body:bytes});

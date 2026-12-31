@@ -1,4 +1,4 @@
-import {syncClaims,claimCopy,claimName} from './report-archive.mjs';
+import {officialClaimSQL,syncClaims,claimCopy,claimName} from './report-archive.mjs';
 import {advanceAccess, advanceFinance} from './advances.mjs';
 import {reviewMessageId,sendExpenseClaimEmails} from './pjum-review-email.mjs';
 import {financeOwner} from './finance-access.mjs';
@@ -21,7 +21,8 @@ const statuses = {
   withdrawn: 'Ditarik'
 };
 const currency = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', maximumFractionDigits: 0});
-const claimLabel = row => row.claim_number === null ? `Arsip ${row.id}` : `KPB ${row.claim_number}`;
+const official=officialClaimSQL('yg_expense_claims');
+const claimLabel = row => row.claim_number === null ? `Arsip ${row.id}` : `KPB ${row.official}`;
 const jakartaDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Jakarta'});
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -128,13 +129,13 @@ async function createClaim(env, user, form) {
       SELECT ?, ?, ?, ?, ?, ?, ?, '', ?, ?,
         (SELECT COALESCE(MAX(claim_number), 0) + 1 FROM yg_expense_claims)
       WHERE ?='' OR NOT EXISTS (SELECT 1 FROM yg_expense_claim_emails WHERE json_extract(payload,'$.sourceEmailId')=?)
-      ON CONFLICT DO NOTHING`, ...values, attachments,source,source);
+      ON CONFLICT DO NOTHING`, ...values, JSON.stringify({...JSON.parse(attachments),annual:true}),source,source);
     const reviewer = advanceFinance(user) ? env.ADMIN_EMAIL || 'mulyadi@yayasangambut.org' : 'rienaprasiddha@yayasangambut.org';
     const queue = query(env, `INSERT INTO yg_expense_claim_emails (id, request_id, payload, next_attempt_at)
       SELECT 'kpb:' || id || ':submit', id, json_object(
         'action', ?, 'notificationKey', 'kpb:' || id || ':submit',
         ${source?"'sourceEmailId', ?, 'kind','KPB','channel','email','recordedBy', ?,":''}
-        'requestId', id, 'recipient', ?, 'number', 'KPB ' || claim_number, 'filename','KPB_'||claim_number||'.xlsx',
+        'requestId', id, 'recipient', ?, 'number', 'KPB ' || (${official}), 'filename','KPB_'||replace((${official}),'/','_')||'.xlsx',
         'amount', amount, 'actor', applicant_email, 'decision', 'submit'), submitted_at
       FROM yg_expense_claims WHERE id=last_insert_rowid() AND changes()>0`,source?'notifyEmailReview':'sendExpenseClaimUpdate',...(source?[source,user.email]:[]),reviewer);
     const [result] = await env.DB.batch([create, queue]);
@@ -197,6 +198,8 @@ async function reviseClaim(env,user,form,row,ctx) {
   const guard = `WHERE id=? AND status='withdrawn' AND applicant_email=? AND attachments=? AND closed_at=?
     AND payment_date IS NULL AND reviewed_at IS NULL AND approved_at IS NULL`;
   const args = [id,email,row.attachments,row.closed_at];
+  files.firstSubmittedAt ||= row.submitted_at;
+  files.officialNumber = row.official;
   const history = files.revisionHistory ||= [];
   if (form.get('action') === 'saveRevision') {
     const upload = form.get('workbook');
@@ -209,9 +212,9 @@ async function reviseClaim(env,user,form,row,ctx) {
     if (!total || !['I','J'].some(col=>Number(cells.get(col+total[0].replace(/\D/g,'')))===row.amount))
       fail(400,'Total Excel harus sama dengan nominal klaim. Hitung ulang dan simpan Excel.');
     const number = String(cells.get('C11') || '') + ' ' + String(cells.get('B9') || '');
-    const stated = number.match(/KPB\s*(\d+)/i);
-    if (stated && Number(stated[1])!==row.claim_number) fail(409,'Nomor KPB berbeda.');
-    claimCopy(bytes,row.claim_number);
+    const stated = number.match(/KPB\s*(\d+(?:\s*\/\s*\d{4})?)/i);
+    if (stated && stated[1].replace(/\s/g,'')!==String(row.official)) fail(409,'Nomor KPB berbeda.');
+    claimCopy(bytes,row.official);
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.');
     if (previous?.digest===digest) fail(409,'Excel yang sama sudah tersimpan.');
     return claimAttachments(env,form,async raw=>{
@@ -226,7 +229,7 @@ async function reviseClaim(env,user,form,row,ctx) {
   const key = 'kpb:'+id+':submit:'+previous.version;
   const recipient = advanceFinance(user) ? env.ADMIN_EMAIL || 'mulyadi@yayasangambut.org' : 'rienaprasiddha@yayasangambut.org';
   const payload = {action:'sendExpenseClaimUpdate',notificationKey:key,requestId:id,recipient,
-    number:claimLabel(row),filename:claimName(row.claim_number),amount:row.amount,actor:email,decision:'submit'};
+    number:claimLabel(row),filename:claimName(row.official),amount:row.amount,actor:email,decision:'submit'};
   history.push({event:'Pengajuan sebelumnya',actor:email,at:row.submitted_at,workbook:files.workbook.key},
     {event:'Ditarik',actor:row.closed_by,at:row.closed_at});
   files.workbook = {...previous.workbook, revisionId:previous.version, priorKey:files.workbook.key};
@@ -247,7 +250,7 @@ async function reviseClaim(env,user,form,row,ctx) {
 
 async function changeClaim(env, user, form, id, ctx) {
   const email = user.email.toLowerCase();
-  const row = await query(env, 'SELECT * FROM yg_expense_claims WHERE id=?', id).first();
+  const row = await query(env, 'SELECT *, '+official+' AS official FROM yg_expense_claims WHERE id=?', id).first();
   if (!row || (row.applicant_email !== email && !advanceFinance(user) && !financeOwner(user))) {
     fail(404, 'Klaim tidak ditemukan.');
   }
@@ -282,7 +285,7 @@ async function changeClaim(env, user, form, id, ctx) {
         if (field(form, 'payment_url', 1000, false)) fail(400, 'Pilih PDF atau tautan saja.');
         const ref = paidRef;
         if (other && !/^[1-9][0-9]*$/.test(other)) fail(400, "Nomor klaim tidak valid.");
-        const pair = other && await query(env, "SELECT * FROM yg_expense_claims WHERE id=? AND status='approved' AND applicant_email=?",
+        const pair = other && await query(env, "SELECT *, "+official+" AS official FROM yg_expense_claims WHERE id=? AND status='approved' AND applicant_email=?",
           Number(other), row.applicant_email).first();
         if (other && (!pair || pair.id === id || paid < pair.expense_date ||
             Number(field(form, 'combined_total', 15)) !== row.amount + pair.amount)) {
@@ -302,10 +305,10 @@ async function changeClaim(env, user, form, id, ctx) {
               AND applicant_email=? AND expense_date<=?)=?
             AND NOT EXISTS(SELECT 1 FROM yg_expense_claims WHERE status='paid' AND payment_date=?
               AND payment_reference IN (?,?))`,
-            email, at, paid, id, ref, ref+' / KPB '+pair?.claim_number, path+'/',
+            email, at, paid, id, ref, ref+' / KPB '+pair?.official, path+'/',
             JSON.stringify({...file, reference:ref, claims:pair?[id,second]:[id]}),
             id, second, id, second, row.applicant_email, paid, count,
-            paid, ref, pair ? ref+' / KPB '+pair.claim_number : ref).run();
+            paid, ref, pair ? ref+' / KPB '+pair.official : ref).run();
           if (![count, 2 * count].includes(saved.meta.changes)) fail(409, 'Status berubah atau resi sudah tercatat.');
         }, {payment: {...attachmentTypes.receipts, label:'Bukti pencairan'}});
       }
@@ -383,10 +386,11 @@ function claimDetail(row, user, rows) {
     row.amount === 27_334_000 && row.payment_date === '2026-12-21' &&
     row.payment_reference === '2612211642964005036';
   return `<h2>Klaim ${claimLabel(row)} · ${escape(row.title)}</h2>
+    ${attachments.workbook && !attachments.workbook.revisionId && row.official!==row.claim_number && !attachments.annual && row.claim_number ? '<p>Nomor sebelumnya: KPB '+row.claim_number+'</p>':''}
     <p>${escape(row.applicant_name)} · ${escape(row.allocation)} · ${statuses[row.status]}</p>
     <p>Pembayaran pribadi ${row.expense_date} · ${escape(row.expense_reference)} · <strong>${currency.format(row.amount)}</strong></p>
     <ul>${Object.entries(attachmentTypes).filter(([kind]) => attachments[kind]).map(([kind, {label}]) =>
-      `<li><a href="${path}/${row.id}/files/${kind}">${label} · ${escape(kind==='workbook'&&attachments[kind].archiveV1&&row.claim_number?claimName(row.claim_number):attachments[kind].filename)}</a></li>`).join('')}
+      `<li><a href="${path}/${row.id}/files/${kind}">${label} · ${escape(kind==='workbook'&&attachments[kind].archiveV1&&row.claim_number?claimName(row.official):attachments[kind].filename)}</a></li>`).join('')}
     ${!hasAttachments && row.evidence_url ? `<li><a href="${escape(row.evidence_url)}" rel="noreferrer">Bukti pembayaran pribadi</a></li>` : ''}
     ${!hasAttachments && row.supporting_url ? `<li><a href="${escape(row.supporting_url)}" rel="noreferrer">Dokumen pendukung</a></li>` : ''}
     ${row.payment_url ? `<li><a href="${escape(row.payment_url)}" rel="noreferrer">Bukti transfer Yayasan</a> ·
@@ -452,7 +456,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
   const email = user.email.toLowerCase();
   const visibility = staff ? '' : ' WHERE applicant_email=?';
   const bindings = staff ? [] : [email];
-  const readClaim = () => query(env, 'SELECT * FROM yg_expense_claims' + visibility
+  const readClaim = () => query(env, 'SELECT *, '+official+' AS official FROM yg_expense_claims' + visibility
     + (staff ? ' WHERE id=?' : ' AND id=?'), ...bindings, id).first();
   if (kind) {
     if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');
@@ -463,7 +467,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
     if (!object) fail(404, 'Lampiran tidak ditemukan.');
     if((kind==='workbook'||kind==='revision')&&file.archiveV1&&row.claim_number){
       const bytes=new Uint8Array(await object.arrayBuffer());
-      try{return new Response(claimCopy(bytes,row.claim_number),{headers:{'Content-Type':file.mime,'Content-Disposition':'attachment; filename="'+claimName(row.claim_number)+'"','Cache-Control':'private, no-store'}});}
+      try{return new Response(claimCopy(bytes,row.official),{headers:{'Content-Type':file.mime,'Content-Disposition':'attachment; filename="'+claimName(row.official)+'"','Cache-Control':'private, no-store'}});}
       catch{return new Response(bytes,{headers:{'Content-Type':file.mime,'Content-Disposition':'attachment','Cache-Control':'private, no-store'}});}
     }
     return new Response(object.body, {headers: {
@@ -496,7 +500,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
     return new Response(null, {status: 303, headers: {Location: `${path}/${savedId}#rincian`}});
   }
   if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');
-  const {results} = await query(env, 'SELECT id, claim_number, title, applicant_name, applicant_email, amount, status FROM yg_expense_claims'
+  const {results} = await query(env, 'SELECT id, claim_number, '+official+' AS official, title, applicant_name, applicant_email, amount, status FROM yg_expense_claims'
     + visibility + ' ORDER BY id DESC', ...bindings).all();
   let selected;
   if (id !== null) {
