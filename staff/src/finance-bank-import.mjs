@@ -224,6 +224,18 @@ async function read117(env,history,docs){
  }catch{return null;}
 }
 
+export async function canSettleCore(env){
+ const raw=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',historyKey).first();
+ const history=JSON.parse(raw?.setting_value||'null');
+ if(!history?.closing)return false;
+ const current=await read117(env,history);
+ if(current?.year!=='2026'||current.difference!==99999770)return false;
+ const {entries}=await postedJournalSources(env);
+ const core=entries.filter(e=>e.project==='AK_CORE_2025');
+ return core.length===2&&core.some(e=>e.date==='2026-02-03'&&e.amount===1499977000&&e.debit.startsWith('117 '))&&
+  core.some(e=>e.date==='2026-01-30'&&e.amount===1500000000&&e.credit.startsWith('2131 '));
+}
+
 // A single non-posting proposal. No journal, payroll, cash or bank writes.
 const coreProposal={
  id:'AK_CORE_2025-PJUM02-v1',
