@@ -166,6 +166,8 @@ const signature='5769f81665e01e29bb629d768ea8b732aaa2c4653d4897ff10d596661954fe5
 const key='finance-private/receipt-preview/'+signature+'.bin';
 const size=12408542;
 const hash=b=>createHash('sha256').update(new Uint8Array(b)).digest('hex');
+const revisionHash='0c5f4f8a64bf83fa8dc6def79ab5f46075aa3a9175a15fbd9cad2adfaa98c411';
+const revisionKey='finance-private/receipt-preview/'+revisionHash+'.pdf';
 const penId='1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC';
 const penArchive='1FlvkfJFCVoHUcatlpR55-3uVRFcX2p4n';
 const mergedHash='314102c72ed58e41b03f81a7edec23796a8427631c5c33a5f74345519a198482';
@@ -181,11 +183,20 @@ function showSix(image){
  return new Response(image,{headers:{...headers,'Content-Type':'image/jpeg','Content-Disposition':'inline; filename="halaman-6.jpg"'}});
 }
 export async function needsPreview(env,project){
- try{return !!env.MEDIA&&(!(await env.MEDIA.head(key))||(project==='PENABULU'&&!(await env.MEDIA.head(pageSixKey))))}catch{return false}
+ try{return !!env.MEDIA&&(!(await env.MEDIA.head(key))||(project==='PENABULU'&&(!(await env.MEDIA.head(pageSixKey))||!(await env.MEDIA.head(revisionKey)))))}catch{return false}
 }
 export async function restorePreview(req,env,user){
  if(!financeOwner(user))return error(403,'Hanya Direktur.');
  if(req.method!=='POST'||!env.APP_ORIGIN||req.headers.get('Origin')!==env.APP_ORIGIN)return error(403,'Permintaan ditolak.');
+ if(new URL(req.url).searchParams.get('page')==='revision'){
+  if(req.headers.get('Content-Type')!=='application/octet-stream'||Number(req.headers.get('Content-Length'))!==789442)return error(400,'Ukuran PDF revisi tidak sesuai.');
+  const buf=await req.arrayBuffer();
+  if(buf.byteLength!==789442||hash(buf)!==revisionHash)return error(409,'Gunakan PDF revisi yang sudah diperiksa.');
+  if(!(await env.MEDIA.head(revisionKey)))await env.MEDIA.put(revisionKey,buf,{onlyIf:{etagDoesNotMatch:'*'},httpMetadata:{contentType:'application/pdf',cacheControl:'private, no-store'}});
+  const saved=await env.MEDIA.get(revisionKey);
+  if(!saved||hash(await saved.arrayBuffer())!==revisionHash)return error(503,'Pratinjau revisi belum tersimpan.');
+  return Response.json({ok:true},{headers});
+ }
  if(new URL(req.url).searchParams.get('page')==='6'){
   if(req.headers.get('Content-Type')!=='application/octet-stream'||Number(req.headers.get('Content-Length'))!==9508522)return error(400,'Ukuran PDF tidak sesuai.');
   const image=extractSix(await req.arrayBuffer());
@@ -231,22 +242,32 @@ export async function receiptPage(req,env,user){
   const revised=id===penId&&[6,7,8].includes(page);
   const cached=revised?null:await preview(env,id===penArchive?penId:id,page).catch(()=>null);
   if(cached)return cached;
-  const {access}=await driveAccess(env);
-  const getFile=async file=>fetch('https://www.googleapis.com/drive/v3/files/'+file+'?alt=media',{headers:{Authorization:'Bearer '+access},redirect:'error'});
-  let r=await getFile(id),index=page-1,digest=src[0];
-  if(revised&&!r.ok){
-   r=await getFile('1SCS4vSen0ceK4NzyRRLt9BBqVEvn7nn_');
-   index=page-6;
-   digest='0c5f4f8a64bf83fa8dc6def79ab5f46075aa3a9175a15fbd9cad2adfaa98c411';
+  let bytes,index=page-1;
+  if(revised){
+   const stored=await Promise.resolve().then(()=>env.MEDIA?.get(revisionKey)).catch(()=>null);
+   if(stored){
+    const data=await stored.arrayBuffer();
+    if(hash(data)===revisionHash){bytes=new Uint8Array(data);index=page-6}
+   }
   }
-  if(!r.ok||Number(r.headers.get('content-length'))>12000000)throw Error();
-  const bytes=new Uint8Array(await r.arrayBuffer());
-  if(createHash('sha256').update(bytes).digest('hex')!==digest)
-   return error(409,'Berkas sumber berubah. Periksa kembali nomor halaman pada PDF lengkap.');
-  if(id===penArchive&&page===6){
-   const image=extractSix(bytes);
-   if(!image)throw Error();
-   return showSix(image);
+  if(!bytes){
+   const {access}=await driveAccess(env);
+   const getFile=async file=>fetch('https://www.googleapis.com/drive/v3/files/'+file+'?alt=media',{headers:{Authorization:'Bearer '+access},redirect:'error'});
+   let r=await getFile(id),digest=src[0];
+   if(revised&&!r.ok){
+    r=await getFile('1SCS4vSen0ceK4NzyRRLt9BBqVEvn7nn_');
+    index=page-6;
+    digest=revisionHash;
+   }
+   if(!r.ok||Number(r.headers.get('content-length'))>12000000)throw Error();
+   bytes=new Uint8Array(await r.arrayBuffer());
+   if(createHash('sha256').update(bytes).digest('hex')!==digest)
+    return error(409,'Berkas sumber berubah. Periksa kembali nomor halaman pada PDF lengkap.');
+   if(id===penArchive&&page===6){
+    const image=extractSix(bytes);
+    if(!image)throw Error();
+    return showSix(image);
+   }
   }
   const original=await PDFDocument.load(bytes,{updateMetadata:false});
   const out=await PDFDocument.create();
