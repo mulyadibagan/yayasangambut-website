@@ -22,6 +22,7 @@ test('KPB retry after interrupted upload reserves only two Drive IDs and skips o
  const db=new DatabaseSync(':memory:');
  db.exec("CREATE TABLE finance_settings(setting_key TEXT PRIMARY KEY, setting_value TEXT);CREATE TABLE yg_expense_claims(id INTEGER PRIMARY KEY,claim_number INTEGER,attachments TEXT);INSERT INTO yg_expense_claims VALUES(1,1,'{}')");
  db.prepare('INSERT INTO yg_expense_claims VALUES(2,2,?)').run(JSON.stringify({workbook:{archiveV1:true,key:'w',mime:'xlsx'},receipts:{key:'r',mime:'pdf'}}));
+ db.exec("ALTER TABLE yg_expense_claims ADD COLUMN submitted_at TEXT DEFAULT '2026-12-01'");
  const env={FINANCE_DRIVE_FOLDER_ID:'root',DB:{prepare(sql){return {bind(...a){const s=db.prepare(sql);return {run:()=>s.run(...a),first:()=>s.get(...a),all:()=>({results:s.all(...a)})};}};}},MEDIA:{get:k=>new Response(k==='w'?raw:'PDF')}};
  let reservations=0,uploads=0;
  const map=new Map(),deps={driveAccess:async()=>({access:'test'}),validFolder:async()=>{},fetch:async path=>{
