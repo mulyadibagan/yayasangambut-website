@@ -14,14 +14,15 @@ export const claimName=n=>'KPB_'+n+'.xlsx';
 export function claimCopy(bytes,n){
  if(!Number.isSafeInteger(n)||n<1)throw Error('Nomor KPB belum tersedia.');
  const book=readAdvanceWorkbook(bytes,true),sheet=book.sheets[0],cells=book.readSheet(sheet);
- const label=String(cells.get('A9')||'').trim();
+ const modern=/^No\.?\s*KPB$/i.test(String(cells.get('B11')||'').trim());
+ const label=String(cells.get(modern?'B11':'A9')||'').trim();
  const standard=/^(?:no\.?|nomor)\s*(?:KPB|klaim)\s*:?$/i.test(label);
- if(String(cells.get('B9')).replace(/^:\s*/,'')==='KPB '+n)return bytes;
+ if(String(cells.get(modern?'C11':'B9')).replace(/^:\s*/,'')==='KPB '+n)return bytes;
  let total=0;
  const files=unzipSync(bytes,{filter:f=>{total+=f.originalSize;if(total>24000000||f.name.startsWith('_xmlsignatures/'))throw Error('Periksa Excel KPB.');return true;}});
  const path=book.pathFor(sheet);
  let xml=strFromU8(files[path]);
- let target='B9';
+ let target=modern?'C11':'B9';
  if(!standard){
   // On other layouts append a label outside the existing rows, never replace an unrelated cell.
   let last=0;
@@ -30,7 +31,7 @@ export function claimCopy(bytes,n){
   if(!last||last>=1048576)throw Error('Periksa format KPB.');
   target='A'+(last+1);
   xml=xml.replace(/<\/(x:)?sheetData>/,(end,p='')=>'<'+p+'row r="'+(last+1)+'"><'+p+'c r="'+target+'" t="inlineStr"><'+p+'is><'+p+'t>: KPB '+n+'</'+p+'t></'+p+'is></'+p+'c></'+p+'row>'+end).replace(/<(?:x:)?dimension\b[^>]*\/>/,'');
- }else xml=xml.replace(/<(x:)?c\b(?=[^>]*\br="B9")([^>]*?)(?:\/>|>[\s\S]*?<\/(?:x:)?c>)/,(match,p='',attrs)=>{
+ }else xml=xml.replace(modern?/<(x:)?c\b(?=[^>]*\br="C11")([^>]*?)(?:\/>|>[\s\S]*?<\/(?:x:)?c>)/:/<(x:)?c\b(?=[^>]*\br="B9")([^>]*?)(?:\/>|>[\s\S]*?<\/(?:x:)?c>)/,(match,p='',attrs)=>{
   if(/<(?:x:)?f\b/.test(match))throw Error('Nomor berupa rumus.');
   return '<'+p+'c'+attrs.replace(/\s+t="[^"]*"/,'')+' t="inlineStr"><'+p+'is><'+p+'t>: KPB '+n+'</'+p+'t></'+p+'is></'+p+'c>';
  });
@@ -47,7 +48,8 @@ export async function syncClaims(env,id=null,deps={}){
  const rows=await q(env,`SELECT c.id,c.claim_number,c.attachments FROM yg_expense_claims c
  LEFT JOIN finance_settings s ON s.setting_key='kpb_drive_v1:'||c.id
  WHERE c.claim_number IS NOT NULL AND json_extract(c.attachments,'$.workbook.archiveV1')=1
- AND coalesce(json_extract(s.setting_value,'$.done'),0)=0
+ AND (coalesce(json_extract(s.setting_value,'$.done'),0)=0 OR
+ coalesce(json_extract(c.attachments,'$.workbook.revisionId'),'')<>coalesce(json_extract(s.setting_value,'$.revisionId'),''))
  AND coalesce(json_extract(s.setting_value,'$.retry'),0)<=?
  `+(id?' AND c.id=?':'')+' ORDER BY c.id LIMIT 2',Date.now(),...(id?[id]:[])).all();
  for(const row of rows.results){
@@ -77,6 +79,16 @@ export async function syncClaims(env,id=null,deps={}){
      return r.json();
     };
     let meta=await get();
+    if(!index && file.revisionId && meta && meta.md5Checksum!==md5 && meta.name===name &&
+        !meta.trashed && meta.mimeType===file.mime && meta.parents?.includes(root) &&
+        meta.appProperties?.ygClaim===String(row.id) && meta.appProperties.kind===kind){
+     const prior=await env.MEDIA.get(file.priorKey);
+     const original=claimCopy(new Uint8Array(await prior.arrayBuffer()),row.claim_number);
+     if(createHash('md5').update(original).digest('hex')!==meta.md5Checksum)throw Error('Arsip diubah di luar sistem.');
+     await call('/upload/drive/v3/files/'+encodeURIComponent(driveId)+'?uploadType=media&supportsAllDrives=true&fields=id',
+       {method:'PATCH',headers:{'Content-Type':file.mime},body:bytes});
+     meta=await get();
+    }
     if(!meta){
      const boundary='kpb-'+crypto.randomUUID();
      const data={id:driveId,name,mimeType:file.mime,parents:[root],appProperties:{ygClaim:String(row.id),kind}};
@@ -86,10 +98,11 @@ export async function syncClaims(env,id=null,deps={}){
     }
     if(!meta||meta.name!==name||meta.trashed||meta.md5Checksum!==md5||meta.mimeType!==file.mime||!meta.parents?.includes(root)||meta.appProperties?.ygClaim!==String(row.id)||meta.appProperties.kind!==kind)throw Error('Arsip KPB berbeda.');
    }
-   await q(env,"UPDATE finance_settings SET setting_value=json_set(setting_value,'$.done',1) WHERE setting_key=?",key).run();
+   await q(env,"UPDATE finance_settings SET setting_value=json_set(setting_value,'$.done',1,'$.revisionId',?) WHERE setting_key=?",files.workbook.revisionId||'',key).run();
   }catch{
    console.warn('Cek arsip KPB',row.id);
    await q(env,"UPDATE finance_settings SET setting_value=json_set(setting_value,'$.retry',?) WHERE setting_key=?",Date.now()+300000,key).run();
   }
  }
 }
+
