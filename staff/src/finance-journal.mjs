@@ -1432,7 +1432,74 @@ export function pendingRefunds(proposed,posted){
   return proposed.filter(d=>!covered.has(d));
 }
 
-function coreCorrectionPreview(opening,posted) {
+const coreGroup='JV-CORE-2025-PJUM02';
+const coreReturn='/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all#koreksi-core-2025';
+const coreEndpoint='/finance/journal/core-package';
+function corePairs(cost,ops,paid,prior){
+  const a={117:'117 · Uang muka kegiatan',1201:'1201 · Aset tetap — biaya perolehan',1209:'1209 · Akumulasi penyusutan',
+    2121:'2121 · Beban yang masih harus dibayar',2131:'2131 · Pendapatan diterima di muka',3101:'3101 · Aset neto tanpa pembatasan',
+    4111:'4111 · Hibah / donasi tanpa pembatasan',expense:'Beban penyusutan'};
+  return [
+    ['A1','01-01',1201,117,cost,'Perolehan 9 inventaris'],
+    ['A1','01-01',3101,117,85000000-cost,'Koreksi biaya 2025 atas UM awal'],
+    ['A1','01-01',3101,2121,paid,'Kekurangan UM terutang akhir 2025'],
+    ['A2','01-01',3101,1209,prior,'Penyusutan 2025'],
+    ['B','01-31',2131,4111,100000000,'Pengakuan pendapatan Kaleka'],
+    ['A3','02-03',2121,117,paid,'Reklasifikasi pelunasan UM'],
+    ['A4','12-31','expense',1209,Math.round(cost/4),'Penyusutan 2026']
+  ].map(([part,date,d,c,rp,title],i)=>({part,date:'2026-'+date,debit:a[d],credit:a[c],amount:rp*100,
+    source:coreGroup+'-'+part+'-'+(i+1),group:coreGroup,reference:coreGroup+'-'+part,project:'AK_CORE_2025',
+    stage:'Core Fund 2025 · '+part+' · '+title,kind:'adjustment'}));
+}
+const coreSnapshotSQL="SELECT count(*) AS n FROM finance_settings WHERE setting_key GLOB 'journal_*'";
+export async function corePackageRoute(req,env,user,verify){
+  const reply=(message,status=409)=>new Response(message,{status,headers:{'Cache-Control':'private, no-store'}});
+  if(req.method!=='POST')return reply('Gunakan formulir jurnal.',405);
+  if(!financeOwner(user)||req.headers.get('Origin')!==new URL(req.url).origin)return reply('Akses ditolak.',403);
+  const f=await req.formData().catch(()=>null);
+  if(!f||f.getAll('step').length!==1||!['preview','post'].includes(f.get('step')))return reply('Langkah tidak valid.',400);
+  const n=(await env.DB.prepare(coreSnapshotSQL).first()).n;
+  const key='journal_opening_active:2026',historyKey='finance_bank_history_v1';
+  const [raw,hist,{entries}]=await Promise.all([repaymentSetting(env,key),repaymentSetting(env,historyKey),postedJournalSources(env)]);
+  const opening=preciseOpening(JSON.parse(raw||'null'));
+  const {ok,pairs,already}=corePlan(opening,entries);
+  if(already)return reply('Paket sudah tercatat atau ada baris sebelumnya. Tidak ada perubahan.');
+  if(!ok||!hist||!await verify(env))return reply('Periksa saldo 117, 2131, register UM dan kemungkinan duplikasi. Tidak ada perubahan.');
+  const now=new Date(), deadline=Number(f.get('until')||0), preview=f.get('step')==='preview';
+  const until=preview?now.getTime()+600000:deadline;
+  const bytes=new TextEncoder().encode(JSON.stringify([user.email,until,n,raw,hist,pairs,entries.map(e=>[e.source,e.date,e.amount,e.debit,e.credit,e.project]).sort()]));
+  const token=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(preview){
+    const table=pairs.map(e=>'<tr><td>'+e.date+' · '+e.part+'</td><td>'+e.debit+'</td><td>'+e.credit+'</td><td>'+money(e.amount)+'</td></tr>').join('');
+    return new Response('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Periksa paket Core Fund 2025</title><style>main{max-width:60rem;margin:auto;font:16px/1.55 system-ui;color:#143c35}td,th{padding:.55rem;border-bottom:1px solid #cedbd7;text-align:left}label{display:block;margin:1rem 0}button{padding:.7rem}</style><main>'+
+      '<h1>Core Fund 2025 · Belum dibukukan</h1><p>5 jurnal dalam 1 paket · 7 pasangan debit dan kredit · Perubahan bank Rp0</p>'+
+      '<p>Selisih 117 saat diperiksa Rp99.999.770 · Proyeksi Rp0. Saldo awal 2131 Rp85 juta dan termin kedua Rp15 juta. Periksa bukti sebelum melanjutkan.</p>'+
+      '<div style="overflow:auto"><table><tr><th>Tanggal</th><th>Debit</th><th>Kredit</th><th>Nilai per sisi</th></tr>'+table+'</table></div>'+
+      '<p>Nilai seluruh pasangan per sisi '+money(pairs.reduce((s,e)=>s+e.amount,0))+'. A1 mencakup Rp49.500.000 personel khusus dan Rp7.440.720 operasional. Metode harian 25% dengan residu nol.</p>'+
+      '<a href="'+coreReturn+'">Kembali tanpa membukukan</a><form method="post" action="'+coreEndpoint+'"><input type="hidden" name="step" value="post"><input type="hidden" name="until" value="'+until+'"><input type="hidden" name="token" value="'+token+'">'+
+      '<label><input required type="checkbox" name="policy" value="yes"> Saya menetapkan koreksi retrospektif dan penyusutan harian untuk sembilan inventaris.</label>'+
+      '<label><input required type="checkbox" name="review" value="yes"> Saya telah memeriksa bukti, berakhirnya pembatasan hibah dan risiko duplikasi, termasuk jurnal tanpa kode proyek.</label>'+
+      '<label>Ketik BUKUKAN CORE 2025 untuk mengonfirmasi <input required autocomplete="off" name="confirm"></label><button>Bukukan seluruh paket</button></form></main></html>',
+      {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+  }
+  if(dateWib.format(now)<'2026-12-31'||until<=now.getTime()||until>now.getTime()+600000||f.get('token')!==token||
+     f.get('policy')!=='yes'||f.get('review')!=='yes'||f.get('confirm')!=='BUKUKAN CORE 2025')return reply('Periksa tanggal, persetujuan dan pratinjau terbaru.');
+  const records=pairs.map(e=>({...e,posted:true,postedBy:user.email,postedAt:now.toISOString(),policy:'Retrospektif · garis lurus harian 25% · residu nol',reviewed:true,
+    reports:[{number:'Audit 2025',url:'https://drive.google.com/file/d/1eFUMSz3RlCZerS101_98FIDD3ncN-rBl/view'},{number:'PJUM 02',url:'https://docs.google.com/spreadsheets/d/1C628AugO19n3_s7P4Jnd5bW27r5r1UTU/edit'}]}));
+  // One SQLite statement. Fixed keys and a materialized precondition guard concurrent submissions.
+  const sql=`WITH ok AS MATERIALIZED (SELECT 1 WHERE
+    (SELECT count(*) FROM finance_settings WHERE setting_key GLOB 'journal_*')=?
+    AND EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)
+    AND EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)
+    AND NOT EXISTS(SELECT 1 FROM finance_settings WHERE setting_key GLOB 'journal_manual:JV-CORE-2025-PJUM02-*'))
+    INSERT INTO finance_settings(setting_key,setting_value)
+    SELECT 'journal_manual:'||json_extract(x.value,'$.source'),x.value FROM ok,json_each(?) x`;
+  const saved=await env.DB.prepare(sql).bind(n,key,raw,historyKey,hist,JSON.stringify(records)).run();
+  if(saved.meta.changes!==records.length)return reply('Register berubah atau paket sudah ada. Periksa ulang.');
+  return new Response(null,{status:303,headers:{Location:coreReturn,'Cache-Control':'no-store'}});
+}
+
+function corePlan(opening,posted) {
   const assets=[
     ['02-04','Meja',3200000],['02-06','Printer',2700000],['02-08','Vacuum cleaner',911050],
     ['02-10','Karpet',1700000],['04-12','Smart TV dan pengantaran',8249000],
@@ -1452,6 +1519,18 @@ function coreCorrectionPreview(opening,posted) {
   const ok=opening?.approvedAt&&String(opening.year)==='2026'&&rows.length&&initial===8500000000&&
     project.length===2&&project.some(e=>e.date==='2026-01-30'&&e.amount===1500000000&&/^2131\b/.test(e.credit)&&/^1102\b/.test(e.debit))&&
     project.some(e=>e.date==='2026-02-03'&&e.amount===paid*100&&/^117\b/.test(e.debit)&&/^1102\b/.test(e.credit));
+  const pairs=corePairs(cost,ops,paid,prior);
+  const already=posted.some(e=>e.group===coreGroup||e.source?.startsWith(coreGroup+'-'));
+  const conflict=entries.some(e=>/^1209\b/.test(e.credit)||/^2131\b/.test(e.debit)||
+    (/^1201\b/.test(e.debit)&&[cost,...assets.map(a=>a[2])].includes(e.amount/100))||
+    (/^117\b/.test(e.credit)&&[85000000,paid,total].includes(e.amount/100))||
+    (/^(4111|4211)\b/.test(e.credit)&&([85000000,100000000].includes(e.amount/100)||/kaleka|core.?fund.*2025/i.test(e.stage))));
+  return {ok:!!ok&&!already&&!conflict&&initial+delta>=10000000000,already,pairs,assets,cost,prior,ops,total,paid,rows,initial,delta};
+}
+function coreCorrectionPreview(opening,posted,owner) {
+  const {ok,already,assets,cost,prior,ops,total,paid,rows,initial,delta}=corePlan(opening,posted);
+  if(already)return '<p id="koreksi-core-2025">Paket Core Fund 2025 terdeteksi di jurnal. Periksa A1–A4 dan B di bawah. Pengiriman ulang diblokir.</p>';
+  const check=ok&&owner?'<form method="post" action="'+coreEndpoint+'"><input type="hidden" name="step" value="preview"><button type="submit">Periksa paket A1–A4 dan B tanpa membukukan</button></form>':'';
   const rp=n=>money(n*100);
   const lines=[
     ['01 Jan · A1','1201 '+rp(cost)+' dan 3101 '+rp(ops),'117 '+rp(85000000)+' dan 2121 '+rp(paid)],
@@ -1470,7 +1549,7 @@ function coreCorrectionPreview(opening,posted) {
     '<p>3101 pada A1 mencakup personel khusus Rp49.500.000 dan operasional Rp7.440.720. A1 dan A2 mengasumsikan koreksi retrospektif. B mensyaratkan pembatasan berakhir dan pendapatan belum diakui. A4 hanya jika belum disusutkan.</p>'+
     '<details><summary>9 inventaris · '+rp(cost)+'</summary><ul>'+assets.map(([date,name,v])=>'<li>2025-'+date+' · '+name+' · '+rp(v)+'</li>').join('')+
     '</ul><p>Garis lurus 25% per tahun. Simulasi harian sejak siap digunakan, residu nol. Konvensi harian merupakan asumsi.</p></details>'+
-    '<p><a href="https://drive.google.com/file/d/1eFUMSz3RlCZerS101_98FIDD3ncN-rBl/view" rel="noreferrer">Audit 2025, hlm. 13–14</a> · <a href="https://docs.google.com/spreadsheets/d/1C628AugO19n3_s7P4Jnd5bW27r5r1UTU/edit" rel="noreferrer">PJUM 02</a></p></details>';
+    '<p><a href="https://drive.google.com/file/d/1eFUMSz3RlCZerS101_98FIDD3ncN-rBl/view" rel="noreferrer">Audit 2025, hlm. 13–14</a> · <a href="https://docs.google.com/spreadsheets/d/1C628AugO19n3_s7P4Jnd5bW27r5r1UTU/edit" rel="noreferrer">PJUM 02</a></p>'+check+'</details>';
 }
 
 async function renderJournalWorkspace(env, data, url, view, canPost, user) {
@@ -1674,7 +1753,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   }).join('');
   const total = shown.reduce((sum,entry)=>sum+entry.amount,0);
   const corePreview=year==='2026'&&projectId==='AK_CORE_2025'&&financeDashboardAccess(user)
-    ? coreCorrectionPreview(preciseOpening(JSON.parse(await repaymentSetting(env,'journal_opening_active:2026')||'null')),postedEntries) : '';
+    ? coreCorrectionPreview(preciseOpening(JSON.parse(await repaymentSetting(env,'journal_opening_active:2026')||'null')),postedEntries,canPost&&financeOwner(user)) : '';
   return corePreview+`${canPost ? manualJournalForm(projects, escape, statements, used) : ''}${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${archivePanel}${filter}${transferNote}<div class="table-wrap"><table>
     <thead><tr><th>Tanggal transaksi</th><th>Nomor jurnal</th><th>Uraian</th><th>Proyek</th><th>Status</th><th>Nominal per sisi</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="6">Belum ada entri untuk pilihan ini.</td></tr>'}</tbody>
