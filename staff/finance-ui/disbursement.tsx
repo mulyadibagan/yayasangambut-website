@@ -64,6 +64,22 @@ export default function Disbursement(){
    @media(max-width:860px){.yg-pay-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.yg-pay button{padding:5px 7px;font-size:12px}.yg-pay strong{font-size:14px}}
    @media(max-width:480px){.yg-pay-list a{align-items:flex-start;flex-direction:column}}
   `}</style>
+  {report&&<aside aria-label="Temuan rekonsiliasi" style={{background:'#fff9ec',border:'1px solid #e8d6ac',borderRadius:12,padding:'12px 16px',marginBottom:12}}>
+   <strong style={{fontSize:16}}>2 temuan untuk Bu Riena dan Mulyadi</strong>
+   <div>Pemeriksaan 31 Desember 2026 · Di luar total pencairan dan proyeksi saldo</div>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,310px),1fr))',gap:12,marginTop:10}}>
+    <div style={{background:'white',padding:12,borderRadius:8}}>
+     <strong>Akun 117 · Selisih {money(298149770-198150000)}</strong>
+     <p>Buku besar seluruh proyek Rp298.149.770 dikurangi UM terbuka Rp198.150.000. Selisih sama dengan PJUM Core Fund 2025. Periksa pengakuan beban dan jurnal penyelesaian agar tidak tercatat dua kali.</p>
+     <a style={{textDecoration:'underline'}} href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">Periksa jurnal Core Fund 2025 →</a>
+    </div>
+    <div style={{background:'white',padding:12,borderRadius:8}}>
+     <strong>Penabulu · Selisih rekap {money(285000-265000)}</strong>
+     <p>PJUM 02 · Kode 1.3.1 · Kuitansi 3. Nota halaman 7 sesuai PJUM Rp285.000. Rekap halaman 6 tertulis Rp265.000. Perlu koreksi administratif tanpa pembayaran tambahan.</p>
+     <div style={{display:'flex',flexWrap:'wrap'}}>{[6,7].map(page=><a key={page} style={{textDecoration:'underline'}} href={page===6?'https://drive.google.com/file/d/1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC/view#page=6':'/finance/bank/api?view=receipt-page&file=1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC&page='+page} target="_blank" rel="noreferrer">{page===6?'PDF sumber · lihat hlm. 6':'Nota hlm. 7'} ↗</a>)}</div>
+    </div>
+   </div>
+  </aside>}
   {report?.pdInbox?.map(pd=><aside key={pd.id} style={{padding:'12px',border:'1px solid #9abbb2',marginBottom:10}}>
    <strong>{pd.stage==='director'?'Tugas Direktur · Tanda tangani Form PD':pd.stage==='transfer'?'Menunggu transfer Bu Riena · Form PD':'Permintaan tanda tangan dari Direktur'} · {pd.number}</strong>
    <p>{pd.stage==='transfer'?'Kedua tanda tangan lengkap.':pd.stage==='director'?'Bu Riena sudah menandatangani. Mohon periksa dan tanda tangani.':'Bu Riena, mohon periksa dan tanda tangani.'} Pemindahbukuan {money(pd.amount)} dari Mandiri Bintaro ke Mandiri Pekanbaru. Mohon tunggu konfirmasi transfer sebelum pembukuan.</p>
