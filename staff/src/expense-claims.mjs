@@ -158,6 +158,93 @@ function availableActions(row, user) {
   return actions;
 }
 
+function canRevise(row, user, files) {
+  return row.status === 'withdrawn' && row.claim_number > 0 &&
+    row.applicant_email === user.email.toLowerCase() && !row.payment_date &&
+    !row.reviewed_at && !row.approved_at && files.workbook?.key && files.receipts?.key;
+}
+
+function revisionForms(row, user, files) {
+  if (!canRevise(row,user,files)) return '';
+  const revision = files.revision;
+  const version = escape(revision?.version || row.closed_at);
+  const url = path + '/' + row.id;
+  return `<section aria-label="Revisi klaim"><h3>Edit dan Ajukan Ulang ${claimLabel(row)}</h3>
+    <p>Nomor, nominal dan PDF kuitansi tetap. Menyimpan Excel tidak mengirim email.</p>
+    ${revision ? `<p><strong>Revisi tersimpan · belum diajukan</strong> · <a href="${url}/files/revision">Unduh Excel revisi ${claimLabel(row)}</a></p>` : ''}
+    <form method="post" enctype="multipart/form-data" action="${url}">
+      <input type="hidden" name="action" value="saveRevision">
+      <input type="hidden" name="version" value="${version}">
+      <label>Excel revisi (.xlsx, maksimal 5 MB)<input name="workbook" type="file" required accept=".xlsx"></label>
+      <button type="submit">Simpan revisi tanpa mengirim</button>
+    </form>
+    ${revision ? `<details><summary>Ajukan ulang ${claimLabel(row)}</summary>
+      <form method="post" action="${url}">
+      <input type="hidden" name="action" value="resubmit">
+      <input type="hidden" name="version" value="${version}">
+      <label><input type="checkbox" name="confirm" value="yes" required> Saya sudah memeriksa Excel dan setuju mengirim email pemeriksaan.</label>
+      <button type="submit">Kirim ulang untuk pemeriksaan</button></form></details>` : ''}
+  </section>`;
+}
+
+async function reviseClaim(env,user,form,row,ctx) {
+  const files = JSON.parse(row.attachments || '{}');
+  if (!canRevise(row,user,files)) fail(403,'Klaim ini tidak dapat direvisi.');
+  const previous = files.revision;
+  if (!form.get('version') || form.get('version') !== (previous?.version || row.closed_at))
+    fail(409,'Versi berubah. Muat ulang rincian klaim.');
+  const email = row.applicant_email, at = now(), id = row.id;
+  const guard = `WHERE id=? AND status='withdrawn' AND applicant_email=? AND attachments=? AND closed_at=?
+    AND payment_date IS NULL AND reviewed_at IS NULL AND approved_at IS NULL`;
+  const args = [id,email,row.attachments,row.closed_at];
+  const history = files.revisionHistory ||= [];
+  if (form.get('action') === 'saveRevision') {
+    const upload = form.get('workbook');
+    if (!(upload instanceof File) || upload.size>maxFileSize || !upload.size) fail(400,'Periksa Excel revisi.');
+    const bytes = new Uint8Array(await upload.arrayBuffer());
+    const book = readAdvanceWorkbook(bytes,true);
+    if (!book.sheets.length) fail(400,'Excel kosong.');
+    const cells = book.readSheet(book.sheets[0]);
+    const total = [...cells].find(([,value])=>/^TOTAL (KLAIM|REALISASI|DIBAYAR)/i.test(String(value).trim()));
+    if (!total || !['I','J'].some(col=>Number(cells.get(col+total[0].replace(/\D/g,'')))===row.amount))
+      fail(400,'Total Excel harus sama dengan nominal klaim. Hitung ulang dan simpan Excel.');
+    const number = String(cells.get('C11') || '') + ' ' + String(cells.get('B9') || '');
+    const stated = number.match(/KPB\s*(\d+)/i);
+    if (stated && Number(stated[1])!==row.claim_number) fail(409,'Nomor KPB berbeda.');
+    claimCopy(bytes,row.claim_number);
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.');
+    if (previous?.digest===digest) fail(409,'Excel yang sama sudah tersimpan.');
+    return claimAttachments(env,form,async raw=>{
+      const workbook = JSON.parse(raw).workbook;
+      files.revision = {workbook, digest, version:crypto.randomUUID(), at};
+      history.push({event:'Revisi Excel disimpan', actor:email, at, workbook:workbook.key});
+      const result = await query(env,'UPDATE yg_expense_claims SET attachments=? '+guard,JSON.stringify(files),...args).run();
+      if (!result.meta.changes) fail(409,'Revisi sudah berubah.');
+    },{workbook:attachmentTypes.workbook});
+  }
+  if (!previous || form.get('confirm')!=='yes') fail(400,'Periksa dan konfirmasi pengajuan ulang.');
+  const key = 'kpb:'+id+':submit:'+previous.version;
+  const recipient = advanceFinance(user) ? env.ADMIN_EMAIL || 'mulyadi@yayasangambut.org' : 'rienaprasiddha@yayasangambut.org';
+  const payload = {action:'sendExpenseClaimUpdate',notificationKey:key,requestId:id,recipient,
+    number:claimLabel(row),filename:claimName(row.claim_number),amount:row.amount,actor:email,decision:'submit'};
+  history.push({event:'Pengajuan sebelumnya',actor:email,at:row.submitted_at,workbook:files.workbook.key},
+    {event:'Ditarik',actor:row.closed_by,at:row.closed_at});
+  files.workbook = {...previous.workbook, revisionId:previous.version, priorKey:files.workbook.key};
+  delete files.revision;
+  const [res] = await env.DB.batch([
+    query(env,`UPDATE OR IGNORE yg_expense_claims SET attachments=?,status='submitted',submitted_at=?,closed_by=NULL,closed_at=NULL `+guard+
+      ` AND NOT EXISTS (SELECT 1 FROM yg_expense_claims other WHERE other.id<>? AND other.status NOT IN ('withdrawn','returned')
+        AND other.applicant_email=? AND other.amount=? AND other.expense_date=? AND other.allocation=?)`,
+      JSON.stringify(files),at,...args,id,email,row.amount,row.expense_date,row.allocation),
+    query(env,'INSERT INTO yg_expense_claim_emails(id,request_id,payload,next_attempt_at) SELECT ?,?,?,? WHERE changes()>0',key,id,JSON.stringify(payload),at)
+  ]);
+  if (!res.meta.changes) fail(409,'Klaim sudah berubah atau ada klaim aktif yang sama.');
+  if(ctx) {
+    ctx.waitUntil(sendExpenseClaimEmails(env,id));
+    ctx.waitUntil(syncClaims(env,id).catch(()=>console.warn('Retry arsip KPB',id)));
+  }
+}
+
 async function changeClaim(env, user, form, id, ctx) {
   const email = user.email.toLowerCase();
   const row = await query(env, 'SELECT * FROM yg_expense_claims WHERE id=?', id).first();
@@ -165,6 +252,7 @@ async function changeClaim(env, user, form, id, ctx) {
     fail(404, 'Klaim tidak ditemukan.');
   }
   const action = form.get('action');
+  if (action === 'saveRevision' || action === 'resubmit') return reviseClaim(env,user,form,row,ctx);
   if (!availableActions(row, user).includes(action)) fail(409, 'Tindakan ini tidak tersedia untuk status klaim saat ini.');
   const at = now();
   let update;
@@ -311,6 +399,8 @@ function claimDetail(row, user, rows) {
       <div class="grid">${attachmentFields()}</div>
       <p>Unggah Excel klaim dan satu PDF sesuai urutan nomor kuitansi. Maksimal 5 MB per file.</p>
       <button type="submit">Tambahkan lampiran</button></form>` : ''}
+    ${revisionForms(row,user,attachments)}
+    ${(attachments.revisionHistory||[]).map(item=>'<p>'+escape(item.event)+' · '+escape(item.actor)+' · '+time.format(new Date(item.at))+' WIB</p>').join('')}
     <h3>Riwayat</h3><ol>${steps.map(([label, actor, date]) =>
       `<li>${label} · ${escape(actor)} · ${time.format(new Date(date))} WIB</li>`).join('')}</ol>
     <div class="actions">${actionForms(row, user, rows)}</div>`;
@@ -354,7 +444,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
   if (!advanceAccess(user)) fail(403, 'Anda tidak memiliki akses ke penggantian biaya.');
   const pathname = new URL(req.url).pathname;
   const suffix = pathname.slice(path.length);
-  const match = suffix.match(/^\/([1-9]\d*)(?:\/files\/(workbook|receipts|payment))?$/);
+  const match = suffix.match(/^\/([1-9]\d*)(?:\/files\/(workbook|receipts|payment|revision))?$/);
   const id = suffix === '' ? null : Number(match?.[1]);
   if (suffix && !Number.isSafeInteger(id)) fail(404, 'Klaim tidak ditemukan.');
   const kind = match?.[2];
@@ -367,16 +457,17 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
   if (kind) {
     if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');
     const row = await readClaim();
-    const file = row && JSON.parse(row.attachments || '{}')[kind];
+    const files = JSON.parse(row?.attachments || '{}');
+    const file = kind==='revision' ? (row && canRevise(row,user,files) && files.revision?.workbook) : row && files[kind];
     const object = file && await env.MEDIA?.get(file.key);
     if (!object) fail(404, 'Lampiran tidak ditemukan.');
-    if(kind==='workbook'&&file.archiveV1&&row.claim_number){
+    if((kind==='workbook'||kind==='revision')&&file.archiveV1&&row.claim_number){
       const bytes=new Uint8Array(await object.arrayBuffer());
       try{return new Response(claimCopy(bytes,row.claim_number),{headers:{'Content-Type':file.mime,'Content-Disposition':'attachment; filename="'+claimName(row.claim_number)+'"','Cache-Control':'private, no-store'}});}
       catch{return new Response(bytes,{headers:{'Content-Type':file.mime,'Content-Disposition':'attachment','Cache-Control':'private, no-store'}});}
     }
     return new Response(object.body, {headers: {
-      'Content-Type': kind === 'payment' ? 'application/pdf' : attachmentTypes[kind].mime,
+      'Content-Type': kind === 'payment' ? 'application/pdf' : attachmentTypes[kind==='revision'?'workbook':kind].mime,
       'Content-Disposition': "attachment; filename*=UTF-8''" +
         encodeURIComponent(file.filename).replace(/'/g, '%27'),
       'Cache-Control': 'private, no-store',
@@ -417,3 +508,4 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
     'Referrer-Policy': 'same-origin'
   }});
 }
+
