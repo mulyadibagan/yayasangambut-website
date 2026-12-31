@@ -48,7 +48,7 @@ export function manualJournalForm(projects, escape, rows=[], used=[]) {
     return '<option value="'+id+'">'+escape(label)+'</option>';
   }).join('');
   const options = values => values.map(value => '<option>' + escape(value) + '</option>').join('');
-  return `<details><summary>Input jurnal manual</summary>
+  return adjustmentForm(projects,escape)+`<details><summary>Input jurnal manual</summary>
 <form class="filter" method="post" action="/finance/journal/manual">
   <label>ID mutasi Mandiri<select name="bankId" style="max-width:100%"><option value="">Tanpa tautan mutasi</option>${choices}</select></label>
   <p>Untuk mutasi masuk, pilih Bank di debit. Untuk mutasi keluar, pilih Bank di kredit. Samakan tanggal, proyek dan nominal dengan mutasi.</p>
@@ -71,7 +71,7 @@ export async function readManualJournals(env) {
   return results.map(({setting_value}) => JSON.parse(setting_value));
 }
 
-export async function postManualJournal(req, env, email) {
+export async function postManualJournal(req, env, email,verifyCore) {
   const error = (message, status) => new Response(message, {status, headers});
   if (req.method !== 'POST') return error('Metode tidak didukung.', 405);
   if (!email || req.headers.get('Origin') !== new URL(req.url).origin) return error('Akses ditolak.', 403);
@@ -79,6 +79,7 @@ export async function postManualJournal(req, env, email) {
   const form = await req.formData().catch(() => null);
   if (!form) return error('Formulir jurnal tidak valid.', 400);
   const field = name => String(form.get(name) ?? '').trim();
+  if(field('mode')==='adjustment')return postAdjustment(env,email,form,field,verifyCore);
   const date = field('date');
   const parsed = new Date(date + 'T00:00:00Z');
   const project = field('project');
@@ -86,6 +87,7 @@ export async function postManualJournal(req, env, email) {
   const reference = field('reference');
   const debit = field('debit');
   const credit = field('credit');
+  if(project==='AK_CORE_2025'&&credit.startsWith('117 '))return error('Gunakan jurnal penyesuaian nonbank untuk penyelesaian Core Fund 2025.',409);
   const rupiah = field('amount');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) ||
       parsed.toISOString().slice(0, 10) !== date || !stage || stage.length > 220 ||
@@ -154,4 +156,118 @@ function redirect(source) {
   return new Response(null, {status: 303, headers: {
     ...headers, Location: '/finance/journal?view=jurnal&status=posted#' + encodeURIComponent(source),
   }});
+}
+
+const nonBank = [...accounts.filter(a=>a!==bank),
+  '1201 · Aset tetap — biaya perolehan','1209 · Akumulasi penyusutan',
+  '3101 · Aset neto tanpa pembatasan'];
+const limit = 8;
+
+function adjustmentForm(projects,escape) {
+  const options=values=>values.map(v=>'<option>'+escape(v)+'</option>').join('');
+  const lines=Array.from({length:limit},(_,i)=>`<fieldset style="min-width:0"><legend>Baris ${i+1}</legend>
+    <label>Akun<select style="max-width:100%" name="a${i}"><option value="">Pilih akun</option>${options(nonBank)}</select></label>
+    <label>Debit (Rp)<input type="number" min="1" step="1" name="d${i}"></label>
+    <label>Kredit (Rp)<input type="number" min="1" step="1" name="c${i}"></label></fieldset>`).join('');
+  return `<details><summary>Jurnal penyesuaian nonbank · sederhana atau majemuk</summary>
+    <p>Gunakan satu referensi untuk satu dokumen. Isi satu sisi per baris dalam rupiah penuh. Kosongkan baris yang tidak dipakai.</p>
+    <form method="post" action="/finance/journal/manual" class="filter">
+    <input type="hidden" name="mode" value="adjustment">
+    <label>Tanggal penyesuaian<input required type="date" name="date"></label>
+    <label>Proyek<select required name="project"><option value="">Pilih proyek</option>${options(projects)}</select></label>
+    <label>Nomor dokumen unik<input required name="reference" maxlength="80"></label>
+    <label>Uraian dan dasar periode koreksi<input required name="description" maxlength="200"></label>
+    <label>Tautan dokumen pendukung<input type="url" required name="payment" maxlength="1500"></label>
+    ${lines}<button type="submit">Periksa jurnal tanpa membukukan</button></form></details>`;
+}
+
+// Match debits to credits once. Existing ledgers consume paired amounts in sen.
+export function pairAdjustment(lines) {
+  const dr=[],cr=[],seen=new Set();
+  let debit=0,credit=0;
+  for(const {account,d,c} of lines) {
+    if(!account&&!d&&!c)continue;
+    if(!nonBank.includes(account)||seen.has(account)||!!d===!!c||!/^[1-9]\d{0,12}$/.test(d||c))return null;
+    seen.add(account);
+    const amount=Number(d||c)*100;
+    if(d){dr.push({account,amount});debit+=amount}
+    else{cr.push({account,amount});credit+=amount}
+  }
+  if(!debit||debit!==credit||!Number.isSafeInteger(debit))return null;
+  const pairs=[];
+  while(dr.length&&cr.length){
+    const a=dr[0],b=cr[0],amount=Math.min(a.amount,b.amount);
+    pairs.push({debit:a.account,credit:b.account,amount});
+    if(!(a.amount-=amount))dr.shift();
+    if(!(b.amount-=amount))cr.shift();
+  }
+  return {pairs,total:debit};
+}
+
+async function postAdjustment(env,email,form,field,verifyCore) {
+  const reject=(message,status=400)=>new Response(message,{status,headers});
+  if(email.toLowerCase()!=='mulyadi@yayasangambut.org')return reject('Hanya Direktur.',403);
+  for(const name of new Set(form.keys())){
+    if(!/^(mode|date|project|reference|description|payment|review|confirm|[adc][0-7])$/.test(name)||form.getAll(name).length!==1)return reject('Format atau jumlah baris tidak sesuai.');
+  }
+  const date=field('date'),project=field('project'),reference=field('reference').normalize('NFKC').replace(/\s+/g,' ').toUpperCase();
+  const stage=field('description'),url=URL.parse(field('payment'));
+  const now=new Date(),today=new Date(now.getTime()+7*3600000).toISOString().slice(0,10);
+  if(field('bankId')||field('debit')||field('credit')||!reference||reference.length>80||!stage||stage.length>200||
+    !url||url.protocol!=='https:'||url.username||url.password||url.href.length>1500||
+    !/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||
+    date>today||date.slice(0,4)<'2026')return reject('Periksa tanggal periode aktif, referensi, uraian dan bukti HTTPS. Mutasi bank tidak diperbolehkan.');
+  const lines=Array.from({length:limit},(_,i)=>({account:field('a'+i),d:field('d'+i),c:field('c'+i)}));
+  const result=pairAdjustment(lines);
+  if(!result)return reject('Debit dan kredit harus seimbang. Gunakan akun berbeda, satu sisi per baris, tanpa akun bank.');
+  const {pairs,total}=result;
+  const data=await readIntegratedFinance(env,undefined,{reconcileAdvances:false});
+  if(!data.projects.some(p=>p.id===project))return reject('Proyek tidak ditemukan.');
+  const year=date.slice(0,4);
+  const openingKey='journal_opening_active:'+year;
+  const hist=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(historyKey).first();
+  const active=JSON.parse(hist?.setting_value||'null');
+  if(String(active?.to||active?.closing?.asOf).slice(0,4)!==year)return reject('Gunakan tahun register aktif.',409);
+  const opening=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(openingKey).first();
+  if(!opening?.setting_value||String(JSON.parse(opening.setting_value).year)!==year)return reject('Saldo awal tahun belum aktif.',409);
+  const core=project==='AK_CORE_2025'&&pairs.some(x=>x.credit.startsWith('117 '));
+  if(core&&(total!==9999977000||pairs.some(x=>!x.credit.startsWith('117 '))||
+    !pairs.some(x=>x.debit.startsWith('1201 ')&&x.amount===4305905000)||pairs.some(x=>!['1201','3101','5201','511','2121'].includes(x.debit.split(' ')[0]))))return reject('Periksa total PJUM dan nilai aset Core Fund. Penyelesaian parsial ditolak.',409);
+  const canonical=JSON.stringify({date,project,reference,stage,url:url.href,pairs});
+  const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),v=>v.toString(16).padStart(2,'0')).join('');
+  const token=await digest(canonical+opening.setting_value);
+  if(!field('confirm')){
+    const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+    const rp=v=>'Rp'+(v/100).toLocaleString('id-ID');
+    const hidden=[...form].filter(([k])=>/^(mode|date|project|reference|description|payment|[adc][0-7])$/.test(k)).map(([k,v])=>`<input type="hidden" name="${k}" value="${esc(v)}">`).join('');
+    return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Periksa jurnal nonbank</title>
+    <main style="max-width:52rem;margin:auto;font:16px/1.6 system-ui;overflow-wrap:anywhere"><h1>Periksa jurnal nonbank</h1><b>Belum dibukukan</b>
+    <p>${date} · ${esc(project)} · ${esc(reference)}</p><p>${esc(stage)}</p><a href="${esc(url.href)}" target="_blank" rel="noreferrer">Periksa bukti</a>
+    <table style="width:100%;text-align:left"><tr><th>Akun</th><th>Debit</th><th>Kredit</th></tr>
+    ${lines.filter(l=>l.account).map(l=>`<tr><td>${esc(l.account)}</td><td>${l.d?rp(Number(l.d)*100):'—'}</td><td>${l.c?rp(Number(l.c)*100):'—'}</td></tr>`).join('')}
+    <tr><th>Total</th><th>${rp(total)}</th><th>${rp(total)}</th></tr></table>
+    <p>Perubahan saldo bank Rp0.</p>
+    ${core?'<p><strong>Core Fund 2025</strong> · Periksa dasar periode biaya dan penyusutan pada bukti koreksi. Jurnal ini hanya menyelesaikan UM. Pengakuan pendapatan dan penyusutan tidak dibukukan otomatis.</p>':''}<form method="post" action="/finance/journal/manual">${hidden}
+    <label><input type="checkbox" required name="review" value="yes"> Saya sudah memeriksa periode, klasifikasi, bukti dan kemungkinan duplikasi.</label>
+    <p><button name="confirm" value="${token}">Bukukan jurnal nonbank</button></p></form><a href="/finance/journal?view=jurnal">Batal dan kembali</a></main></html>`,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+  }
+  if(field('confirm')!==token||field('review')!=='yes')return reject('Periksa ulang pratinjau.',409);
+  if(core&&(year!=='2026'||!verifyCore||!await verifyCore(env)))return reject('Saldo akun 117 atau jurnal Core Fund berubah. Periksa kembali rekonsiliasi.',409);
+  const group='JV-ADJ-'+crypto.randomUUID();
+  const signature=await digest(JSON.stringify([year,project,lines.filter(x=>x.account).sort((a,b)=>a.account.localeCompare(b.account)),url.origin+url.pathname+url.search]));
+  const records=pairs.map((pair,i)=>({date,project,reference,stage:'['+(i+1)+'/'+pairs.length+'] '+stage,...pair,source:group+'-'+(i+1),group,signature,
+    kind:'adjustment',posted:true,postedBy:email,postedAt:now.toISOString(),reports:[{number:'Bukti penyesuaian',url:url.href}]}));
+  // One INSERT statement, materialised guard and unique first key prevent partial or repeated groups.
+  const sql=`WITH ok AS MATERIALIZED (
+    SELECT 1 WHERE EXISTS(SELECT 1 FROM finance_settings WHERE setting_key=? AND setting_value=?)
+    AND NOT EXISTS(SELECT 1 FROM finance_settings WHERE setting_key GLOB 'journal_manual:*'
+      AND (setting_key=? OR json_extract(setting_value,'$.signature')=? OR
+        (?=1 AND json_extract(setting_value,'$.project')='AK_CORE_2025' AND json_extract(setting_value,'$.credit') LIKE '117 %')))
+    AND NOT EXISTS(SELECT 1 FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.manualKey')=?))
+    INSERT INTO finance_settings(setting_key,setting_value)
+    SELECT CASE WHEN x.key=0 THEN ? ELSE 'journal_manual:'||json_extract(x.value,'$.source') END,x.value FROM ok,json_each(?) x`;
+  const key=prefix+reference;
+  const saved=await env.DB.prepare(sql).bind(openingKey,opening.setting_value,key,signature,Number(core),key,key,JSON.stringify(records)).run();
+  if(saved.meta.changes!==records.length)return reject('Referensi atau bukti sudah dibukukan, atau saldo awal berubah. Periksa buku besar.',409);
+  return redirect(records[0].source);
 }
