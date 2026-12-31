@@ -25,6 +25,7 @@ import {bankIdentity} from './finance-monthly-sources.mjs';
 import {financeProject} from './finance-integration.mjs';
 import {jpikId,jpikName} from './jpik-gci.mjs';
 import {statementKey,pkuEntries,overlayProjects,businessDelta} from './pku-ledger.mjs';
+import {preciseOpening} from './opening-precision.mjs';
 import {projectRegister} from './project-register.mjs';
 import {financeCashConsistency} from './finance-cash-consistency.mjs';
 import {readAramco} from './aramco-register.mjs';
@@ -193,6 +194,32 @@ export function arcPjum(data,owner=false){
  return {requests,review:project.pjumUnderReview,draft:project.pjumDraft,approved:project.pjumApproved,open:project.outstanding};
 }
 
+// Use the active ledger year, posted journal lines and confirmed outstanding UM.
+// Keep all arithmetic in sen until the response boundary.
+export function reconcile117(year,opening,entries,register){
+ if(!opening?.rows || String(opening.year)!==year || !Number.isSafeInteger(register))return null;
+ const initial=opening.rows.filter(r=>String(r.code)==='117');
+ if(!initial.length)return null;
+ let ledger=initial.reduce((sum,r)=>sum+Math.round(r.d*100)-Math.round(r.c*100),0);
+ const period=entries.filter(e=>e.date?.slice(0,4)===year);
+ for(const a of accountLedger(period)){
+  if(a.name.split(' · ')[0]==='117')ledger+=a.debit-a.credit;
+ }
+ if(!Number.isSafeInteger(ledger))return null;
+ return {year,ledger:ledger/100,register:register/100,difference:(ledger-register)/100};
+}
+async function read117(env,history,docs){
+ try{
+  const year=String(history.to||history.closing.asOf).slice(0,4);
+  const [raw,journal,data]=await Promise.all([
+   q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?','journal_opening_active:'+year).first(),
+   postedJournalSources(env),
+   docs??readIntegratedFinance(env,undefined,{register:history,reconcileAdvances:false})
+  ]);
+  return reconcile117(year,preciseOpening(JSON.parse(raw?.setting_value||'null')),journal.entries,data.totals.outstanding);
+ }catch{return null;}
+}
+
 export async function bankImportRoute(req,env,user,payload,ctx){
  if(new URL(req.url).searchParams.get('view')==='restore-preview')return restorePreview(req,env,user);
  if(new URL(req.url).searchParams.get('view')==='receipt-page')return receiptPage(req,env,user);
@@ -262,7 +289,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
      catch{pd.accountIssue=true;}
     }
     const pdHistory=forms.filter(d=>d.completed).map(({id,number,amount,completed})=>({id,number,amount,completed}));
-    return response({pdInbox,pdHistory,collective,...payoutSummary(queue,pending,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
+    return response({account117:await read117(env,history),pdInbox,pdHistory,collective,...payoutSummary(queue,pending,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
      asOf:closing.asOf||history.to,pkuDate:last?.date});
    }
    const key=new URL(req.url).searchParams.get('project');
@@ -284,6 +311,10 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const withReceipts=id!=='APRIL'&&new URL(req.url).searchParams.get("print")!=="1";
    const summary=activitySummary({withReceipts,project,activities,config,requests,records:docs.records,
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
+   if(['CORE25','AK_CORE_2025'].includes(key)){
+    summary.account117=await read117(env,history,docs);
+    summary.cashClosed=project.closed===true && project.balance===0;
+   }
    if(withReceipts){
     await addArchive(env,summary,id);
     if(financeOwner(user)&&['SPMCLS','PENABULU','RESTO'].includes(id)&&await needsPreview(env,id))summary.canRestorePreview=true;
