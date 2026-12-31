@@ -1,5 +1,4 @@
 'use client';
-import {PenabuluRevision} from './penabulu-revision';
 import {useEffect,useState} from 'react';
 import {usePathname} from 'next/navigation';
 
@@ -65,8 +64,8 @@ export default function Disbursement(){
    @media(max-width:860px){.yg-pay-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.yg-pay button{padding:5px 7px;font-size:12px}.yg-pay strong{font-size:14px}}
    @media(max-width:480px){.yg-pay-list a{align-items:flex-start;flex-direction:column}}
   `}</style>
-  {report&&<aside aria-label="Temuan rekonsiliasi" style={{background:'#fff9ec',border:'1px solid #e8d6ac',borderRadius:12,padding:'12px 16px',marginBottom:12}}>
-   <strong style={{fontSize:16}}>{!report.account117?'Rekonsiliasi':report.account117.difference?'1 temuan':'Tidak ada selisih'} untuk Bu Riena dan Mulyadi</strong>
+  {report&&report.account117?.difference!==0&&<aside aria-label="Temuan rekonsiliasi" style={{background:'#fff9ec',border:'1px solid #e8d6ac',borderRadius:12,padding:'12px 16px',marginBottom:12}}>
+   <strong style={{fontSize:16}}>{!report.account117?'Rekonsiliasi':'1 temuan'} untuk Bu Riena dan Mulyadi</strong>
    <div>Rekonsiliasi seluruh proyek · Di luar total pencairan dan proyeksi saldo</div>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,310px),1fr))',gap:12,marginTop:10}}>
     <div style={{background:'white',padding:12,borderRadius:8}}>
@@ -76,11 +75,6 @@ export default function Disbursement(){
       <a href="/finance/journal?view=buku-besar&akun=117%20%C2%B7%20Uang%20muka%20kegiatan">Buku besar 117</a> · <a href={`/finance/um-pjum?year=${report.account117.year}&status=missing`}>Register UM</a>
       {report.account117.difference!==0&&<p>Periksa jurnal penyelesaian sebelum membukukan koreksi. <a href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">Periksa jurnal Core Fund 2025 →</a></p>}
      </>:<strong>Akun 117 · Data rekonsiliasi belum tersedia</strong>}
-    </div>
-    <div style={{background:'white',padding:12,borderRadius:8}}>
-     <strong>Penabulu · PJUM 02 · 1.3.1</strong>
-     <PenabuluRevision/>
-     <p>19 Juni 2026 · Nozel Rp45.000 dan selang Rp240.000. Selisih bukti Rp0.</p>
     </div>
    </div>
   {report.coreReview&&<CoreReview item={report.coreReview} valid={report.account117?.year==='2026'&&report.account117.difference===99999770}/>}
@@ -160,7 +154,7 @@ function CoreReview({item,valid}:{item:CoreReviewData;valid:boolean}){
  {g.lines.map(([name,d,c])=><tr key={name}><td>{name}</td><td>{d?money(d):'—'}</td><td>{c?money(c):'—'}</td></tr>)}
  <tr><th>Total</th>{([1,2] as const).map(i=><th key={i}>{money(g.lines.reduce((n,l)=>n+l[i],0))}</th>)}</tr></tbody></table></div>)}
  <p>UM awal Rp85.000.000 dan pelunasan Rp14.999.770 sudah tercatat. Pendapatan mencakup kedua termin. Jangan ulangi mutasi, gaji tim, saving atau alokasi Rp230.</p>
- <p>Periksa periode pengakuan, kode akun, pembatasan hibah, kapitalisasi dan penyusutan sembilan barang, serta kemungkinan biaya ganda. WiFi sesuai bukti 15 April dan 16 November 2025.</p>
+ <p>Direktur mengonfirmasi sembilan barang milik YG siap dipakai sejak dibeli pada Februari dan April 2025. Karpet berbeda dari yang tercatat pada audit. Periksa periode biaya dan penyusutan 2025 sebelum menyelesaikan akun 117. Jurnal pendapatan tetap draf. WiFi sesuai bukti 15 April dan 16 November 2025.</p>
  <a href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">Jurnal proyek</a> · <a href="/finance/journal?view=buku-besar&akun=2131%20%C2%B7%20Pendapatan%20diterima%20di%20muka">Buku besar 2131</a>
  {[item.review,item.approval].map(x=>x&&<p key={x.at}>{x.email} · {new Date(x.at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})} WIB · {x.note}</p>)}
  {!valid?<p>Periksa ulang saldo dan status pembukuan sebelum melanjutkan.</p>:item.next&&<>

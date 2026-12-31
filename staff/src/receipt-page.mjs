@@ -167,6 +167,8 @@ const key='finance-private/receipt-preview/'+signature+'.bin';
 const size=12408542;
 const hash=b=>createHash('sha256').update(new Uint8Array(b)).digest('hex');
 const penId='1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC';
+const penArchive='1FlvkfJFCVoHUcatlpR55-3uVRFcX2p4n';
+const mergedHash='314102c72ed58e41b03f81a7edec23796a8427631c5c33a5f74345519a198482';
 const pageSixHash='a287bcdfd56efd46dcd5663db89b9f4aa6013a5dfb0e49d2bbc3f6a2f4122edb';
 const pageSixKey='finance-private/receipt-preview/'+pageSixHash+'.jpg';
 // Page 6 is a single, full-page JPEG in this exact reviewed PDF (object 42).
@@ -220,11 +222,14 @@ export async function receiptPage(req,env,user){
  if(!financeDashboardAccess(user))return error(403,'Akses keuangan diperlukan.');
  if(req.method!=='GET')return error(405,'Hanya untuk membaca.');
  const q=new URL(req.url).searchParams,id=q.get('file'),page=Number(q.get('page'));
- const src=sources.get(id);
+ const src=id===penArchive?[sources.get(penId)[0],[6,7]]:
+  id===penId?[mergedHash,sources.get(penId)[1]]:sources.get(id);
  if(!src||!src[1].includes(page)||q.getAll('file').length!==1||q.getAll('page').length!==1)
   return error(404,'Halaman bukti tidak ditemukan.');
  try{
-  const cached=await preview(env,id,page).catch(()=>null);
+  // Pages 6–7 in the previous preview pack belong only to the archived edition.
+  const revised=id===penId&&(page===6||page===7);
+  const cached=revised?null:await preview(env,id===penArchive?penId:id,page).catch(()=>null);
   if(cached)return cached;
   const {access}=await driveAccess(env);
   const r=await fetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media',{headers:{Authorization:'Bearer '+access},redirect:'error'});
@@ -232,7 +237,7 @@ export async function receiptPage(req,env,user){
   const bytes=new Uint8Array(await r.arrayBuffer());
   if(createHash('sha256').update(bytes).digest('hex')!==src[0])
    return error(409,'Berkas sumber berubah. Periksa kembali nomor halaman pada PDF lengkap.');
-  if(id===penId&&page===6){
+  if(id===penArchive&&page===6){
    const image=extractSix(bytes);
    if(!image)throw Error();
    return showSix(image);
@@ -244,6 +249,10 @@ export async function receiptPage(req,env,user){
   out.setTitle('Bukti pengeluaran · halaman '+page);
   return new Response(await out.save(),{headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':'inline; filename="bukti-halaman-'+page+'.pdf"'}});
  }catch{
+  if(id===penId&&(page===6||page===7)){
+   const url='https://drive.google.com/file/d/1SCS4vSen0ceK4NzyRRLt9BBqVEvn7nn_/view#page='+(page-5);
+   return new Response(null,{status:302,headers:{...headers,Location:url}});
+  }
   return error(503,'Halaman bukti belum dapat dimuat. Kembali ke rincian dan buka PDF lengkap halaman '+page+'.');
  }
 }
