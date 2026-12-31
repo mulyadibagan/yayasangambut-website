@@ -15,6 +15,7 @@ const sources=new Map(Object.entries({
   "ee30c0a85459110524c2f93f8577b5e09f028981e924ecf7f3fb72c7811d9067",
   [
    4,
+   6,
    7,
    9,
    16
@@ -165,12 +166,33 @@ const signature='5769f81665e01e29bb629d768ea8b732aaa2c4653d4897ff10d596661954fe5
 const key='finance-private/receipt-preview/'+signature+'.bin';
 const size=12408542;
 const hash=b=>createHash('sha256').update(new Uint8Array(b)).digest('hex');
-export async function needsPreview(env){
- try{return !!env.MEDIA&&!(await env.MEDIA.head(key))}catch{return false}
+const penId='1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC';
+const pageSixHash='a287bcdfd56efd46dcd5663db89b9f4aa6013a5dfb0e49d2bbc3f6a2f4122edb';
+const pageSixKey='finance-private/receipt-preview/'+pageSixHash+'.jpg';
+// Page 6 is a single, full-page JPEG in this exact reviewed PDF (object 42).
+function extractSix(bytes){
+ if(hash(bytes)!==sources.get(penId)[0])return null;
+ const image=new Uint8Array(bytes).slice(1279051,1279051+233946);
+ return hash(image)===pageSixHash?image:null;
+}
+function showSix(image){
+ return new Response(image,{headers:{...headers,'Content-Type':'image/jpeg','Content-Disposition':'inline; filename="halaman-6.jpg"'}});
+}
+export async function needsPreview(env,project){
+ try{return !!env.MEDIA&&(!(await env.MEDIA.head(key))||(project==='PENABULU'&&!(await env.MEDIA.head(pageSixKey))))}catch{return false}
 }
 export async function restorePreview(req,env,user){
  if(!financeOwner(user))return error(403,'Hanya Direktur.');
  if(req.method!=='POST'||!env.APP_ORIGIN||req.headers.get('Origin')!==env.APP_ORIGIN)return error(403,'Permintaan ditolak.');
+ if(new URL(req.url).searchParams.get('page')==='6'){
+  if(req.headers.get('Content-Type')!=='application/octet-stream'||Number(req.headers.get('Content-Length'))!==9508522)return error(400,'Ukuran PDF tidak sesuai.');
+  const image=extractSix(await req.arrayBuffer());
+  if(!image)return error(409,'PDF tidak sesuai.');
+  if(!(await env.MEDIA.head(pageSixKey)))await env.MEDIA.put(pageSixKey,image,{onlyIf:{etagDoesNotMatch:'*'},httpMetadata:{contentType:'image/jpeg',cacheControl:'private, no-store'}});
+  const saved=await env.MEDIA.get(pageSixKey);
+  if(!saved||hash(await saved.arrayBuffer())!==pageSixHash)return error(503,'Pratinjau belum tersimpan.');
+  return Response.json({ok:true},{headers});
+ }
  if(req.headers.get('Content-Type')!=='application/octet-stream'||Number(req.headers.get('Content-Length'))!==size)return error(400,'Ukuran tidak sesuai.');
  const bytes=await req.arrayBuffer();
  if(bytes.byteLength!==size||hash(bytes)!==signature)return error(409,'Isi paket tidak cocok.');
@@ -181,6 +203,12 @@ export async function restorePreview(req,env,user){
  return Response.json({ok:true},{headers});
 }
 async function preview(env,id,page){
+ if(id===penId&&page===6){
+  const part=await env.MEDIA?.get(pageSixKey);
+  if(!part)return null;
+  const image=await part.arrayBuffer();
+  return hash(image)===pageSixHash?showSix(image):null;
+ }
  const [offset,length,digest]=previewIndex[id][page];
  const part=await env.MEDIA?.get(key,{range:{offset,length}});
  if(!part)return null;
@@ -204,6 +232,11 @@ export async function receiptPage(req,env,user){
   const bytes=new Uint8Array(await r.arrayBuffer());
   if(createHash('sha256').update(bytes).digest('hex')!==src[0])
    return error(409,'Berkas sumber berubah. Periksa kembali nomor halaman pada PDF lengkap.');
+  if(id===penId&&page===6){
+   const image=extractSix(bytes);
+   if(!image)throw Error();
+   return showSix(image);
+  }
   const original=await PDFDocument.load(bytes,{updateMetadata:false});
   const out=await PDFDocument.create();
   const [part]=await out.copyPages(original,[page-1]);
