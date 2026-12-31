@@ -27,7 +27,9 @@ async function state(env,row){
  let reused=0;
  for(const p of pages){
   const old=previous.get(key(p)),result=old&&JSON.parse(old.result);
-  if(completeReading(result)){if(Date.parse(old.created_at)<job.started)reused++;continue}
+  // Refresh legacy readings once on a new scan, never during a completed job.
+  const legacy=old&&Date.parse(old.created_at)<job.started&&!result?.slipReviewVersion;
+  if(!legacy&&completeReading(result)){if(Date.parse(old.created_at)<job.started)reused++;continue}
   if(old&&Date.parse(old.created_at)>=job.started){failed.push(p.page);continue}
   pending.push({...p,previous:result});
  }
@@ -75,6 +77,7 @@ export async function runReceiptJob(env,id){
    }
    const batchStart=Date.now();
    const results=await scanBatch(env,batch);
+   for(const p of results)if(!p.result.error)p.result.slipReviewVersion=1;
    const seconds=((Date.now()-batchStart)/1000).toFixed(1);
    const retries=results.filter(p=>p.result.retried).length;
    const complete=results.filter(p=>completeReading(p.result)).length;
