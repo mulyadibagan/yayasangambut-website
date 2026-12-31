@@ -377,7 +377,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   }
   if(view==='closeouts'){
    if(!financeOwner(user))fail(403,'Akses Direktur diperlukan.');
-   return response({revision:await sha(rawHistory),projects:closing.projects.map(p=>({key:p.key,name:labels[p.key]||p.name||p.key,balance:p.balance})),spmManagement:spmManagementStatus(history),moves:closing.transfers.filter(t=>t.to==='YG'&&!t.bankId&&(t.id?.startsWith?.('close:')||t.cutoff)).map(({from,date,value,reason})=>({from,date,value,reason}))});
+   return response({revision:await sha(rawHistory),projects:closing.projects.map(p=>({key:p.key,name:labels[p.key]||p.name||p.key,balance:p.balance})),spmManagement:spmManagementStatus(history),moves:closeoutHistory(closing)});
   }
   if(view==='history'){
    const {rows,coverage,from,to}=history;
@@ -675,4 +675,23 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(![2,3].includes(saved[0].meta.changes))fail(409,'Register sudah berubah. Periksa ulang sebelum menyimpan.');
  ctx?.waitUntil(reconcileAdvanceDisbursements(env,result.history).catch(()=>{}));
  return response({saved:rows.length,balance:result.history.closing.bankClosing,asOf:result.history.closing.asOf});
+}
+
+// Read-only projection. Core Fund 2025 was settled in the imported register,
+// before the close: prefix and live transfer cutoff were introduced.
+function closeoutHistory(c){
+ const moves=c.transfers.filter(t=>t.to==='YG'&&!t.bankId&&(t.id?.startsWith?.('close:')||t.cutoff));
+ const core=k=>k==='CORE25'||k==='AK_CORE_2025';
+ const p=c.projects.find(x=>core(x.key));
+ const legacy=c.transfers.filter(t=>core(t.from)&&t.to==='YG'&&Number(t.value)===230);
+ const reason='Donasi internal saldo akhir Core Fund 2025 ke Saving Umum YG';
+ if(!moves.some(t=>core(t.from)) && legacy.length===1){
+  const t=legacy[0];
+  moves.push({...t,date:t.date||'Arsip',reason:t.reason?reason+' · '+t.reason:reason});
+ }else if(p && !legacy.length && !c.transfers.some(t=>core(t.from)) &&
+   p.balance===0 && p.incoming===15000000 && p.outgoing===14999770 &&
+   (p.opening??0)===0 && /ditutup.*saving umum/i.test(p.status||'')){
+  moves.push({from:p.key,date:'Arsip',value:p.incoming-p.outgoing,reason});
+ }
+ return moves.map(({from,date,value,reason})=>({from,date,value,reason}));
 }
