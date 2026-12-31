@@ -19,8 +19,10 @@ function planFor(row){
 }
 async function state(env,row){
  const job=await sql(env,'SELECT * FROM yg_receipt_jobs WHERE request_id=?',row.id).first();
- if(!job||!editable(row)||job.plan!==JSON.stringify(planFor(row)))return null;
+ if(!job||!editable(row))return null;
  const pages=JSON.parse(job.plan);
+ const refresh=pages[0]?.refreshLegacy===true;
+ if(JSON.stringify(pages.map(({file_id,page})=>({file_id,page})))!==JSON.stringify(planFor(row)))return null;
  const saved=await sql(env,'SELECT file_id,page,result,created_at FROM yg_advance_ocr WHERE request_id=?',row.id).all();
  const previous=new Map(saved.results.map(p=>[key(p),p]));
  const pending=[],failed=[];
@@ -28,7 +30,7 @@ async function state(env,row){
  for(const p of pages){
   const old=previous.get(key(p)),result=old&&JSON.parse(old.result);
   // Refresh legacy readings once on a new scan, never during a completed job.
-  const legacy=old&&Date.parse(old.created_at)<job.started&&!result?.slipReviewVersion;
+  const legacy=refresh&&old&&Date.parse(old.created_at)<job.started&&!result?.slipReviewVersion;
   if(!legacy&&completeReading(result)){if(Date.parse(old.created_at)<job.started)reused++;continue}
   if(old&&Date.parse(old.created_at)>=job.started){failed.push(p.page);continue}
   pending.push({...p,previous:result});
@@ -43,6 +45,7 @@ export async function receiptJob(env,row,user,body,ctx){
  if(body.start&&(!s||s.progress.stopped||!s.pending.length&&body.retry)){
   if(row.version!==body.version)fail(409,'Draf berubah. Muat ulang sebelum memulai.');
   const pages=planFor(row);
+  if(body.retry===true&&pages.length)pages[0].refreshLegacy=true;
   if(!pages.length)fail(400,'Tautkan halaman bukti terlebih dahulu.');
   await sql(env,`INSERT INTO yg_receipt_jobs(request_id,plan,lease,started) VALUES(?,?,0,?)
    ON CONFLICT(request_id) DO UPDATE SET plan=excluded.plan,lease=0,started=excluded.started,failures=0,token=NULL
