@@ -12,7 +12,7 @@ import {controls,install} from './finance-controls.mjs';
 import {isProjectReply} from './project-activity.mjs';
 import {postManualJournal} from './finance-manual-journal.mjs';
 import {postInvoiceSettlement} from './invoice-settlement.mjs';
-import {bankImportRoute} from './finance-bank-import.mjs';
+import {bankImportRoute,canSettleCore} from './finance-bank-import.mjs';
 import {bookInputs,financeJournalRoute,postStaffRepayments,postVerifiedAdvance,postPriorMonthJournals,postBankNote} from './finance-journal.mjs';
 import {proposals} from './proposals.mjs';
 import {syncDonationDrive} from './donation-drive.mjs';
@@ -433,7 +433,7 @@ async function route(req,env,ctx){
     if(url.pathname==='/finance/journal/invoice-settlement')return postInvoiceSettlement(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/verified-advance')return postVerifiedAdvance(req,env,financeOwner(u)?u.email:null);
     if(url.pathname==='/finance/journal/staff-repayments')return postStaffRepayments(req,env,financeOwner(u)?u.email:null);
-    if(url.pathname==='/finance/journal/manual')return postManualJournal(req,env,financeOwner(u)?u.email:null);
+    if(url.pathname==='/finance/journal/manual')return postManualJournal(req,env,financeOwner(u)?u.email:null,canSettleCore);
     if(url.pathname==='/finance/journal/bank-note')return postBankNote(req,env,u);
     if(url.pathname==='/finance/journal')return financeScreen(req,u,financeJournalRoute(req,env,{canPost:financeOwner(u),user:u}));
     if(url.pathname==='/finance/integration/api')return financeIntegrationRoute(req,env,u);
