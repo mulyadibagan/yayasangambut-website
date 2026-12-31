@@ -83,7 +83,8 @@ function setup({numbered = true} = {}) {
 }
 const reject = (fn, status) => assert.rejects(fn, error => error.status === status);
 
-test('personal tax payment can be claimed without UM and can only be paid after review and approval', async () => {
+test('personal tax payment can be claimed without UM and can only be paid after review and approval', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-30T10:00:00Z')});
   const {call, db} = setup();
   const created = await call(director, '', attachments(sample));
   assert.equal(created.status, 303);
@@ -177,7 +178,8 @@ test('the submitter can add files to an existing pending Drive-based claim', asy
   assert.match(html, /PDF kuitansi/);
 });
 
-test('KPB numbering starts at one after the old withdrawn claim and is never reused', async () => {
+test('KPB numbering starts at one after the old withdrawn claim and is never reused', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-30T10:00:00Z')});
   const {call, db} = setup({numbered: false});
   const insert = db.prepare(`INSERT INTO yg_expense_claims
     (applicant_email, applicant_name, title, allocation, expense_date, amount, expense_reference, evidence_url, submitted_at, status)
@@ -214,7 +216,8 @@ test('director imports an emailed KPB exactly once even with a changed reference
  assert.equal(p.action,'notifyEmailReview');
 });
 
-test('director records a shared PDF once for two approved claims without replacing receipts', async () => {
+test('director records a shared PDF once for two approved claims without replacing receipts', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-30T10:00:00Z')});
   const {call, db, files} = setup();
   for (const ref of ['AAA','BBB']) {
     await call(director, '', attachments({...sample, expense_reference:ref}));
@@ -280,4 +283,22 @@ test('withdrawn KPB saves Excel privately and resubmits only once with the same 
  assert.equal(db.prepare('SELECT count(*) n FROM yg_expense_claims').get().n,1);
  assert.deepEqual(JSON.parse(get().attachments).receipts,before.receipts);
  assert.equal(JSON.parse(get().attachments).workbook.key,saved.revision.workbook.key);
+});
+
+test('annual KPB resets at WIB midnight and counts withdrawn numbers once',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-31T16:59:59Z')});
+ const {call,db}=setup();
+ const add=ref=>call(director,'',attachments({...sample,expense_reference:ref}));
+ await add('A');
+ await add('B');
+ t.mock.timers.tick(1000);
+ await add('C');
+ await call(director,'/3',{action:'withdraw'});
+ await add('D');
+ t.mock.timers.setTime(Date.parse('2027-12-31T17:00:00Z'));
+ await add('E');
+ const nums=db.prepare("SELECT payload FROM yg_expense_claim_emails WHERE id LIKE '%:submit' ORDER BY request_id").all().map(x=>JSON.parse(x.payload));
+ assert.deepEqual(nums.map(x=>x.number),['KPB 1','KPB 2','KPB 01/2027','KPB 02/2027','KPB 01/2028']);
+ assert.equal(nums[2].filename,'KPB_01_2027.xlsx');
+ assert.ok((await (await call(director,'/3')).text()).includes('Klaim KPB 01/2027'));
 });
