@@ -242,3 +242,42 @@ test('director records a shared PDF once for two approved claims without replaci
     for (const type of ['payment','receipts']) assert.equal((await call(finance,id+'/files/'+type)).status,200);
   }
 });
+
+
+test('withdrawn KPB saves Excel privately and resubmits only once with the same receipt and number', async()=>{
+ const {call,db,files}=setup();
+ const get=()=>db.prepare('SELECT * FROM yg_expense_claims WHERE id=1').get();
+ const count=()=>db.prepare('SELECT count(*) n FROM yg_expense_claim_emails').get().n;
+ await call(director,'',attachments(sample));
+ await call(director,'/1',{action:'withdraw'});
+ const original=get(),before=JSON.parse(original.attachments);
+ const edit=attachments({action:'saveRevision',version:original.closed_at});
+ edit.delete('receipts');
+ await reject(()=>call(finance,'/1',edit),403);
+ await reject(()=>call(director,'/1',edit),400);
+ const {unzipSync}=await import('fflate');
+ const data=unzipSync(workbook);
+ data['xl/worksheets/sheet1.xml']=strToU8('<worksheet><sheetData><row r="11"><c r="B11" t="inlineStr"><is><t>No. KPB</t></is></c><c r="C11"/></row><row r="33"><c r="D33" t="inlineStr"><is><t>TOTAL KLAIM (Rp)</t></is></c><c r="I33"><v>85000</v></c></row></sheetData></worksheet>');
+ edit.set('workbook',new File([zipSync(data)],'revisi.xlsx'));
+ await call(director,'/1',edit);
+ const saved=JSON.parse(get().attachments);
+ assert.equal(get().status,'withdrawn');
+ assert.equal(count(),1);
+ assert.deepEqual(saved.receipts,before.receipts);
+ assert.equal(files.size,3);
+ await reject(()=>call(director,'/1',edit),409);
+ edit.set('version',saved.revision.version);
+ await reject(()=>call(director,'/1',edit),409);
+ const send={action:'resubmit',version:saved.revision.version};
+ await reject(()=>call(director,'/1',send),400);
+ assert.equal(count(),1);
+ send.confirm='yes';
+ await call(director,'/1',send);
+ await assert.rejects(()=>call(director,'/1',send));
+ assert.equal(count(),2);
+ assert.equal(get().claim_number,original.claim_number);
+ assert.equal(get().status,'submitted');
+ assert.equal(db.prepare('SELECT count(*) n FROM yg_expense_claims').get().n,1);
+ assert.deepEqual(JSON.parse(get().attachments).receipts,before.receipts);
+ assert.equal(JSON.parse(get().attachments).workbook.key,saved.revision.workbook.key);
+});
