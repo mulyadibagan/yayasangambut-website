@@ -40,13 +40,34 @@ export function externalArchive(r){
 const reviewedMail=new Map([
  ['MAIL-1A25BBA2C98F977A',['1a25bba2c98f977a','Revisi laporan APRIL Dayun · bukti KPB 2, bukan realisasi UM 01']]
 ]);
-export function reviewedCorrespondence(r){
- const entry=reviewedMail.get(r.id);
- if(!entry||r.type!=='PJUM'||r.parentUmId||r.archiveCopyOf)return null;
- const exactLink=r.documentUrl==='https://mail.google.com/mail/u/0/#all/'+entry[0];
- if(r.sourceEmailId!==entry[0]&&(r.sourceEmailId||!exactLink))return null;
- if(isApproved(r))return null;
- return {id:r.id,note:entry[1],claim:r.id==='MAIL-1A25BBA2C98F977A'};
+// Reviewed source messages are evidence only. Never assign the combined file to a UM.
+const evidenceReplies=new Map([
+ ['1a2caa019085bff3','Permintaan revisi kuitansi 03 dan nota · Penabulu'],
+ ['1a2cae6d5caa1003','Balasan Riandra · kuitansi dan nota revisi · Penabulu'],
+ ['1a2ccc4c2a1cfcfd','Excel gabungan APRIL Dayun · 1.2 sesi 1 sudah dibukukan. Cocokkan sesi 2 dengan UM 04, 1.3 dengan bukti pendampingan dan 3.1 dengan KPB sebelum digunakan.']
+]);
+export function evidenceReply(r,records){
+ const mail=r.sourceEmailId||String(r.documentUrl||'').match(/^https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/([a-f0-9]{16})$/)?.[1];
+ if(!mail||!/^([a-f0-9]{16})$/.test(mail)||r.id!=='MAIL-'+mail.toUpperCase()||
+    r.type!=='PJUM'||r.workflowId||r.parentUmId||r.archiveCopyOf||isApproved(r)||r.bankReference)return null;
+ const note=evidenceReplies.get(mail);
+ const bundle=mail==='1a2ccc4c2a1cfcfd';
+ if(!note){
+  const parent=r.inReplyToEmailId||r.in_reply_to_email_id;
+  if(!parent||parent!==(r.threadId||r.thread_id)||!r.project||r.documentNumber||r.umNumber||
+     Number(r.actualAmount??0)!==0||Number(r.amount??0)!==0||Number(r.advanceAmount??0)!==0||
+     !/^re:\s/i.test(r.title||'')||!/(revisi|perbaikan).*(nota|kuitansi|kwitansi)/i.test(r.documentName||''))return null;
+  const found=[...records.values()].filter(x=>x.type==='PJUM'&&x.project===r.project&&x.sourceEmailId===parent&&
+   !x.archiveCopyOf&&records.get(x.parentUmId)?.type==='UM');
+  if(found.length!==1)return null;
+  return {id:r.id,mail,target:found[0].id,note:'Lampiran revisi · periksa sebelum digunakan',claim:false};
+ }
+ const target=bundle?'PJUM-WORKFLOW-b4397146-3c90-42a0-993e-289c778374a7':'PJUM-2026-002';
+ const report=records.get(target);
+ if(!report||report.type!=='PJUM'||report.archiveCopyOf||records.get(report.parentUmId)?.type!=='UM'||
+    Number(report.actualAmount??report.amount)!==(bundle?21378700:49915000)||
+    (!bundle&&report.parentUmId!=='UM-2026-EMAIL-005'))return null;
+ return {id:r.id,mail,target,bundle,note,claim:false};
 }
 // GL_2025 rows 123–124 and BB SPM_ok: one Mandiri receipt, two allocations.
 // Reconcile the read model only. Keep the original bank amount and source rows.
@@ -386,7 +407,15 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
   }
  }
  applyCorrections(records,financeProject);
- const list=[...records.values()],groups=new Map(),usedRefunds=new Set(),allocatedReturns=new Map();
+ const correspondence=[];
+ for(const r of records.values()){
+  const evidence=evidenceReply(r,records);
+  if(!evidence)continue;
+  correspondence.push(evidence);
+
+ }
+ const evidenceIds=new Set(correspondence.map(e=>e.id));
+ const list=[...records.values()].filter(r=>!evidenceIds.has(r.id)),groups=new Map(),usedRefunds=new Set(),allocatedReturns=new Map();
  for(const r of list)delete r.auditShare;
  const glShares=attachAuditedShares(list,history);
  const allocationIssues=[];
@@ -562,7 +591,6 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
    ...advanceDocuments(um,a)});
  }
  const linked=new Set(list.filter(r=>r.type==='UM').map(r=>r.id));
- const correspondence=[];
  for(const r of list.filter(r=>r.type==='PJUM'&&!r.archiveCopyOf&&!linked.has(r.parentUmId))){
   const reviewed=reviewedCorrespondence(r);
   if(reviewed)correspondence.push(reviewed);
