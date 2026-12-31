@@ -5,7 +5,7 @@ import {usePathname} from 'next/navigation';
 const money=(value:number)=>'Rp'+value.toLocaleString('id-ID');
 type Entry={kind:"UM"|"KPB"|"Gaji",id:string|number,number:string|number,name?:string,title?:string,amount:number};
 type Stage={items:Entry[],UM:number,KPB:number,Gaji:number,total:number,count:number};
-type Report={pdInbox?:{accounts?:{source:string,target:string},mailSent?:boolean,accountIssue?:boolean,stage?:"director"|"transfer",id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
+type Report={account117?:{year:string;ledger:number;register:number;difference:number}|null;pdInbox?:{accounts?:{source:string,target:string},mailSent?:boolean,accountIssue?:boolean,stage?:"director"|"transfer",id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
 const stages=[['review','Menunggu pemeriksaan'],['director','Menunggu persetujuan Direktur'],['ready','Siap dicairkan']] as const;
 
 const breakdown=(s:Stage)=>(['UM','KPB','Gaji'] as const).filter(k=>s[k]>0).map(k=>k+' '+money(s[k])).join(' · ');
@@ -65,13 +65,16 @@ export default function Disbursement(){
    @media(max-width:480px){.yg-pay-list a{align-items:flex-start;flex-direction:column}}
   `}</style>
   {report&&<aside aria-label="Temuan rekonsiliasi" style={{background:'#fff9ec',border:'1px solid #e8d6ac',borderRadius:12,padding:'12px 16px',marginBottom:12}}>
-   <strong style={{fontSize:16}}>2 temuan untuk Bu Riena dan Mulyadi</strong>
-   <div>Pemeriksaan 31 Desember 2026 · Di luar total pencairan dan proyeksi saldo</div>
+   <strong style={{fontSize:16}}>{report.account117?.difference?'2 temuan':'1 temuan'} untuk Bu Riena dan Mulyadi</strong>
+   <div>Rekonsiliasi seluruh proyek · Di luar total pencairan dan proyeksi saldo</div>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,310px),1fr))',gap:12,marginTop:10}}>
     <div style={{background:'white',padding:12,borderRadius:8}}>
-     <strong>Akun 117 · Selisih {money(298149770-198150000)}</strong>
-     <p>Buku besar seluruh proyek Rp298.149.770 dikurangi UM terbuka Rp198.150.000. Selisih sama dengan PJUM Core Fund 2025. Periksa pengakuan beban dan jurnal penyelesaian agar tidak tercatat dua kali.</p>
-     <a style={{textDecoration:'underline'}} href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">Periksa jurnal Core Fund 2025 →</a>
+     {report.account117?<>
+      <strong>Akun 117 · {report.account117.difference?'Selisih '+money(report.account117.difference):'Cocok'}</strong>
+      <p>Buku besar {report.account117.year} {money(report.account117.ledger)} dikurangi UM terbuka {money(report.account117.register)}.</p>
+      <a href="/finance/journal?view=buku-besar&akun=117%20%C2%B7%20Uang%20muka%20kegiatan">Buku besar 117</a> · <a href="/finance/um-pjum">Register UM</a>
+      {report.account117.difference!==0&&<p>Periksa jurnal penyelesaian sebelum membukukan koreksi. <a href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">Periksa jurnal Core Fund 2025 →</a></p>}
+     </>:<strong>Akun 117 · Data rekonsiliasi belum tersedia</strong>}
     </div>
     <div style={{background:'white',padding:12,borderRadius:8}}>
      <strong>Penabulu · Selisih rekap {money(285000-265000)}</strong>

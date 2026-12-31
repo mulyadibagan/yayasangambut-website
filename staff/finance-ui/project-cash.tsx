@@ -286,7 +286,7 @@ export function CashStyles(){
 
 type ArchiveProof={name:string;url:string;links:string[];groups:{no:string;lines:{date:string;description:string;amount:number;ref?:{file:number;page:number;note:string;warning:string}}[]}[]};
 type Activity={proofs?:{archive?:ArchiveProof[];label:string;url:string;amount:number;report?:string;sheet?:string;scan?:string;receipts?:{no:string;date:string;description:string;amount:number}[]}[];kpb?:number;code:string;name:string;budget:number|null;reported:number;pending:number;reserved:number;review:number};
-type Analysis={canRestorePreview?:boolean;canRecoverArchive?:boolean;pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
+type Analysis={cashClosed?:boolean;account117?:{year:string;ledger:number;register:number;difference:number}|null;canRestorePreview?:boolean;canRecoverArchive?:boolean;pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
  claims:number;review:number;projected:number;extra:number;debt:number;after:number;warnings:string[];source:string|null;url:string|null;
  documents:{step:'director'|'review'|'ready';id:string;number:string;amount:number}[]};
 const pct=(a:number,b:number|null)=>b&&b>0?format.format(a*100/b)+'%':'—';
@@ -490,16 +490,19 @@ function SourceReview({d}:{d:Analysis}){
  </>}
  {d.key==='CORE25'&&<>
  <aside style={{background:'#fff6de',padding:12,borderRadius:8}}>
- <strong>Bu Riena · Periksa selisih akun 117 sebesar {amount(298149770-198150000)}</strong>
- <p>Pemeriksaan 31 Desember 2026 · Seluruh proyek · Buku besar {amount(298149770)} dikurangi UM terbuka di register {amount(198150000)}.</p>
- <p>Selisih sama dengan PJUM Core Fund 2025 sebesar {amount(pjum)}. UM awal Rp85.000.000 ditambah debit akun 117 sebesar Rp14.999.770 (CK 496137, 3 Februari 2026). Kredit penyelesaian belum ditemukan. Periksa pengakuan beban dan jurnal terdahulu untuk mencegah pencatatan ganda.</p>
+ {d.cashClosed&&<p>Kas Core Fund 2025 · Ditutup · Sisa dana dialihkan ke Saving Umum YG.</p>}
+ {d.account117?<>
+  <strong>Akun 117 · {d.account117.difference?'Selisih '+amount(d.account117.difference):'Cocok'}</strong>
+  <p>Seluruh proyek · Buku besar {d.account117.year} {amount(d.account117.ledger)} dikurangi UM terbuka {amount(d.account117.register)}.</p>
+  {d.account117.difference===pjum&&<p>Selisih sama dengan nilai PJUM Core Fund 2025. Periksa jurnal penyelesaian sebelum membukukan koreksi.</p>}
+ </>:<strong>Akun 117 · Data rekonsiliasi belum tersedia</strong>}<br/>
  <a href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">Periksa jurnal Core Fund 2025</a> · {source('1MOxrm9HXCgLdtGgxo7kdh9rjiTrUcZTY','GL audit 2025')}
  </aside>
  <h4>PKS 013/BP/III/2025 · Rekonsiliasi empat triwulan</h4>
  <div style={{overflowX:'auto'}}><table><thead><tr><th>Triwulan</th><th>Laporan donor</th><th>PJUM 02</th><th>Donor − PJUM</th></tr></thead><tbody>
  {quarter.map(([q,a,b])=><tr key={q}><th>{q}</th><td>{amount(a)}</td><td>{amount(b)}</td><td>{amount(a-b)}</td></tr>)}
  </tbody><tfoot><tr><th>Total</th><td>{amount(annual)}</td><td>{amount(pjum)}</td><td>{amount(annual-pjum)}</td></tr></tfoot></table></div>
- <p>Kolom I hanya memuat Rp82.219.500 sampai triwulan III. Dengan triwulan IV Rp17.780.500, total sesuai pengeluaran akumulasi pada baris 26. Selisih Rp230 dengan PJUM perlu diperiksa.</p>
+ <p>Kolom I hanya memuat Rp82.219.500 sampai triwulan III. Dengan triwulan IV Rp17.780.500, total sesuai pengeluaran akumulasi pada baris 26. {d.cashClosed?'Selisih Rp230 sudah dialihkan ke Saving Umum YG.':'Selisih Rp230 dengan PJUM.'}</p>
  <p>Triwulan II · Wi-Fi Rp1.062.000 di laporan donor dan Rp1.062.270 di PJUM. Triwulan IV · listrik Oktober Rp618.000 di laporan donor dan Rp617.500 di PJUM.</p>
  <h4>Wi-Fi · Tanggal pembayaran terverifikasi sesuai bukti transfer</h4>
  <ul><li><strong>15 April 2025</strong> · Rp354.090 · PJUM baris 43 semula 15 April 2026 · {source('1ouywase89s6f3S2MfRPR_CixALpgfM6P','Bukti triwulan II')}</li>

@@ -41,10 +41,17 @@ export function projectRegister({closing,rows=[]},index){
    const {entries,...funds}=dayunFunds({rows});
    split={funds,fundHistory:entries.map(e=>({date:e.date,source:e.source,amount:e.amount,stage:e.stage}))};
   }
+  // Legacy closeouts have a YG transfer but no closeoutToYG field.
+  // Never infer closure from an empty register or treat the transfer as a second debit.
+  const coreClosed=['CORE25','AK_CORE_2025'].includes(p.key) && balance===0 &&
+   p.closed!==false && p.status!=='active' &&
+   (closing.transfers??[]).some(t=>t.from===p.key && t.to==='YG' && t.value>0 &&
+    cents(t.value)===opening+incoming-outgoing);
   projects.set(p.key,{...split,
    ...(typeof p.closed==='boolean'?{closed:p.closed}:{}),
    ...(['active','closed'].includes(p.status)?{status:p.status}:{}),
    ...(p.closedAt?{closedAt:p.closedAt}:{}),
+   ...(coreClosed?{closed:true,status:"closed"}:{}),
    key:p.key,opening,incoming,outgoing,balance,closeout,
    internal:balance-opening-incoming+outgoing+closeout,rows:[],
    ...(outstanding===null?{}:{fundingPosition:{outstanding,net:balance-outstanding},managementBudget:spmManagementBudget(closing)})});
