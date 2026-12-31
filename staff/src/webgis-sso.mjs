@@ -1,3 +1,4 @@
+import {ter} from './ter.mjs';
 import {fail,token,sha,assertIdentity} from './core.mjs';
 const origin='https://webgisyg.id';
 const lanskap='https://lanskap.yayasangambut.org';
@@ -35,6 +36,15 @@ export async function issueCode(env,u,target){
 }
 export async function broker(req,env,url){
  const requestOrigin=req.headers.get('Origin');
+ if(url.pathname==='/api/webgis/ter-2027'){
+  const send=responder(lanskap);
+  if(requestOrigin!==lanskap||url.hostname!=='staff.yayasangambut.org')return send({},403);
+  if(req.method==='OPTIONS')return send({},204);
+  try {
+   const user=await validateWebgisSession(env,req.headers.get('Authorization')?.replace(/^Bearer /,'')||'');
+   return user?ter(req,env,user,send):send({},401);
+  }catch{return send({},403)}
+ }
  const alternate=requestOrigin===lanskap && ['/api/webgis/exchange','/api/webgis/logout'].includes(url.pathname);
  const respond=responder(alternate?lanskap:origin);
  if(req.method==='OPTIONS')return respond({},204);
