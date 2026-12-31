@@ -223,19 +223,25 @@ export async function receiptPage(req,env,user){
  if(req.method!=='GET')return error(405,'Hanya untuk membaca.');
  const q=new URL(req.url).searchParams,id=q.get('file'),page=Number(q.get('page'));
  const src=id===penArchive?[sources.get(penId)[0],[6,7]]:
-  id===penId?[mergedHash,sources.get(penId)[1]]:sources.get(id);
+  id===penId?[mergedHash,[...sources.get(penId)[1],8]]:sources.get(id);
  if(!src||!src[1].includes(page)||q.getAll('file').length!==1||q.getAll('page').length!==1)
   return error(404,'Halaman bukti tidak ditemukan.');
  try{
   // Pages 6–7 in the previous preview pack belong only to the archived edition.
-  const revised=id===penId&&(page===6||page===7);
+  const revised=id===penId&&[6,7,8].includes(page);
   const cached=revised?null:await preview(env,id===penArchive?penId:id,page).catch(()=>null);
   if(cached)return cached;
   const {access}=await driveAccess(env);
-  const r=await fetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media',{headers:{Authorization:'Bearer '+access},redirect:'error'});
+  const getFile=async file=>fetch('https://www.googleapis.com/drive/v3/files/'+file+'?alt=media',{headers:{Authorization:'Bearer '+access},redirect:'error'});
+  let r=await getFile(id),index=page-1,digest=src[0];
+  if(revised&&!r.ok){
+   r=await getFile('1SCS4vSen0ceK4NzyRRLt9BBqVEvn7nn_');
+   index=page-6;
+   digest='0c5f4f8a64bf83fa8dc6def79ab5f46075aa3a9175a15fbd9cad2adfaa98c411';
+  }
   if(!r.ok||Number(r.headers.get('content-length'))>12000000)throw Error();
   const bytes=new Uint8Array(await r.arrayBuffer());
-  if(createHash('sha256').update(bytes).digest('hex')!==src[0])
+  if(createHash('sha256').update(bytes).digest('hex')!==digest)
    return error(409,'Berkas sumber berubah. Periksa kembali nomor halaman pada PDF lengkap.');
   if(id===penArchive&&page===6){
    const image=extractSix(bytes);
@@ -244,12 +250,12 @@ export async function receiptPage(req,env,user){
   }
   const original=await PDFDocument.load(bytes,{updateMetadata:false});
   const out=await PDFDocument.create();
-  const [part]=await out.copyPages(original,[page-1]);
+  const [part]=await out.copyPages(original,[index]);
   out.addPage(part);
   out.setTitle('Bukti pengeluaran · halaman '+page);
   return new Response(await out.save(),{headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':'inline; filename="bukti-halaman-'+page+'.pdf"'}});
  }catch{
-  if(id===penId&&(page===6||page===7)){
+  if(id===penId&&[6,7,8].includes(page)){
    const url='https://drive.google.com/file/d/1SCS4vSen0ceK4NzyRRLt9BBqVEvn7nn_/view#page='+(page-5);
    return new Response(null,{status:302,headers:{...headers,Location:url}});
   }
