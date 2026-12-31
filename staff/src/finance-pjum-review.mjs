@@ -330,5 +330,5 @@ export function renderReview(list,other,owner,rev,closed){
  ${(x.journal||x.settled)?`<a href="/finance/journal?view=jurnal&amp;status=posted#${encodeURIComponent(x.journal||x.settled)}">${esc(x.journal||x.settled)}</a>`:''}</td>
  <td>${owner&&approved.includes(x)?`<label><input type="checkbox" name="line" value="${esc(JSON.stringify(x.line))}">${esc(x.reason)}</label>`:esc(x.reason)}</td></tr>`).join('')}</table>
  ${owner&&approved.length?'<button>Bukukan realisasi terpilih tanpa transaksi bank</button>':''}</form>
- ${other.length?'<h3>Arsip di luar PJUM Mandiri</h3>'+other.map(r=>`<p>${esc(r.id)} · ${esc(r.note)} ${r.claim?'<a href="/finance/advances/claims/3#rincian">KPB 2 APRIL</a>':''}</p>`).join(''):''}</section>`;
+ ${other.length?'<h3>Korespondensi dan lampiran di luar transaksi</h3>'+other.map(r=>`<p>${esc(r.id)} · ${esc(r.note)} ${r.mail?'<a href="https://mail.google.com/mail/u/0/#all/'+encodeURIComponent(r.mail)+'">Email sumber</a> · <a href="#report-'+encodeURIComponent(r.target)+'">'+(r.bundle?'1.2 sesi 1':'PJUM asal')+'</a>'+(r.bundle?' · <a href="/finance/advances">UM 04</a> · <a href="/finance/advances/claims">KPB 3.1</a>':''):''} ${r.claim?'<a href="/finance/advances/claims/3#rincian">KPB 2 APRIL</a>':''}</p>`).join(''):''}</section>`;
 }
