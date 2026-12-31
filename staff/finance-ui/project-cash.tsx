@@ -522,15 +522,16 @@ function SourceReview({d}:{d:Analysis}){
 function PreviewRestore({pen}:{pen:boolean}){
  const [status,setStatus]=useState('');
  return <details><summary>Pulihkan pratinjau kuitansi · Direktur</summary>
- <p>{pen?'Gunakan PDF asli Menara Tampung Air untuk mengaktifkan halaman 6 atau paket .bin untuk arsip lainnya.':'Gunakan paket pratinjau yang sudah diperiksa.'} Tidak mengubah berkas asli atau jurnal.</p>
+ <p>{pen?'Pilih PDF revisi Kuitansi 03 Rp285.000 (3 halaman) untuk halaman 6–8. PDF lama hanya untuk arsip.':'Gunakan paket pratinjau yang sudah diperiksa.'} Tidak mengubah berkas asli atau jurnal.</p>
  <form onSubmit={async e=>{
   e.preventDefault();
   const file=new FormData(e.currentTarget).get('preview');
+  const revision=pen&&file instanceof File&&file.size===789442;
   const six=pen&&file instanceof File&&file.size===9508522;
-  if(!(file instanceof File)||(!six&&file.size!==12408542)){setStatus('Ukuran paket tidak sesuai.');return}
+  if(!(file instanceof File)||(!revision&&!six&&file.size!==12408542)){setStatus('Ukuran paket tidak sesuai.');return}
   setStatus('Memeriksa…');
   try{
-   const r=await fetch('/finance/bank/api?view=restore-preview'+(six?'&page=6':''),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
+   const r=await fetch('/finance/bank/api?view=restore-preview'+(revision?'&page=revision':six?'&page=6':''),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
    if(!r.ok||!(await r.json()).ok)throw Error();
    setStatus('Pratinjau siap digunakan.');
   }catch{setStatus('Pemulihan gagal. Periksa paket dan koneksi.')}
