@@ -30,7 +30,7 @@ export function explicitRecipient(description,column){
 // Only the YG PJUM table is read. Cached values are used without evaluating formulas.
 export function importPjumExcel(bytes,includeLayout=false){
  if(bytes.length>5*1024*1024)fail(413,'Excel maksimal 5 MB.');
- const {sheets,readSheet,pathFor,date1904}=readAdvanceWorkbook(bytes);
+ const {sheets,readSheet,pathFor,date1904}=readAdvanceWorkbook(bytes,true);
  if(date1904)fail(400,'Gunakan kalender Excel 1900.');
  const sheet=sheets.find(s=>attr(s,'name').toUpperCase()==='PJUM');if(!sheet)fail(400,'Sheet PJUM tidak ditemukan.');const cells=readSheet(sheet),pumSheet=sheets.find(s=>['PUM','UM'].includes(attr(s,'name').toUpperCase())),pum=pumSheet?readSheet(pumSheet):null;
  // Original signed-off layout: ordinal in A, date in B, total in I.
@@ -55,6 +55,28 @@ export function importPjumExcel(bytes,includeLayout=false){
    [date,desc,rate,qty,unit,times,'Bulan','1',null,total,no,payee].forEach((v,i)=>cells.set('ABCDEFGHIJKL'[i]+r,v));
   }
  }
+ // Dayun field reports: receipt, date, description, rate, volume and total in A:I.
+ const fieldLayout=!team&&cells.get('A15')==='No'&&cells.get('B15')==='Tanggal'&&cells.get('C15')==='Deskripsi'&&cells.get('I15')==='Jumlah'&&cells.get('B11')==='No PJUM';
+ let sourceUm='';
+ if(fieldLayout){
+  const header=String(cells.get('A16')||'');
+  sourceUm=header.match(/UM asal\s+([^\s|]+)/i)?.[1]||'';
+  cells.set('A16',header.split('|').at(-1).trim());
+  cells.set('B9',cells.get('C11'));
+  let sum=0,found=false;
+  for(let r=17;r<=2000;r++){
+   if(cells.get('D'+r)==='TOTAL DIBAYAR (RP)'){
+    if(!sum||Number(cells.get('I'+r))!==sum)fail(400,'Total PJUM berbeda dari rincian.');
+    found=true;break;
+   }
+   const [no,date,desc,rate,qty,unit,times,period,total]=[...'ABCDEFGHI'].map(c=>cells.get(c+r));
+   if(!no&&!date&&!desc&&!total)continue;
+   if(!no||!desc||!(Number(date)>=36526&&Number(date)<=73050)||!(total>0))fail(400,'Periksa rincian PJUM baris '+r+'.');
+   sum+=Number(total);
+   [date,desc,rate,qty,unit,times,period,'1',null,total,String(no).replace(/\.0+$/,'')].forEach((v,i)=>cells.set('ABCDEFGHIJK'[i]+r,v));
+  }
+  if(!found)fail(400,'Total PJUM tidak ditemukan.');
+ }
  const get=(col,r)=>cells.get(col+r),items=[],warnings=[],rowNumbers=[];let activity='',payees=[];
  for(let r=1;r<=2000;r++){
   if(/^(?:no(?:mor)?\.?\s*(?:receipt|k[wu]itansi|bukti))$/i.test(String(get('K',r)||'').trim())){
@@ -62,7 +84,7 @@ export function importPjumExcel(bytes,includeLayout=false){
   }
   const group=String(get('A',r)||'').trim().match(/^GCI[-_ ]([ABC])\b/i);
   if(group)activity='GCI-'+group[1].toUpperCase();
-  const code=String(get('A',r)||'').trim().match(/^(\d+(?:\.\d+)+)\.?(?:\s|$)/);if(code)activity=code[1];
+  const code=String(get('A',r)||'').trim().match(/^(\d+(?:\.\d+)+)\.?(?:\s|$)/);if(code&&(!fieldLayout||r===16))activity=code[1];
   if(!/^\d+(?:\.\d+)?$/.test(get('A',r)||'')||!get('B',r))continue;
   const serial=Number(get('A',r));if(serial<36526||serial>73050)continue;
   if(!get('K',r))fail(400,'Nomor kuitansi belum diisi pada baris '+r+'.');
@@ -79,11 +101,11 @@ export function importPjumExcel(bytes,includeLayout=false){
  warnings.push('Nomor halaman awal mengikuti urutan rincian. Periksa terhadap PDF sebelum mengirim.');
  const clean=v=>String(v||'').replace(/^:\s*/,'').trim(),rawDate=clean(cells.get('B77')).replace(/^Tgl\s*:?\s*/i,''),months=['januari','februari','maret','april','mei','juni','juli','agustus','september','oktober','november','desember'],match=rawDate.toLowerCase().match(/^(\d{1,2})\s+([a-z]+)\s+(20\d{2})$/),month=match?months.indexOf(match[2])+1:0;
  const report_date=match&&month?`${match[3]}-${String(month).padStart(2,'0')}-${match[1].padStart(2,'0')}`:'';
- return {...(includeLayout?{sheetPath:pathFor(sheet),rowNumbers}:{}),items,total:items.reduce((n,i)=>n+i.subtotal,0),um_number:clean(pum?.get('B6')),report_number:clean(cells.get('B9')),report_date,warnings};
+ return {...(includeLayout?{sheetPath:pathFor(sheet),rowNumbers,fieldLayout}:{}),items,total:items.reduce((n,i)=>n+i.subtotal,0),um_number:sourceUm||clean(pum?.get('B6')),report_number:clean(cells.get('B9')),report_date,warnings};
 }
 
 export function pjumExcelWithRecipients(bytes, items){
- const {items:original,sheetPath,rowNumbers}=importPjumExcel(bytes,true);
+ const {items:original,sheetPath,rowNumbers,fieldLayout}=importPjumExcel(bytes,true);
  const byReceipt=new Map(items.map(item=>[item.receipt_no,item]));
  let expanded=0;
  const files=unzipSync(bytes,{filter:file=>{
@@ -96,7 +118,7 @@ export function pjumExcelWithRecipients(bytes, items){
  for(const [index,line] of original.entries()){
   const item=byReceipt.get(line.receipt_no);
   if(!item||!item.recipient||line.recipient||item.description!==line.description||item.date!==line.date||item.subtotal!==line.subtotal)continue;
-  replacements.set('B'+rowNumbers[index],escape(line.description+' a.n. '+item.recipient));
+  replacements.set((fieldLayout?'C':'B')+rowNumbers[index],escape(line.description+' a.n. '+item.recipient));
  }
  const sheet=strFromU8(files[sheetPath]).replace(/<c\s([^>]*?)>([\s\S]*?)<\/c>/g,(cell,attrs,body)=>{
   const replacement=replacements.get(attr(attrs,'r'));
