@@ -428,7 +428,7 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
    <div className="cash-metrics"><div>Proyeksi total talangan<b>{money(d.after)}</b></div></div>
   </details>}
   {d.canRecoverArchive&&<ReceiptRecovery/>}
-  {d.canRestorePreview&&<PreviewRestore/>}
+  {d.canRestorePreview&&<PreviewRestore pen={d.key==='PENABULU'}/>}
   {d.warnings.map(w=><p key={w} role="alert">{w}</p>)}
  </div>;
 }
@@ -515,22 +515,23 @@ function SourceReview({d}:{d:Analysis}){
  </section>
 }
 
-function PreviewRestore(){
+function PreviewRestore({pen}:{pen:boolean}){
  const [status,setStatus]=useState('');
  return <details><summary>Pulihkan pratinjau kuitansi · Direktur</summary>
- <p>Gunakan paket pratinjau yang sudah diperiksa. Tidak mengubah berkas asli atau jurnal.</p>
+ <p>{pen?'Gunakan PDF asli Menara Tampung Air untuk mengaktifkan halaman 6 atau paket .bin untuk arsip lainnya.':'Gunakan paket pratinjau yang sudah diperiksa.'} Tidak mengubah berkas asli atau jurnal.</p>
  <form onSubmit={async e=>{
   e.preventDefault();
   const file=new FormData(e.currentTarget).get('preview');
-  if(!(file instanceof File)||file.size!==12408542){setStatus('Ukuran paket tidak sesuai.');return}
+  const six=pen&&file instanceof File&&file.size===9508522;
+  if(!(file instanceof File)||(!six&&file.size!==12408542)){setStatus('Ukuran paket tidak sesuai.');return}
   setStatus('Memeriksa…');
   try{
-   const r=await fetch('/finance/bank/api?view=restore-preview',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
+   const r=await fetch('/finance/bank/api?view=restore-preview'+(six?'&page=6':''),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
    if(!r.ok||!(await r.json()).ok)throw Error();
    setStatus('Pratinjau siap digunakan.');
   }catch{setStatus('Pemulihan gagal. Periksa paket dan koneksi.')}
  }}>
- <input type="file" name="preview" aria-label="Paket pratinjau kuitansi" accept=".bin" required/>
+ <input type="file" name="preview" aria-label="Paket pratinjau kuitansi" accept={pen?'.bin,.pdf':'.bin'} required/>
  <button type="submit" disabled={status==='Memeriksa…'||status==='Pratinjau siap digunakan.'}>Pulihkan pratinjau</button>
  <p role="status">{status}</p></form></details>
 }
@@ -702,7 +703,7 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  <details><summary>{doc.groups.reduce((s,g)=>s+g.lines.length,0)} baris pengeluaran · {doc.groups.filter(g=>g.no).length} nomor kuitansi</summary>
  {doc.groups.map(g=><article key={g.no}>
  <strong>{g.no?'Kuitansi '+g.no:doc.links.some(url=>url.includes('/1OG5ZqO4tqxm14tuILU9nxK7LQbVjLlZg/'))?'Invoice 01226':'Rincian tanpa nomor pada kolom kuitansi'}</strong>
- {g.lines.map((line,n)=><div className="cvpair" key={n}><span>{line.date&&<small>{line.date.split(' 00:')[0]} · </small>}{line.description}{line.ref&&doc.links[line.ref.file-1]&&<><br/><a href={'/finance/bank/api?view=receipt-page&file='+encodeURIComponent(doc.links[line.ref.file-1].split('/')[5])+'&page='+line.ref.page} target="_blank" rel="noreferrer">{line.ref.note&&line.ref.note+" · "}Bukti {line.ref.file} · hlm. {line.ref.page} ↗</a>{line.ref.warning&&<strong style={{display:"block",color:"#963c19"}}>{line.ref.warning}</strong>}</>}</span><b>{value(line.amount)}</b></div>)}
+ {g.lines.map((line,n)=><div className="cvpair" key={n}><span>{line.date&&<small>{line.date.split(' 00:')[0]} · </small>}{line.description}{line.ref&&doc.links[line.ref.file-1]&&<><br/><a href={'/finance/bank/api?view=receipt-page&file='+encodeURIComponent(doc.links[line.ref.file-1].split('/')[5])+'&page='+line.ref.page} target="_blank" rel="noreferrer">{line.ref.note&&line.ref.note+" · "}Bukti {line.ref.file} · hlm. {line.ref.page} ↗</a>{d.key==='PENABULU'&&line.ref.page===7&&doc.links[line.ref.file-1].includes('1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC')&&<a href="/finance/bank/api?view=receipt-page&file=1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC&amp;page=6" target="_blank" rel="noreferrer">Rekap hlm. 6 ↗</a>}{line.ref.warning&&<strong style={{display:"block",color:"#963c19"}}>{line.ref.warning}</strong>}</>}</span><b>{value(line.amount)}</b></div>)}
  </article>)}</details></section>)}</div>:<div className="expense-doc" key={j}>
  <div className="cvpair">{f.url?<a href={f.url} target="_blank" rel="noreferrer">{f.label} ↗</a>:<span>{f.label} · cek arsip</span>}<b>{value(f.amount)}</b></div>
  {f.report&&<a href={f.report} target="_blank" rel="noreferrer">Laporan PJUM ↗</a>}
