@@ -75,8 +75,8 @@ export default function Disbursement(){
     </div>
     <div style={{background:'white',padding:12,borderRadius:8}}>
      <strong>Penabulu · Selisih rekap {money(285000-265000)}</strong>
-     <p>PJUM 02 · Kode 1.3.1 · Kuitansi 3. Nota halaman 7 sesuai PJUM Rp285.000. Rekap halaman 6 tertulis Rp265.000. Perlu koreksi administratif tanpa pembayaran tambahan.</p>
-     <div style={{display:'flex',flexWrap:'wrap'}}>{[6,7].map(page=><a key={page} style={{textDecoration:'underline'}} href={page===6?'https://drive.google.com/file/d/1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC/view#page=6':'/finance/bank/api?view=receipt-page&file=1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC&page='+page} target="_blank" rel="noreferrer">{page===6?'PDF sumber · lihat hlm. 6':'Nota hlm. 7'} ↗</a>)}</div>
+     <p>PJUM 02 · Kode 1.3.1 · Kuitansi 3. <b>Menunggu klarifikasi Finance</b>. PJUM, rincian Rp45.000 + Rp240.000 dan terbilang menunjukkan Rp285.000. Total rekap dan nota tertulis Rp265.000. Kolom jumlah pada rekap tertulis Rp3.250.000. Selisih Rp20.000 perlu dikonfirmasi.</p>
+     <div style={{display:'flex',flexWrap:'wrap'}}>{[6,7].map(page=><a key={page} style={{textDecoration:'underline'}} href={'/finance/bank/api?view=receipt-page&file=1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC&page='+page} target="_blank" rel="noreferrer">{page===6?'Rekap hlm. 6':'Nota hlm. 7'} ↗</a>)}</div>
     </div>
    </div>
   </aside>}
