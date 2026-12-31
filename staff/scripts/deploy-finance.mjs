@@ -220,6 +220,7 @@ if(!penabuluImport.test(penabuluDossier))throw Error('Penabulu project panel imp
 await writeFile(penabuluDossierPath,penabuluDossier.replaceAll('Januari–September 2026','Tahun 2026').replace(penabuluImport,"$1import {PenabuluReceipts} from './live-bank';\nimport PenabuluWorkplan from './penabulu-workplan';\n")
  .replace(penabuluPanel,panel=>'<><PenabuluReceipts/>'+panel+'<PenabuluWorkplan /></>'));
 await copyFile(new URL('../finance-ui/penabulu-workplan.tsx',import.meta.url),resolve(root,'app/penabulu-workplan.tsx'));
+await copyFile(new URL('../finance-ui/penabulu-revision.tsx',import.meta.url),resolve(root,'app/penabulu-revision.tsx'));
 
 await installRestoration(root);
 await installPositions(root);
