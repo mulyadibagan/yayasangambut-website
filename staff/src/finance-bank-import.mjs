@@ -286,7 +286,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
     workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
    if(withReceipts){
     await addArchive(env,summary,id);
-    if(financeOwner(user)&&['SPMCLS','PENABULU','RESTO'].includes(id)&&await needsPreview(env))summary.canRestorePreview=true;
+    if(financeOwner(user)&&['SPMCLS','PENABULU','RESTO'].includes(id)&&await needsPreview(env,id))summary.canRestorePreview=true;
     if(summary.archiveUnavailable&&financeOwner(user))summary.canRecoverArchive=true;
    }
    const paid=claims.results.filter(r=>claimIds.has(r.id)&&r.status==='paid');
