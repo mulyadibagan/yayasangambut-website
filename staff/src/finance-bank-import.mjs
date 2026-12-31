@@ -224,6 +224,44 @@ async function read117(env,history,docs){
  }catch{return null;}
 }
 
+// A single non-posting proposal. No journal, payroll, cash or bank writes.
+const coreProposal={
+ id:'AK_CORE_2025-PJUM02-v1',
+ groups:[
+  {title:'A · Penyelesaian PJUM 02/YG_AK/00/25',lines:[
+   ['Personel khusus Core Fund',49500000,0],['1201 · Peralatan termasuk pengiriman (usulan)',43059050,0],
+   ['Operasional Core Fund',7440720,0],['117 · Uang muka kegiatan',0,99999770]]},
+  {title:'B · Pengakuan pendapatan Kaleka',lines:[
+   ['2131 · Pendapatan diterima di muka',100000000,0],['Pendapatan hibah Kaleka (klasifikasi menunggu pemeriksaan)',0,100000000]]}
+ ]
+};
+async function coreReview(env,user,history,request){
+ if(!financeDashboardAccess(user))fail(403,'Akses khusus Finance dan Direktur.');
+ const key='review_only:AK_CORE_2025:PJUM02';
+ const raw=(await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',key).first())?.setting_value;
+ const saved=raw?JSON.parse(raw):null;
+ const owner=financeOwner(user);
+ const draft=saved?.draft||coreProposal;
+ const state=saved?.state||'pending';
+ const next=state==='pending'&&!owner?'review':state==='reviewed'&&owner?'approve':null;
+ if(!request)return {draft,state,next,review:saved?.review,approval:saved?.approval};
+ if(!next||request.step!==next||request.id!==draft.id)fail(409,'Periksa peran dan status terbaru.');
+ const note=String(request.note||'').trim();
+ if(note.length<10||note.length>800)fail(400,'Isi catatan 10–800 karakter.');
+ const current=await read117(env,history);
+ if(current?.year!=='2026'||current.difference!==99999770)fail(409,'Rekonsiliasi berubah. Periksa ulang.');
+ const {entries}=await postedJournalSources(env);
+ const project=entries.filter(e=>e.project==='AK_CORE_2025');
+ if(project.length!==2||!project.some(e=>e.date==='2026-02-03'&&e.amount===1499977000&&e.debit.startsWith('117 '))||
+ !project.some(e=>e.date==='2026-01-30'&&e.amount===1500000000&&e.credit.startsWith('2131 ')))fail(409,'Jurnal proyek berubah. Periksa duplikasi.');
+ const audit={email:user.email,at:new Date().toISOString(),note};
+ const record=JSON.stringify(next==='review'?{draft,state:'reviewed',review:audit}:{...saved,state:'approved',approval:audit});
+ const result=await (raw?q(env,'UPDATE finance_settings SET setting_value=? WHERE setting_key=? AND setting_value=?',record,key,raw):
+ q(env,'INSERT INTO finance_settings (setting_key,setting_value) VALUES (?,?) ON CONFLICT(setting_key) DO NOTHING',key,record)).run();
+ if(result.meta.changes!==1)fail(409,'Status berubah. Muat ulang.');
+ return {ok:true};
+}
+
 export async function bankImportRoute(req,env,user,payload,ctx){
  if(new URL(req.url).searchParams.get('view')==='restore-preview')return restorePreview(req,env,user);
  if(new URL(req.url).searchParams.get('view')==='receipt-page')return receiptPage(req,env,user);
@@ -293,7 +331,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
      catch{pd.accountIssue=true;}
     }
     const pdHistory=forms.filter(d=>d.completed).map(({id,number,amount,completed})=>({id,number,amount,completed}));
-    return response({account117:await read117(env,history),pdInbox,pdHistory,collective,...payoutSummary(queue,pending,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
+    return response({coreReview:await coreReview(env,user,history).catch(()=>null),account117:await read117(env,history),pdInbox,pdHistory,collective,...payoutSummary(queue,pending,closing.bankClosing,last?.balance,bank,closing.asOf||history.to),
      asOf:closing.asOf||history.to,pkuDate:last?.date});
    }
    const key=new URL(req.url).searchParams.get('project');
@@ -502,6 +540,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   return Response.redirect(new URL('/finance/bank/api?view=fpar&id='+encodeURIComponent(id),req.url).href,303);
  }
  const data=await payload(req);
+ if(data?.action==='core-review-only')return response(await coreReview(env,user,history,data));
  if(data?.action==='recover-receipt-index'){
   if(!financeOwner(user)||!financeDashboardAccess(user))fail(403,'Hanya Direktur.');
   if(!await recoverIndex(env,data.index))fail(409,'Indeks tidak sesuai dengan arsip terverifikasi.');

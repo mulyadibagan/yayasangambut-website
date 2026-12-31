@@ -6,7 +6,7 @@ import {usePathname} from 'next/navigation';
 const money=(value:number)=> (value<0?'−':'')+'Rp'+Math.abs(value).toLocaleString('id-ID');
 type Entry={kind:"UM"|"KPB"|"Gaji",id:string|number,number:string|number,name?:string,title?:string,amount:number};
 type Stage={items:Entry[],UM:number,KPB:number,Gaji:number,total:number,count:number};
-type Report={account117?:{year:string;ledger:number;register:number;difference:number}|null;pdInbox?:{accounts?:{source:string,target:string},mailSent?:boolean,accountIssue?:boolean,stage?:"director"|"transfer",id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
+type Report={coreReview?:CoreReviewData|null;account117?:{year:string;ledger:number;register:number;difference:number}|null;pdInbox?:{accounts?:{source:string,target:string},mailSent?:boolean,accountIssue?:boolean,stage?:"director"|"transfer",id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
 const stages=[['review','Menunggu pemeriksaan'],['director','Menunggu persetujuan Direktur'],['ready','Siap dicairkan']] as const;
 
 const breakdown=(s:Stage)=>(['UM','KPB','Gaji'] as const).filter(k=>s[k]>0).map(k=>k+' '+money(s[k])).join(' · ');
@@ -83,6 +83,7 @@ export default function Disbursement(){
      <p>19 Juni 2026 · Nozel Rp45.000 dan selang Rp240.000. Selisih bukti Rp0.</p>
     </div>
    </div>
+  {report.coreReview&&<CoreReview item={report.coreReview} valid={report.account117?.year==='2026'&&report.account117.difference===99999770}/>}
   </aside>}
   {report?.pdInbox?.map(pd=><aside key={pd.id} style={{padding:'12px',border:'1px solid #9abbb2',marginBottom:10}}>
    <strong>{pd.stage==='director'?'Tugas Direktur · Tanda tangani Form PD':pd.stage==='transfer'?'Menunggu transfer Bu Riena · Form PD':'Permintaan tanda tangan dari Direktur'} · {pd.number}</strong>
@@ -135,3 +136,36 @@ export default function Disbursement(){
  </section>;
 }
 
+
+type CoreReviewData={draft:{id:string;groups:{title:string;lines:[string,number,number][]}[]};state:'pending'|'reviewed'|'approved';next:'review'|'approve'|null;review?:{email:string;at:string;note:string};approval?:{email:string;at:string;note:string}};
+function CoreReview({item,valid}:{item:CoreReviewData;valid:boolean}){
+ const [note,setNote]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
+ const label=item.next==='review'?'Tandai sudah diperiksa':'Setujui draf';
+ async function decide(){
+  if(busy||!valid||!item.next||!confirm(label+' untuk kedua jurnal? Tidak ada pembukuan.'))return;
+  setBusy(true);
+  try{
+   const r=await fetch('/finance/bank/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'core-review-only',id:item.draft.id,step:item.next,note})});
+   if(!r.ok||!(await r.json()).ok)throw Error();
+   window.location.reload();
+  }catch{setError('Periksa kembali status, hak akses dan jurnal terbaru sebelum mencoba lagi.');setBusy(false)}
+ }
+ return <details style={{marginTop:12,padding:12,background:'white'}}>
+ <summary style={{cursor:'pointer'}}><b>Draf jurnal Core Fund 2025 · {item.state==='pending'?'Menunggu pemeriksaan Bu Riena':item.state==='reviewed'?'Menunggu persetujuan Mulyadi':'Draf disetujui'}</b></summary>
+ <p>{item.draft.id} · Pemeriksaan dan persetujuan hanya untuk draf. Tidak ada pembukuan otomatis.</p>
+ {item.draft.groups.map(g=><div key={g.title} style={{overflowX:'auto'}}><b>{g.title}</b>
+ <table style={{width:'100%'}}><thead><tr><th>Uraian</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>
+ {g.lines.map(([name,d,c])=><tr key={name}><td>{name}</td><td>{d?money(d):'—'}</td><td>{c?money(c):'—'}</td></tr>)}
+ <tr><th>Total</th>{([1,2] as const).map(i=><th key={i}>{money(g.lines.reduce((n,l)=>n+l[i],0))}</th>)}</tr></tbody></table></div>)}
+ <p>UM awal Rp85.000.000 dan pelunasan Rp14.999.770 sudah tercatat. Pendapatan mencakup kedua termin. Jangan ulangi mutasi, gaji tim, saving atau alokasi Rp230.</p>
+ <p>Periksa periode pengakuan, kode akun, pembatasan hibah, kapitalisasi dan penyusutan sembilan barang, serta kemungkinan biaya ganda. WiFi sesuai bukti 15 April dan 16 November 2025.</p>
+ <a href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">Jurnal proyek</a> · <a href="/finance/journal?view=buku-besar&akun=2131%20%C2%B7%20Pendapatan%20diterima%20di%20muka">Buku besar 2131</a>
+ {[item.review,item.approval].map(x=>x&&<p key={x.at}>{x.email} · {new Date(x.at).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})} WIB · {x.note}</p>)}
+ {!valid?<p>Periksa ulang saldo dan status pembukuan sebelum melanjutkan.</p>:item.next&&<>
+ <textarea aria-label="Catatan draf Core Fund" placeholder="Catatan pemeriksaan atau persetujuan, minimal 10 karakter" style={{width:'100%'}} maxLength={800} value={note} onChange={e=>setNote(e.target.value)}/>
+ <button type="button" disabled={busy||note.trim().length<10} onClick={decide}>{label} tanpa membukukan</button></>}
+ {error&&<p role="alert">{error}</p>}
+ </details>
+}
