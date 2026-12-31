@@ -8,7 +8,6 @@ import {fail,now,imageType} from './core.mjs';
 import {validateWebgisSession} from './webgis-sso.mjs';
 const origin='https://webgisyg.id';
 const q=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
-const json=(data,status=200)=>new Response(status===204?null:JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET,POST,PUT,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-Filename','Vary':'Origin'}});
 export const validMonth=v=>/^\d{4}-(0[1-9]|1[0-2])$/.test(v||'');
 export function validDate(v){const d=new Date(v+'T00:00:00Z');return /^\d{4}-\d{2}-\d{2}$/.test(v||'')&&Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;}
 export function money(v,zero=false){if(!Number.isSafeInteger(v)||v<(zero?0:1)||v>1e12)fail(400,'Isi nominal rupiah bulat yang valid.');return v;}
@@ -39,8 +38,13 @@ async function insertTx(env,u,g,p,id=crypto.randomUUID()){
  return q(env,'INSERT INTO kups_transactions(id,group_id,date,kind,category,description,amount,quantity,unit,unit_price,object_id,evidence_id,source_ref,created_by,updated_by,created_at,updated_at,account,counterparty,product,activity) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,g,p.date,p.kind,p.category,p.description,p.amount,p.quantity,p.unit,p.unit_price,p.object_id,p.evidence_id,p.source_ref,u.email,u.email,now(),now(),p.account,p.counterparty,p.product,p.activity);
 }
 export async function finance(req,env,url){
+ const lanskap=req.headers.get('Origin')==='https://lanskap.yayasangambut.org';
+ const readOnly=lanskap && /^\/api\/kups\/(groups|cba|report|activities|evidence\/[a-f0-9-]{36})$/.test(url.pathname);
+ const allowedOrigin=readOnly?'https://lanskap.yayasangambut.org':origin;
+ const json=(data,status=200)=>new Response(status===204?null:JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':allowedOrigin,'Access-Control-Allow-Methods':readOnly?'GET,OPTIONS':'GET,POST,PUT,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-Filename','Vary':'Origin'}});
+ if(lanskap && (!readOnly || (req.method==='OPTIONS'?req.headers.get('Access-Control-Request-Method')||'GET':req.method)!=='GET'))return json({error:'Akses hanya untuk membaca CBA.'},403);
  if(req.method==='OPTIONS')return json({},204);
- if(req.headers.get('Origin')!==origin)return json({error:'Alamat aplikasi tidak diizinkan.'},403);
+ if(req.headers.get('Origin')!==allowedOrigin)return json({error:'Alamat aplikasi tidak diizinkan.'},403);
  try{
  const raw=req.headers.get('Authorization')?.replace(/^Bearer /,'')||'';
  if(!raw){const publicResponse=await publicActivities(req,env,url,{q,json});if(publicResponse)return publicResponse;}
