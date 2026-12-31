@@ -1,3 +1,4 @@
+import {annualSeries} from './annual-advance.mjs';
 import {reportName} from './report-archive.mjs';
 import {receiptJob} from './receipt-queue.mjs';
 import {matchPayments} from './advance-payment-match.mjs';
@@ -135,20 +136,32 @@ async function numberedAdvance(env,row){
  const numbered={...record,number:documentNumber,document_number:documentNumber};
  return {...numbered,download_filename:code==='YG-APRDYN'?advanceFilename(numbered,Number(sequence)):'UM_'+documentNumber.replaceAll('/','_')+'.xlsx'};
 }
-async function advanceNumberAllocation(env,row,data,at){
- if(row.legacy_id||!data.project_id||data.document_number||row.id===savingGatheringAdvanceId)return null;
- if(data.project_id==='APRIL'&&row.seq<=lastOriginalAdvanceSequence)return null;
- const code=advanceProjectCode(data.project_id);
- const archive=(await readIntegratedFinance(env)).records;
- const normalize=value=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
- let floor=data.project_id==='YG'?3:0;
- for(const record of archive){
-  if(record.type!=='UM'||String(record.id).startsWith('UM-WORKFLOW-'))continue;
-  const match=String(record.documentNumber||'').trim().match(/^(\d+)\s*\/\s*([A-Z0-9_-]+)\s*\/\s*(?:0[1-9]|1[0-2])\s*\/\s*20\d{2}$/i);
-  if(match&&normalize(match[2])===normalize(code))floor=Math.max(floor,Number(match[1]));
+async function numberRegister(env){
+ const rows=(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results;
+ const {records}=await readIntegratedFinance(env,undefined,{reconcileAdvances:false,workflowRows:rows});
+ // A draft has no official PJUM number. Include previously submitted returns even
+ // when an archived parent has been excluded from the integrated view.
+ const entries=records.filter(r=>!String(r.id).startsWith('PJUM-WORKFLOW-'));
+ for(const row of rows){
+  const p=JSON.parse(row.payload);
+  if(p.document_number)entries.push({type:'UM',documentNumber:p.document_number});
+  if(row.report&&row.status!=='pjum_draft')entries.push({type:'PJUM',documentNumber:JSON.parse(row.report).report_number});
  }
- const period=new Date(at).toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}).slice(0,7).split('-');
- return {projectId:data.project_id,floor,suffix:'/'+code+'/'+period[1]+'/'+period[0]};
+ const submitted=(await env.DB.prepare("SELECT request_id,json_extract(snapshot,'$.report_number') AS n FROM yg_advance_events WHERE action='report_submit' ORDER BY version").all()).results;
+ for(const e of submitted)if(e.n)entries.push({type:'PJUM',documentNumber:e.n});
+ return {entries,submitted,stamp:rows.reduce((s,r)=>s+r.version,0)};
+}
+function seriesFor(project){
+ const id=financeProject(project);
+ return advanceProjectCode(id==='APRDYN'?'APRIL':id);
+}
+async function numberingView(env,u){
+ const {entries}=await numberRegister(env),at=now();
+ const rows=advanceProjects.filter(p=>jpikPic(u)?[jpikId,'APRIL'].includes(p.id):p.id!==jpikId||jpikAccess(u)).map(p=>{
+  const values=['UM','PJUM'].map(kind=>annualSeries(entries,kind,advanceProjectCode(p.id),at));
+  return '<tr><td>'+p.name+'</td>'+values.map(v=>'<td>'+v.next+'<br><small>Terpakai '+(v.used.join(', ')||'belum ada')+'</small></td>').join('')+'</tr>';
+ });
+ return new Response('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nomor UM dan PJUM</title><link rel="stylesheet" href="/advances.css"><main><a href="/finance/advances/">Kembali ke pengajuan</a><h1>Nomor berikutnya per proyek</h1><p>Nomor ditetapkan saat pertama diajukan (WIB). Pratinjau ini tidak memesan nomor. Revisi tetap memakai nomor semula.</p><div class="panel scroll"><table><thead><tr><th>Proyek</th><th>UM</th><th>PJUM</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div></main></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'}});
 }
 const workbookMime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 // Only submissions made with this archive policy are retried automatically.
@@ -262,18 +275,14 @@ async function mutate(env,row,u,action,changes,snapshot={},allocation=null,guard
    budgetValues=[row.id,jpikId,JSON.stringify(Object.fromEntries(others.map(x=>[x.id,x.version])))];
   }
  }
- const event=crypto.randomUUID(),at=now(),fields=Object.keys(changes);const allowed=new Set(['status','payload','total','report','actual','paid_date','payment_reference','settlement_reference','note']);if(fields.some(k=>!allowed.has(k)))throw Error('Invalid advance mutation');
- const assignment=key=>key==='payload'&&allocation?`payload=json_set(?, '$.document_number', printf('%02d', 1+MAX(?, (
-  SELECT COALESCE(MAX(CASE WHEN json_extract(a.payload,'$.document_number') IS NOT NULL
-   THEN CAST(json_extract(a.payload,'$.document_number') AS INTEGER) ELSE 0 END),0)
-  FROM yg_advance_requests a WHERE json_extract(a.payload,'$.project_id')=?
- ), (SELECT CASE WHEN ?='APRIL' THEN COUNT(*) ELSE 0 END FROM yg_advance_requests a
-  WHERE a.seq<=${lastOriginalAdvanceSequence} AND json_extract(a.payload,'$.project_id')='APRIL'))) || ?)`:key+'=?';
- const values=fields.flatMap(key=>key==='payload'&&allocation?
-  [changes[key],allocation.floor,allocation.projectId,allocation.projectId,allocation.suffix]:[changes[key]]);
+ const event=crypto.randomUUID(),at=allocation?.at||now(),fields=Object.keys(changes);const allowed=new Set(['status','payload','total','report','actual','paid_date','payment_reference','settlement_reference','note']);if(fields.some(k=>!allowed.has(k)))throw Error('Invalid advance mutation');
+ const assignment=key=>key+'=?';
+ const values=fields.map(key=>changes[key]);
+ // Optimistic compare-and-set over the register in the same D1 write as the status change.
+ const numberGuard=allocation?' AND (SELECT coalesce(sum(version),0) FROM yg_advance_requests)=?':'';
  try{
   const result=await env.DB.batch([
-   q(env,'UPDATE yg_advance_requests SET '+fields.map(assignment).join(',')+',version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?'+guardSql+emailGuard+budgetGuard,...values,event,at,row.id,row.version,...(guard||[]),...(source?[source]:[]),...budgetValues),
+   q(env,'UPDATE yg_advance_requests SET '+fields.map(assignment).join(',')+',version=version+1,last_event=?,updated_at=? WHERE id=? AND version=?'+guardSql+emailGuard+budgetGuard+numberGuard,...values,event,at,row.id,row.version,...(guard||[]),...(source?[source]:[]),...budgetValues,...(allocation?[allocation.stamp]:[])),
    q(env,'INSERT INTO yg_advance_events(id,request_id,actor_email,action,version,snapshot,created_at) SELECT ?,id,?,?,version,?,updated_at FROM yg_advance_requests WHERE id=? AND last_event=?',event,u.email,action,JSON.stringify(snapshot),row.id,event),
    ...(action==='submit'?[queueUmReview(env,row.id,event,at)]:[]),
    ...(action==='report_submit'?[queuePjumSubmissionEmail(env,row,event,at,source)]:[]),
@@ -439,6 +448,7 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
  if(req.method!=='GET'&&req.headers.get('Origin')!==env.APP_ORIGIN)fail(403,'Asal permintaan tidak valid.');
  const path=new URL(req.url).pathname,prefix='/finance/advances';
  if(req.method==='GET'&&path===prefix+'/api')await reconcileAdvanceDisbursements(env);
+ if([prefix,prefix+'/'].includes(path)&&req.method==='GET'&&new URL(req.url).searchParams.get('nomor')==='tahunan')return numberingView(env,u);
  if([prefix,prefix+'/'].includes(path)&&req.method==='GET')return new Response(advancesPage({showJpik:jpikAccess(u),showAprilProject:aprilCashAccess(u)}),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
  if(path===prefix+'/jpik'&&req.method==='GET'){
   const source=await projectSource(env,u,jpikId);
@@ -770,7 +780,13 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
  let allocation=null;
  if(action==='submit'&&JSON.parse(row.payload).project_id){
   const data=await linkAdvanceProject(env,u,JSON.parse(row.payload));
-  allocation=await advanceNumberAllocation(env,row,data,now());
+  if(!row.legacy_id&&!data.document_number&&row.id!==savingGatheringAdvanceId&&
+     !(data.project_id==='APRIL'&&row.seq<=lastOriginalAdvanceSequence&&row.created_at.slice(0,4)==='2026')){
+   const {entries,stamp}=await numberRegister(env),at=now();
+   allocation={at,stamp};
+   data.document_number=annualSeries(entries,'UM',advanceProjectCode(data.project_id),at).next;
+   snapshot.document_number=data.document_number;
+  }
   changes.payload=JSON.stringify(data);snapshot.allocations=data.allocations;snapshot.archiveUm=true;
  }
  if(['return','report_return'].includes(action))changes.note=string(body.note,4000);
@@ -800,7 +816,14 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   }
   snapshot.amount=row.total;snapshot.date=changes.paid_date;snapshot.reference=changes.payment_reference;
  }
- if(action==='report'){const data=advanceInput(body,true);changes.report=JSON.stringify(data);changes.actual=data.total;Object.assign(snapshot,data);}
+ if(action==='report'){
+  const data=advanceInput(body,true),project=JSON.parse(row.payload).project_id;
+  if(project){
+   const {entries,submitted}=await numberRegister(env);
+   const prior=submitted.find(e=>e.request_id===id);
+   data.report_number=prior?(prior.n||JSON.parse(row.report).report_number):annualSeries(entries,'PJUM',seriesFor(project),now()).next;
+  }
+  changes.report=JSON.stringify(data);changes.actual=data.total;Object.assign(snapshot,data);}
  if(action==='report_submit'){
   if(row.total>row.actual)await proof(env,id,'settlement');
   await proof(env,id,'pjum');if(!row.report)fail(400,'Isi rincian PJUM terlebih dahulu.');
@@ -809,6 +832,15 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
 
   if(report.report_date>today())fail(400,'PJUM dapat diajukan mulai tanggal laporan. Simpan sebagai draf terlebih dahulu.');
 
+  const project=JSON.parse(row.payload).project_id;
+  if(project){
+   const {entries,submitted,stamp}=await numberRegister(env),at=now();
+   const prior=submitted.find(e=>e.request_id===id);
+   const assigned=prior?(prior.n||report.report_number):annualSeries(entries,'PJUM',seriesFor(project),at).next;
+   if(!assigned||assigned!==report.report_number)fail(409,'Nomor PJUM berubah. Simpan ulang draf dan sesuaikan Excel dengan '+assigned+'.');
+   allocation={at,stamp};
+   snapshot.report_number=assigned;
+  }
   if(body.sourceEmailId){
    if(!director(u))fail(403,'Hanya Direktur dapat menautkan arsip Gmail.');
    const source=reviewMessageId(body.sourceEmailId);
