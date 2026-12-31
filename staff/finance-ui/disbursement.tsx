@@ -2,7 +2,7 @@
 import {useEffect,useState} from 'react';
 import {usePathname} from 'next/navigation';
 
-const money=(value:number)=>'Rp'+value.toLocaleString('id-ID');
+const money=(value:number)=> (value<0?'−':'')+'Rp'+Math.abs(value).toLocaleString('id-ID');
 type Entry={kind:"UM"|"KPB"|"Gaji",id:string|number,number:string|number,name?:string,title?:string,amount:number};
 type Stage={items:Entry[],UM:number,KPB:number,Gaji:number,total:number,count:number};
 type Report={account117?:{year:string;ledger:number;register:number;difference:number}|null;pdInbox?:{accounts?:{source:string,target:string},mailSent?:boolean,accountIssue?:boolean,stage?:"director"|"transfer",id:string,number:string,amount:number}[],payrollReview?:{id:string,period:string,amount:number,bankCandidate:boolean}[],review:Stage,director:Stage,ready:Stage,total:number,balance:number|null,projected:number|null,pkuDate?:string,asOf:string,verify:number};
@@ -71,8 +71,8 @@ export default function Disbursement(){
     <div style={{background:'white',padding:12,borderRadius:8}}>
      {report.account117?<>
       <strong>Akun 117 · {report.account117.difference?'Selisih '+money(report.account117.difference):'Cocok'}</strong>
-      <p>Buku besar {report.account117.year} {money(report.account117.ledger)} dikurangi UM terbuka {money(report.account117.register)}.</p>
-      <a href="/finance/journal?view=buku-besar&akun=117%20%C2%B7%20Uang%20muka%20kegiatan">Buku besar 117</a> · <a href="/finance/um-pjum">Register UM</a>
+      <p>Buku besar {report.account117.year} {money(report.account117.ledger)} dikurangi UM belum dilaporkan {money(report.account117.register)}.</p>
+      <a href="/finance/journal?view=buku-besar&akun=117%20%C2%B7%20Uang%20muka%20kegiatan">Buku besar 117</a> · <a href={`/finance/um-pjum?year=${report.account117.year}&status=missing`}>Register UM</a>
       {report.account117.difference!==0&&<p>Periksa jurnal penyelesaian sebelum membukukan koreksi. <a href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">Periksa jurnal Core Fund 2025 →</a></p>}
      </>:<strong>Akun 117 · Data rekonsiliasi belum tersedia</strong>}
     </div>

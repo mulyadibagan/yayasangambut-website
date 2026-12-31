@@ -25,6 +25,7 @@ import {bankIdentity} from './finance-monthly-sources.mjs';
 import {financeProject} from './finance-integration.mjs';
 import {jpikId,jpikName} from './jpik-gci.mjs';
 import {statementKey,pkuEntries,overlayProjects,businessDelta} from './pku-ledger.mjs';
+import {pairedFinanceView} from '../finance-ui/paired-finance.js';
 import {preciseOpening} from './opening-precision.mjs';
 import {projectRegister} from './project-register.mjs';
 import {financeCashConsistency} from './finance-cash-consistency.mjs';
@@ -194,7 +195,7 @@ export function arcPjum(data,owner=false){
  return {requests,review:project.pjumUnderReview,draft:project.pjumDraft,approved:project.pjumApproved,open:project.outstanding};
 }
 
-// Use the active ledger year, posted journal lines and confirmed outstanding UM.
+// Use the active ledger year, posted journal lines and the same annual missing-report view as the dashboard.
 // Keep all arithmetic in sen until the response boundary.
 export function reconcile117(year,opening,entries,register){
  if(!opening?.rows || String(opening.year)!==year || !Number.isSafeInteger(register))return null;
@@ -216,7 +217,10 @@ async function read117(env,history,docs){
    postedJournalSources(env),
    docs??readIntegratedFinance(env,undefined,{register:history,reconcileAdvances:false})
   ]);
-  return reconcile117(year,preciseOpening(JSON.parse(raw?.setting_value||'null')),journal.entries,data.totals.outstanding);
+  if(!Array.isArray(data?.projects))return null;
+  const view=pairedFinanceView(data,{year,status:'missing'});
+  if(view.rows.some(row=>!Number.isSafeInteger(row.unaccounted)))return null;
+  return reconcile117(year,preciseOpening(JSON.parse(raw?.setting_value||'null')),journal.entries,view.totals.unaccounted);
  }catch{return null;}
 }
 
