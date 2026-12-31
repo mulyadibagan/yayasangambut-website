@@ -46,7 +46,7 @@ function locate(project,code,name,row,links){
   if(code==='1.1.1'&&row>=76&&row<=80){page=4;note='Kuitansi 2'}
   if(code==='1.3.1'){
    if(row===101){page=4;note='Kuitansi 2'}
-   if(row===103){page=7;note='Kuitansi 3 · Menunggu klarifikasi Finance';warning='PJUM, rincian Rp45.000 + Rp240.000 dan terbilang menunjukkan Rp285.000. Total rekap dan nota tertulis Rp265.000. Kolom jumlah pada rekap tertulis Rp3.250.000. Selisih Rp20.000 perlu dikonfirmasi.'}
+   if(row===103){page=7;note='Kuitansi 3 · Revisi sesuai PJUM'}
    if(row>=105&&row<=115){page=9;note='Kuitansi 4'}
    if(row>=120&&row<=124){page=16;note='Kuitansi 8'}
   }

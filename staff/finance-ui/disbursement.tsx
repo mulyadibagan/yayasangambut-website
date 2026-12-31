@@ -1,4 +1,5 @@
 'use client';
+import {PenabuluRevision} from './penabulu-revision';
 import {useEffect,useState} from 'react';
 import {usePathname} from 'next/navigation';
 
@@ -65,7 +66,7 @@ export default function Disbursement(){
    @media(max-width:480px){.yg-pay-list a{align-items:flex-start;flex-direction:column}}
   `}</style>
   {report&&<aside aria-label="Temuan rekonsiliasi" style={{background:'#fff9ec',border:'1px solid #e8d6ac',borderRadius:12,padding:'12px 16px',marginBottom:12}}>
-   <strong style={{fontSize:16}}>{report.account117?.difference?'2 temuan':'1 temuan'} untuk Bu Riena dan Mulyadi</strong>
+   <strong style={{fontSize:16}}>{!report.account117?'Rekonsiliasi':report.account117.difference?'1 temuan':'Tidak ada selisih'} untuk Bu Riena dan Mulyadi</strong>
    <div>Rekonsiliasi seluruh proyek · Di luar total pencairan dan proyeksi saldo</div>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,310px),1fr))',gap:12,marginTop:10}}>
     <div style={{background:'white',padding:12,borderRadius:8}}>
@@ -77,9 +78,9 @@ export default function Disbursement(){
      </>:<strong>Akun 117 · Data rekonsiliasi belum tersedia</strong>}
     </div>
     <div style={{background:'white',padding:12,borderRadius:8}}>
-     <strong>Penabulu · Selisih rekap {money(285000-265000)}</strong>
-     <p>PJUM 02 · Kode 1.3.1 · Kuitansi 3. <b>Menunggu klarifikasi Finance</b>. PJUM, rincian Rp45.000 + Rp240.000 dan terbilang menunjukkan Rp285.000. Total rekap dan nota tertulis Rp265.000. Kolom jumlah pada rekap tertulis Rp3.250.000. Selisih Rp20.000 perlu dikonfirmasi.</p>
-     <div style={{display:'flex',flexWrap:'wrap'}}>{[6,7].map(page=><a key={page} style={{textDecoration:'underline'}} href={'/finance/bank/api?view=receipt-page&file=1Z9_azSGfRLVoSpyz3RmsWp3ykqVOyrRC&page='+page} target="_blank" rel="noreferrer">{page===6?'Rekap hlm. 6':'Nota hlm. 7'} ↗</a>)}</div>
+     <strong>Penabulu · PJUM 02 · 1.3.1</strong>
+     <PenabuluRevision/>
+     <p>19 Juni 2026 · Nozel Rp45.000 dan selang Rp240.000. Selisih bukti Rp0.</p>
     </div>
    </div>
   </aside>}
