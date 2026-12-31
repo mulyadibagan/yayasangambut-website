@@ -489,14 +489,21 @@ function SourceReview({d}:{d:Analysis}){
  {source('1VJ1FUBDghL7EMBmazM4Cz1nNDReM0jqQ','PJUM 01')}{source('1LD7uA1kFeFRiXmJ5Rb6IAgDECO7a59gT','PJUM 02')}{source('1DIo4V9cSaxyg352bo2meM0OBArChszyq','PJUM 03')}{source('1phlnTCPavJC9K3wfefxGMK6g6TS-PNdf','PJUM 04')}
  </>}
  {d.key==='CORE25'&&<>
- <p>GL 2025 · Baris 39 mencatat Rp88.108.000 termasuk servis laptop Rp3.108.000. Bagian Core Fund Rp85.000.000 ditambah pelunasan Rp14.999.770 sesuai nilai PJUM Rp99.999.770. CK 496137 tanggal 3 Februari 2026 tercatat sebagai debit akun 117. Pada pemeriksaan jurnal sampai 30 Desember 2026, kredit penyelesaian PJUM belum ditemukan. Lihat <a href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">jurnal Core Fund 2025</a>.</p>
+ <aside style={{background:'#fff6de',padding:12,borderRadius:8}}>
+ <strong>Bu Riena · Periksa selisih akun 117 sebesar {amount(298149770-198150000)}</strong>
+ <p>Pemeriksaan 31 Desember 2026 · Seluruh proyek · Buku besar {amount(298149770)} dikurangi UM terbuka di register {amount(198150000)}.</p>
+ <p>Selisih sama dengan PJUM Core Fund 2025 sebesar {amount(pjum)}. UM awal Rp85.000.000 ditambah debit akun 117 sebesar Rp14.999.770 (CK 496137, 3 Februari 2026). Kredit penyelesaian belum ditemukan. Periksa pengakuan beban dan jurnal terdahulu untuk mencegah pencatatan ganda.</p>
+ <a href="/finance/journal?view=jurnal&proyek=AK_CORE_2025&status=all">Periksa jurnal Core Fund 2025</a> · {source('1MOxrm9HXCgLdtGgxo7kdh9rjiTrUcZTY','GL audit 2025')}
+ </aside>
  <h4>PKS 013/BP/III/2025 · Rekonsiliasi empat triwulan</h4>
  <div style={{overflowX:'auto'}}><table><thead><tr><th>Triwulan</th><th>Laporan donor</th><th>PJUM 02</th><th>Donor − PJUM</th></tr></thead><tbody>
  {quarter.map(([q,a,b])=><tr key={q}><th>{q}</th><td>{amount(a)}</td><td>{amount(b)}</td><td>{amount(a-b)}</td></tr>)}
  </tbody><tfoot><tr><th>Total</th><td>{amount(annual)}</td><td>{amount(pjum)}</td><td>{amount(annual-pjum)}</td></tr></tfoot></table></div>
  <p>Kolom I hanya memuat Rp82.219.500 sampai triwulan III. Dengan triwulan IV Rp17.780.500, total sesuai pengeluaran akumulasi pada baris 26. Selisih Rp230 dengan PJUM perlu diperiksa.</p>
  <p>Triwulan II · Wi-Fi Rp1.062.000 di laporan donor dan Rp1.062.270 di PJUM. Triwulan IV · listrik Oktober Rp618.000 di laporan donor dan Rp617.500 di PJUM.</p>
- <p>Periksa tahun transaksi Wi-Fi pada baris 43 dan 76 PJUM. Keduanya tertulis 2026 dalam laporan 2025.</p>
+ <h4>Wi-Fi · Tanggal pembayaran terverifikasi sesuai bukti transfer</h4>
+ <ul><li><strong>15 April 2025</strong> · Rp354.090 · PJUM baris 43 semula 15 April 2026 · {source('1ouywase89s6f3S2MfRPR_CixALpgfM6P','Bukti triwulan II')}</li>
+ <li><strong>16 November 2025</strong> · Rp354.090 · PJUM baris 76 semula 16 November 2026 · {source('1KoPPalZKs4zFtfAghIqaEfcUVznrGGTq','Bukti triwulan IV')}</li></ul>
  {source('1HgXDvDe5vkMfVehjBrGyhkZ-eCg-T83x','PKS')}{source('1Cd4_nKnxZ6sk9oX0_VK-PsC3azp4Sw4y','Laporan akhir')}{source('1C628AugO19n3_s7P4Jnd5bW27r5r1UTU','PJUM 02')}
  </>}
  {d.key==='CORE26'&&<>
