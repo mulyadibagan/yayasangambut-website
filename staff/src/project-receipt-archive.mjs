@@ -46,7 +46,7 @@ function locate(project,code,name,row,links){
   if(code==='1.1.1'&&row>=76&&row<=80){page=4;note='Kuitansi 2'}
   if(code==='1.3.1'){
    if(row===101){page=4;note='Kuitansi 2'}
-   if(row===103){page=7;note='Kuitansi 3';warning='PJUM dan nota halaman 7 sesuai. Nozel Rp45.000 + selang Rp240.000 = Rp285.000. Total rekap halaman 6 kurang Rp20.000 (tertulis Rp265.000).'}
+   if(row===103){page=7;note='Kuitansi 3 · Nominal terverifikasi';warning='Rekap perlu koreksi administratif. PJUM dan nota halaman 7 sesuai. Nozel Rp45.000 + selang Rp240.000 = Rp285.000. Total rekap halaman 6 kurang Rp20.000 (tertulis Rp265.000).'}
    if(row>=105&&row<=115){page=9;note='Kuitansi 4'}
    if(row>=120&&row<=124){page=16;note='Kuitansi 8'}
   }
