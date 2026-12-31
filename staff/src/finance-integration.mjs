@@ -740,3 +740,13 @@ export function linkAcerComponent(data){
  data.acerReference={id:doc.id,request:r.id,number:doc.number,url:doc.url,amount:310800000,
   auditShare:{project:'YG',bank:'2025:31',sheet:'BB Lem L133 · GL_2025 41 Kolibri',file:'1MOxrm9HXCgLdtGgxo7kdh9rjiTrUcZTY'}};
 }
+
+
+export function reviewedCorrespondence(r){
+ const entry=reviewedMail.get(r.id);
+ if(!entry||r.type!=='PJUM'||r.parentUmId||r.archiveCopyOf)return null;
+ const exactLink=r.documentUrl==='https://mail.google.com/mail/u/0/#all/'+entry[0];
+ if(r.sourceEmailId!==entry[0]&&(r.sourceEmailId||!exactLink))return null;
+ if(isApproved(r))return null;
+ return {id:r.id,note:entry[1],claim:r.id==='MAIL-1A25BBA2C98F977A'};
+}
