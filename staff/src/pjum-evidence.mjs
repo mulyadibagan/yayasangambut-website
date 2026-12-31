@@ -56,7 +56,15 @@ export function receiptChecks(report,files,ocr,paidDate){
    if(!internal&&(!result.receipt_no||!sameNumber(result.receipt_no,item.receipt_no)))warnings.push('Nomor kuitansi perlu diperiksa');
    if(norm(item.recipient)&&beneficiary(result.recipient)!==beneficiary(item.recipient))warnings.push('Penerima berbeda atau tidak terbaca');
    if(result.date!==item.date)warnings.push('Tanggal berbeda atau tidak terbaca');
-   if(result.amount!==item.subtotal)warnings.push('Nominal berbeda atau tidak terbaca');
+   const parts=slipParts(result.slip_parts);
+   if(result.parts_conflict)warnings.push('Rincian nota tidak konsisten antar pembacaan');
+   else if(parts&&(!result.currency||result.currency==='IDR')){
+    const rp=n=>'Rp'+n.toLocaleString('id-ID');
+    warnings.push('Periksa '+parts.amounts.length+' nota terpisah · '+parts.amounts.map(rp).join(' + ')+' = '+rp(parts.sum)+(parts.sum===item.subtotal?' sesuai Excel, perlu verifikasi bukti':' berbeda dari Excel'));
+   }
+   if(result.amount_conflict)warnings.push('Bacaan nominal bertentangan. Periksa tulisan tangan dan total asli');
+   else if(result.amount==null)warnings.push('Total belum terbaca. Periksa seluruh nota pada halaman ini');
+   else if(result.amount!==item.subtotal)warnings.push(result.amount<item.subtotal?'Bacaan lebih kecil dari Excel. Periksa kemungkinan nota terpisah atau digit terlewat':'Bacaan lebih besar dari Excel. Periksa digit dan pemisah ribuan');
    const essential=String(item.description).toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>=4&&!['untuk','dalam','rangka','paket','desa'].includes(w));
    const description=norm(result.description);if(!result.description||essential.some(w=>!description.includes(w)))notes.push('Uraian Excel dan hasil pembacaan berbeda; Bagian Keuangan memeriksa kesesuaian kegiatan');
   }
@@ -260,6 +268,20 @@ function rentalTotal(v){
   units&&Number(units[1])>1&&rate>0&&paid>0&&paid===amountIdr(field(v.jumlah))&&
   paid===rate*Number(units[1])&&(!field(v.amount)||amountIdr(field(v.amount))===rate||amountIdr(field(v.amount))===paid);
 }
+// Advisory only. Never substitute a sum for an observed payment or confirm a report.
+function slipParts(parts){
+ if(!Array.isArray(parts)||parts.length<2||parts.length>12)return null;
+ const ids=new Set(),amounts=[];
+ for(const pair of parts){
+  if(!Array.isArray(pair)||pair.length!==2||typeof pair[0]!=='string')return null;
+  if(pair[0].length>64)return null;
+  const id=norm(pair[0]),amount=amountIdr(pair[1]);
+  if(!id||ids.has(id)||!(amount>0))return null;
+  amounts.push(amount);ids.add(id);
+ }
+ const sum=amounts.reduce((a,b)=>a+b,0);
+ return Number.isSafeInteger(sum)?{sum,amounts}:null;
+}
 function amountIdr(value){
  if(typeof value==='string'){
   const s=value.trim().replace(/^(?:Rp\.?|IDR)\s*/i,'').replace(/,-$/,'');
@@ -327,6 +349,11 @@ function combine(previous,fresh){
  if(!previous||previous.error||fresh.document_type==='spk')return fresh;
  if(fresh.error)return previous;
  const merged={...fresh};
+ if(previous.slip_parts){
+  if(fresh.slip_parts&&JSON.stringify(previous.slip_parts)!==JSON.stringify(fresh.slip_parts))merged.parts_conflict=true;
+  merged.slip_parts=previous.slip_parts;
+ }
+ if(previous.parts_conflict)merged.parts_conflict=true;
  if(previous.recipient_conflict)Object.assign(merged,{recipient_conflict:true,signed_name:previous.signed_name,recipient:previous.recipient});
  if(previous.vendor_reference&&sameNumber(previous.vendor_reference,merged.receipt_no))merged.receipt_no=null;
  if(previous.amount_conflict||fresh.amount_conflict||previous.amount!=null&&fresh.amount!=null&&previous.amount!==fresh.amount){
@@ -526,7 +553,7 @@ export async function scanReceipt(env,bytes,mime,page,previous=null,document=nul
  let reason='Layanan baca gagal merespons';
  try{
   let binary='';for(let i=0;i<input.bytes.length;i+=8192)binary+=String.fromCharCode(...input.bytes.subarray(i,i+8192));
-  const response=await env.AI.run('@cf/google/gemma-4-26b-a4b-it',{messages:[{role:'user',content:[{type:'text',text:instruction},{type:'image_url',image_url:{url:'data:'+image.mime+';base64,'+btoa(binary)}}]}],temperature:0,chat_template_kwargs:{enable_thinking:false},max_completion_tokens:retry?2400:1200});
+  const response=await env.AI.run('@cf/google/gemma-4-26b-a4b-it',{messages:[{role:'user',content:[{type:'text',text:instruction+(dateOnly?'':' Check handwritten 1 versus 7, leading digits, thousands groups and full year against other glyphs. If uncertain return null. If multiple DISTINCT independent IDR slips on the same page add slip_parts as array of [unique printed slip reference, final total in integer rupiah] pairs. Never include duplicate crops, summary, transfer proof, change, line items or subtotals. Omit if ambiguous. Do not calculate. For separate slips leave amount null unless an explicit combined total is printed.')},{type:'image_url',image_url:{url:'data:'+image.mime+';base64,'+btoa(binary)}}]}],temperature:0,chat_template_kwargs:{enable_thinking:false},max_completion_tokens:retry?2400:1200});
   reason=response?.choices?.[0]?.finish_reason==='length'?'Jawaban terpotong':'Format jawaban tidak dapat dibaca';
   const value=modelFields(response);
   reason='Tidak ada data kuitansi terbaca';
@@ -542,6 +569,7 @@ export async function scanReceipt(env,bytes,mime,page,previous=null,document=nul
    return next;
   }
   const reading=parseReading(value,!!views?.columns);
+  if(slipParts(value.slip_parts))reading.slip_parts=value.slip_parts;
   const recipient=receiptPayee(value);
   if(![recipient,reading.receipt_no,reading.vendor_reference,reading.date,reading.amount,reading.original_amount,reading.date_text].some(v=>v!=null&&String(v).trim()))throw Error('Empty reading');
   // Only a full page or independent margin may supply an archive number.
