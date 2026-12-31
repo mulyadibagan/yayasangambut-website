@@ -1432,6 +1432,47 @@ export function pendingRefunds(proposed,posted){
   return proposed.filter(d=>!covered.has(d));
 }
 
+function coreCorrectionPreview(opening,posted) {
+  const assets=[
+    ['02-04','Meja',3200000],['02-06','Printer',2700000],['02-08','Vacuum cleaner',911050],
+    ['02-10','Karpet',1700000],['04-12','Smart TV dan pengantaran',8249000],
+    ['04-12','Standing TV',2500000],['04-12','AIO Lenovo',13600000],
+    ['04-17','Infocus',6999000],['04-18','Tenis meja',3200000]
+  ];
+  const cost=assets.reduce((s,a)=>s+a[2],0);
+  const prior=Math.round(assets.reduce((s,[date,,amount])=>s+amount*
+    ((Date.UTC(2026,0,1)-Date.parse('2025-'+date+'T00:00:00Z'))/86400000),0)/1460);
+  const ops=49500000+7440720, total=cost+ops, paid=total-85000000;
+  const entries=posted.filter(e=>e.date?.startsWith('2026-'));
+  const project=entries.filter(e=>e.project==='AK_CORE_2025');
+  const rows=opening?.rows?.filter(r=>String(r.code)==='2131')||[];
+  const initial=rows.reduce((s,r)=>s+Math.round((r.c-r.d)*100),0);
+  const movements=entries.filter(e=>/^2131\b/.test(e.credit)||/^2131\b/.test(e.debit));
+  const delta=movements.reduce((s,e)=>s+(/^2131\b/.test(e.credit)?e.amount:0)-(/^2131\b/.test(e.debit)?e.amount:0),0);
+  const ok=opening?.approvedAt&&String(opening.year)==='2026'&&rows.length&&initial===8500000000&&
+    project.length===2&&project.some(e=>e.date==='2026-01-30'&&e.amount===1500000000&&/^2131\b/.test(e.credit)&&/^1102\b/.test(e.debit))&&
+    project.some(e=>e.date==='2026-02-03'&&e.amount===paid*100&&/^117\b/.test(e.debit)&&/^1102\b/.test(e.credit));
+  const rp=n=>money(n*100);
+  const lines=[
+    ['01 Jan · A1','1201 '+rp(cost)+' dan 3101 '+rp(ops),'117 '+rp(85000000)+' dan 2121 '+rp(paid)],
+    ['01 Jan · A2','3101 '+rp(prior),'1209 '+rp(prior)],
+    ['31 Jan · B','2131 '+rp(100000000),'4111 '+rp(100000000)],
+    ['03 Feb · A3','2121 '+rp(paid),'117 '+rp(paid)],
+    ['31 Des · A4','Beban penyusutan '+rp(Math.round(cost/4)),'1209 '+rp(Math.round(cost/4))]
+  ];
+  return '<details id="koreksi-core-2025"><summary>Core Fund 2025 · Simulasi koreksi lintas periode · tanpa pembukuan</summary>'+
+    '<p>Saldo awal 2131 seluruh proyek '+(rows.length&&Number.isSafeInteger(initial)?money(initial):'belum tersedia')+
+    ' · Perubahan 2026 '+money(delta)+' · Saldo akhir '+(rows.length&&Number.isSafeInteger(initial+delta)?money(initial+delta):'belum tersedia')+'</p>'+
+    '<p><strong>'+(ok?'Saldo awal dan dua transaksi sesuai pola audit.':'Periksa saldo awal atau perubahan jurnal proyek. Simulasi ditahan.')+'</strong> Periksa juga jurnal tanpa kode proyek dan pengakuan pendapatan sebelumnya.</p>'+
+    '<p>Usulan pengganti draf satu tanggal. Jangan gunakan kedua skema. Dampak bank Rp0. Kredit 117 gabungan '+rp(total)+'.</p>'+
+    '<div style="overflow:auto"><table><thead><tr><th>2026</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>'+
+    lines.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
+    '<p>3101 pada A1 mencakup personel khusus Rp49.500.000 dan operasional Rp7.440.720. A1 dan A2 mengasumsikan koreksi retrospektif. B mensyaratkan pembatasan berakhir dan pendapatan belum diakui. A4 hanya jika belum disusutkan.</p>'+
+    '<details><summary>9 inventaris · '+rp(cost)+'</summary><ul>'+assets.map(([date,name,v])=>'<li>2025-'+date+' · '+name+' · '+rp(v)+'</li>').join('')+
+    '</ul><p>Garis lurus 25% per tahun. Simulasi harian sejak siap digunakan, residu nol. Konvensi harian merupakan asumsi.</p></details>'+
+    '<p><a href="https://drive.google.com/file/d/1eFUMSz3RlCZerS101_98FIDD3ncN-rBl/view" rel="noreferrer">Audit 2025, hlm. 13–14</a> · <a href="https://docs.google.com/spreadsheets/d/1C628AugO19n3_s7P4Jnd5bW27r5r1UTU/edit" rel="noreferrer">PJUM 02</a></p></details>';
+}
+
 async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const {posted,postedCash,settlements,pjum:postedPjum,manual,entries:postedEntries}=await postedJournalSources(env);
   if(financeDashboardAccess(user)){
@@ -1632,7 +1673,9 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       <td>${escape(entry.project)}</td><td>${labels[statusOf(entry)]}</td><td class="amount">${money(entry.amount)}</td></tr>`;
   }).join('');
   const total = shown.reduce((sum,entry)=>sum+entry.amount,0);
-  return `${canPost ? manualJournalForm(projects, escape, statements, used) : ''}${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${archivePanel}${filter}${transferNote}<div class="table-wrap"><table>
+  const corePreview=year==='2026'&&projectId==='AK_CORE_2025'&&financeDashboardAccess(user)
+    ? coreCorrectionPreview(preciseOpening(JSON.parse(await repaymentSetting(env,'journal_opening_active:2026')||'null')),postedEntries) : '';
+  return corePreview+`${canPost ? manualJournalForm(projects, escape, statements, used) : ''}${settlementPanel(settlements,year,canPost,escape,money,statements.filter(row=>!used.has(bankIdentity(row.id)) && !settlements.some(item=>bankIdentity(item.bankId)===bankIdentity(row.id))))}<section><h2>${heading}</h2>${archivePanel}${filter}${transferNote}<div class="table-wrap"><table>
     <thead><tr><th>Tanggal transaksi</th><th>Nomor jurnal</th><th>Uraian</th><th>Proyek</th><th>Status</th><th>Nominal per sisi</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="6">Belum ada entri untuk pilihan ini.</td></tr>'}</tbody>
     <tfoot><tr><th scope="row" colspan="5">Total per sisi</th><td>${money(total)}</td></tr></tfoot></table></div></section>`;
