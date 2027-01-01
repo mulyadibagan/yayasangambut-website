@@ -10,9 +10,9 @@ export function isProjectClosed(p){
  if(!p)return false;
  if(p.closed===false || p.status==='active')return false;
  if(p.closed===true || p.status==='closed' || p.closedAt)return true;
- // PPCF Pematang Duku was marked closed in the legacy dossier without a transfer.
+ // Confirmed legacy closures, including SPM 2025 (distinct from ongoing SPM-CLS).
  // Never infer closure from zero alone or hide a reopened project.
- return ((p.closeoutToYG??p.closeout??0)>0 || p.key==='PPCF') && p.balance===0 &&
+ return ((p.closeoutToYG??p.closeout??0)>0 || ['PPCF','SPM25','BPDPKS'].includes(p.key)) && p.balance===0 &&
   !p.fundingPosition?.outstanding && !p.funds?.advance && !p.fundAdvance;
 }
 export function projectRank(p,today){
