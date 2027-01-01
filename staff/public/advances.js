@@ -14,7 +14,7 @@ async function run(fn){if(busy)return;busy=true;document.querySelectorAll('butto
 function own(){return current?.creator===me.id;}
 function editable(){return !current||own()&&['draft','returned'].includes(current.status);}
 function reportEditable(){return current&&own()&&['disbursed','pjum_draft','pjum_returned'].includes(current.status);}
-function renderUmSummary(){
+function renderUmSummary(archiveQueue){
  const project=$('#overview-project');
  const stages=[['submitted','Menunggu pemeriksaan'],['checked','Menunggu persetujuan UM'],['approved','Siap dicairkan']];
  const scoped=rows.filter(row=>!project.value||row.payload.project_id===project.value);
@@ -23,7 +23,7 @@ function renderUmSummary(){
  const pending=groups.flatMap(group=>group.rows);
  const summary=$('#summary');
  const processButton=$('#view-pjum-process');
- if(processButton)processButton.textContent=pjumQueueLabel(scoped,linkedPjumEmails());
+ if(processButton)processButton.textContent=pjumQueueLabel([...scoped,...archiveQueue],linkedPjumEmails());
  const combined=el('article','Total UM dalam proses');
  combined.append(el('strong',money(sum(pending))),el('small',pending.length+' UM · '+(project.value?project.selectedOptions[0].textContent:'Semua proyek')));
  summary.replaceChildren(combined);
@@ -44,8 +44,10 @@ function renderUmSummary(){
 }
 function pjumQueueLabel(records,mailLinked){
  const active=records.filter(row=>pjumProcessStatuses.has(row.status));
- const waiting=active.filter(row=>row.status==='disbursed'&&!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id)).length;
+ const waiting=active.filter(row=>['disbursed','pjum_draft'].includes(row.status)&&!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id)).length;
+ const drafts=active.filter(row=>row.status==='pjum_draft'&&!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id)).length;
  const other=active.length-waiting;
+ if(drafts)return 'Menunggu laporan PJUM ('+waiting+', termasuk '+drafts+' draf)'+(other?' · Dalam proses ('+other+')':'');
  if(!waiting)return other?'PJUM dalam proses ('+other+')':'Antrean PJUM (0)';
  if(!other)return 'Menunggu laporan PJUM ('+waiting+')';
  return 'PJUM · Belum dilaporkan ('+waiting+') · Dalam proses ('+other+')';
@@ -164,12 +166,19 @@ function list(){
    }
   }
  }
- if(!inUm)$('#request-list-title').textContent=pjumQueueLabel(visibleQueue,mailLinked);
- if(inUm)for(const {projectId,request:um} of integratedAdvances){
+ const archiveQueue=[];
+ const seenArchive=new Set();
+ for(const {projectId,request:um} of integratedAdvances){
   if(native.has(key(projectId,um.number))||rows.some(row=>row.legacy_id===um.id||um.url==='/finance/advances?id='+row.id))continue;
   const missing=unreported(um),completed=um.paid&&um.outstanding===0&&um.reports.some(report=>report.approved)&&um.approved<=um.amount+um.reimbursement;
+  if(um.id&&seenArchive.has(um.id))continue;
+  if(um.id)seenArchive.add(um.id);
+  const archived={status:'disbursed',legacy_id:um.id};
+  if(missing&&(!project||project===projectId))archiveQueue.push(archived);
+  if(!inUm&&!missing)continue;
   const state=completed?'closed':missing?'disbursed':'archive';
   if(status&&(status==='unreported'?!missing:state!==status)||!matches(projectId,[um.number,um.title,projectId,um.submitter]))continue;
+  if(!inUm)visibleQueue.push(archived);
   const item=el('article',undefined,{className:'record'});
   const evidence=um.emailEvidence;
   if(evidence){
@@ -191,12 +200,11 @@ function list(){
   out.append(item);
  }
  if(!out.children.length)out.append(el('p','Belum ada pengajuan sesuai filter.'));
- renderUmSummary();
+ if(!inUm)$('#request-list-title').textContent=pjumQueueLabel(visibleQueue,mailLinked);
+ renderUmSummary(archiveQueue);
  if(inUm){
   const nativeMissing=rows.filter(row=>needsReport(row)&&(!project||row.payload.project_id===project)).length;
-  const archivedMissing=integratedAdvances.filter(({projectId,request:um})=>
-   (!project||project===projectId)&&unreported(um)&&!native.has(key(projectId,um.number))&&
-   !rows.some(row=>row.legacy_id===um.id||um.url==='/finance/advances?id='+row.id)).length;
+  const archivedMissing=archiveQueue.length;
   const card=el('article','Sudah cair, PJUM belum dilaporkan');
   card.append(el('strong',nativeMissing+archivedMissing));
   const linked=integratedAdvances.filter(x=>(!project||project===x.projectId)&&x.request.emailEvidence);
