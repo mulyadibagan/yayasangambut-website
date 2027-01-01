@@ -247,7 +247,36 @@ async function detail(env,row){const record=await numberedAdvance(env,row);const
    file.archive_name='PJUM_03_APRIL_Dayun_Sep-Des_2026.xlsx';
   }
  }
- return {...record,drive,postedRefund:await postedAdvanceRefund(env,record,files,drive),files,ocr,checks:row.report?receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date):null,events:(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}))};}
+ const events=(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}));
+ return {...record,drive,postedRefund:await postedAdvanceRefund(env,record,files,drive),files,ocr,checks:row.report?visualChecks(receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date),record.report,events):null,events};}
+function visualChecks(checks,report,events){
+ const latest=new Map();
+ for(const {action,snapshot:s} of events)if(action==='ocr_correction')latest.set(s.key+'|'+s.field,s);
+ if(!latest.size)return checks;
+ const patterns={amount:/^(Total belum terbaca|Bacaan lebih |Bacaan nominal |Periksa \d+ nota terpisah)/,date:/^(Tanggal berbeda|Tanggal asli|Bacaan tanggal lain)/,receipt_no:/^Nomor kuitansi perlu/,recipient:/^Penerima berbeda/};
+ for(const r of checks.rows){
+  const key=receiptReviewKey(report.items[r.index]);
+  for(const c of r.comparisons){
+   const s=latest.get(key+'|'+c.field);
+   if(!s||!r.read||r.issues.length||!c.expected)continue;
+   c.rawStatus=c.status;c.visual=s.value;
+   c.status=s.value===c.expected?'Cocok':'Berbeda';
+   r.warnings=r.warnings.filter(w=>!patterns[c.field].test(w));
+   if(c.status==='Berbeda'){
+    r.warnings.push(c.label+' hasil koreksi berbeda dari PJUM');
+    r.resolved=false;
+   }
+  }
+  if(r.comparisons.some(c=>c.rawStatus)&&!r.manual){
+   r.status=r.warnings.length||r.comparisons.some(c=>c.status!=='Cocok')?'Perlu diperiksa':'Cocok setelah koreksi visual';
+  }
+ }
+ checks.unresolved=checks.rows.filter(r=>r.issues.length||r.manual?.status==='needs_fix'||!r.resolved&&(r.warnings.length||r.comparisons.some(c=>c.status!=='Cocok'))).length;
+ checks.matched=checks.rows.filter(r=>!r.issues.length&&!r.warnings.length&&r.manual?.status!=='needs_fix'&&r.comparisons.every(c=>c.status==='Cocok')).length;
+ checks.warnings=checks.unused.length+checks.rows.reduce((n,r)=>n+r.warnings.length,0);
+ return checks;
+}
+
 async function input(req){let size=0;const chunks=[];const reader=req.body?.getReader();if(!reader)fail(400,'Data kosong.');while(true){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>150000){await reader.cancel();fail(413,'Data terlalu besar.');}chunks.push(r.value);}try{const out=new Uint8Array(size);let n=0;for(const c of chunks){out.set(c,n);n+=c.length;}return JSON.parse(new TextDecoder().decode(out));}catch{fail(400,'Data tidak valid.');}}
 export function advanceTransition(u,row,action){
  const state=row.status;
