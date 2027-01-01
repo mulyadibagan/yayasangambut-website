@@ -32,10 +32,9 @@ export async function classifyPages(env,file,offset){
 }
 
 // Read only the printed index. Never use it as OCR evidence of payment.
-export async function bundleIndex(env,file){
+export async function bundleIndex(env,file,loaded=null){
  try{
-  const obj=await env.MEDIA.get(file.storage_key);
-  const doc=await PDFDocument.load(await obj.arrayBuffer(),{updateMetadata:false});
+  const doc=loaded??await PDFDocument.load(await (await env.MEDIA.get(file.storage_key)).arrayBuffer(),{updateMetadata:false});
   if(doc.getPageCount()!==file.pages)return null;
   const labels=[];
   let identity;
