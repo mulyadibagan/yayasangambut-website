@@ -22,3 +22,24 @@ export function pairedFinanceView(data,{year='',project='',status='',search=''}=
 }
 
 
+
+export function normalizeUmSnapshot(data){
+ if(!Array.isArray(data?.projects)||!data.projects.length)throw Error('Register UM belum lengkap.');
+ const seen=new Map();
+ const projects=data.projects.map(project=>{
+  if(!Array.isArray(project.requests))throw Error('Arsip UM belum lengkap.');
+  const requests=project.requests.filter(um=>{
+   if(!um.id||!Array.isArray(um.reports))throw Error('Rincian UM belum lengkap.');
+   const key=JSON.stringify([project.id,um.id]);
+   const signature=JSON.stringify([um.paid,um.amount,um.outstanding,um.reportingStatus,um.reports.map(p=>[p.id,p.status,p.workflowStatus,p.submitted,p.approved,p.amount])]);
+   if(seen.has(key)){
+    if(seen.get(key)!==signature)throw Error('Status UM bertentangan. Sistem akan mencoba lagi.');
+    return false;
+   }
+   seen.set(key,signature);
+   return true;
+  });
+  return {...project,requests};
+ });
+ return {...data,projects};
+}
