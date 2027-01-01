@@ -14,7 +14,11 @@ test('Finance queue follows the next action, isolates donations and never change
  (2,'submitted',3,'Sendiri','Riena',110,'rienaprasiddha@yayasangambut.org'),
  (3,'approved',4,'Operasional','Staf',120,'staff@example.org'),
  (4,'paid',5,'Selesai','Staf',130,'staff@example.org'),
- (5,'reviewed',6,'Direktur','Staf',140,'staff@example.org');`);
+ (5,'reviewed',6,'Direktur','Staf',140,'staff@example.org');
+ ALTER TABLE yg_expense_claims ADD COLUMN submitted_at TEXT DEFAULT '2026-12-31T18:00:00Z';
+ ALTER TABLE yg_expense_claims ADD COLUMN attachments TEXT DEFAULT '{}';
+ UPDATE yg_expense_claims SET submitted_at='2027-12-31T18:00:00Z',
+ attachments='{"firstSubmittedAt":"2026-12-31T18:00:00Z"}' WHERE id=1;`);
  const env={DB:{prepare(sql){let args=[];return {bind(...values){args=values;return this;},all(){return {results:db.prepare(sql).all(...args)}}}},batch(list){return list.map(s=>s.all())}}};
  const read=()=>financeTasks(env,finance,(_,p)=>p.document_number,7);
  const update=(state,actual=56000000)=>db.prepare('UPDATE yg_advance_requests SET status=?,actual=?').run(state,actual);
@@ -23,6 +27,8 @@ test('Finance queue follows the next action, isolates donations and never change
  assert.deepEqual(initial.map(r=>r.actionLabel),['Periksa UM','Periksa KPB','Bayar KPB']);
  assert.equal(initial[0].total,55000000);
  assert.match(initial[0].title,/01\/YG_JPIK-GCI-2027\/12\/2026/);
+ assert.equal(initial[1].number,'KPB 01/2027');
+ assert.equal(initial[2].number,'KPB 03/2027');
  assert.equal(initial[1].href,'/finance/advances/claims/1#rincian');
  assert.deepEqual(await read(),initial);
  assert.deepEqual((await financeNotifications(env,finance)).map(i=>i.kind),['donation']);
