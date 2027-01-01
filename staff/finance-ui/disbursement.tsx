@@ -64,12 +64,7 @@ export default function Disbursement(){
    @media(max-width:860px){.yg-pay-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.yg-pay button{padding:5px 7px;font-size:12px}.yg-pay strong{font-size:14px}}
    @media(max-width:480px){.yg-pay-list a{align-items:flex-start;flex-direction:column}}
   `}</style>
-  {report?.account117?.difference===0&&<details style={{padding:'8px 12px',marginBottom:10,background:'#f1f8f4',borderRadius:10,color:'#20543b'}}>
-   <summary style={{cursor:'pointer'}}>Akun 117 · {report.account117.year} · Selisih {money(report.account117.difference)}</summary>
-   <p>Buku besar {money(report.account117.ledger)} · Saldo UM terbuka {money(report.account117.register)}</p>
-   <a href={`/finance/um-pjum?year=${report.account117.year}&status=missing`}>UM belum dilaporkan</a> {money(report.account117.unreported)} · <a href={`/finance/um-pjum?year=${report.account117.year}`}>PJUM belum selesai dibukukan</a> {money(report.account117.inProcess)}
-  </details>}
-  {report&&report.account117?.difference!==0&&<aside aria-label="Temuan rekonsiliasi" style={{background:'#fff9ec',border:'1px solid #e8d6ac',borderRadius:12,padding:'12px 16px',marginBottom:12}}>
+  {report?.account117&&Number.isFinite(report.account117.difference)&&report.account117.difference!==0&&<aside aria-label="Temuan rekonsiliasi" style={{background:'#fff9ec',border:'1px solid #e8d6ac',borderRadius:12,padding:'12px 16px',marginBottom:12}}>
    <strong style={{fontSize:16}}>{!report.account117?'Rekonsiliasi':'1 temuan'} untuk Bu Riena dan Mulyadi</strong>
    <div>Rekonsiliasi seluruh proyek · Di luar total pencairan dan proyeksi saldo</div>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,310px),1fr))',gap:12,marginTop:10}}>
