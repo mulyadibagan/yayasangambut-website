@@ -38,5 +38,6 @@ export async function receiptDetailView(data,readObject){
   return object.body?new Response(object.body).arrayBuffer():null;
  });
  // Keep every referenced ID available to line editors, including older clients.
- return {...data,files:rows.filter(file=>!file.duplicate_of||linked.has(file.id))};
+ return {...data,files:rows.filter(file=>!file.duplicate_of||linked.has(file.id)),
+  receipt_history:rows.filter(file=>file.duplicate_of&&!linked.has(file.id))};
 }
