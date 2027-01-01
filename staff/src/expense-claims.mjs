@@ -346,7 +346,7 @@ async function changeClaim(env, user, form, id, ctx) {
 }
 
 function actionForms(row, user, rows) {
-  const labels = {review: 'Tandai sudah diperiksa', approve: 'Setujui klaim', return: 'Kembalikan klaim',
+  const labels = {review: 'Selesai diperiksa', approve: 'Setujui klaim', return: 'Kembalikan klaim',
     withdraw: 'Tarik klaim', pay: 'Catat pembayaran'};
   return availableActions(row, user).map(action => {
     const fields = action === 'return'
@@ -382,13 +382,15 @@ function claimDetail(row, user, rows) {
   const attachments = JSON.parse(row.attachments || '{}');
   const hasAttachments = Boolean(attachments.workbook && attachments.receipts);
   const canAttach = !row.attachments && row.status === 'submitted' && row.applicant_email === user.email.toLowerCase();
+  const reviewing = availableActions(row, user).includes('review');
+  const actions = '<div class="actions">' + actionForms(row, user, rows) + '</div>';
   const aprilDayunEvidence = row.id === 3 && row.claim_number === 2 && row.status === 'paid' &&
     row.amount === 27_334_000 && row.payment_date === '2026-12-21' &&
     row.payment_reference === '2612211642964005036';
   return `<h2>Klaim ${claimLabel(row)} · ${escape(row.title)}</h2>
     ${attachments.workbook && !attachments.workbook.revisionId && row.official!==row.claim_number && !attachments.annual && row.claim_number ? '<p>Nomor sebelumnya: KPB '+row.claim_number+'</p>':''}
     <p>${escape(row.applicant_name)} · ${escape(row.allocation)} · ${statuses[row.status]}</p>
-    <p>Pembayaran pribadi ${row.expense_date} · ${escape(row.expense_reference)} · <strong>${currency.format(row.amount)}</strong></p>
+    <p>Pembayaran pribadi ${row.expense_date} · ${reviewing && hasAttachments ? '' : escape(row.expense_reference) + ' · '}<strong>${currency.format(row.amount)}</strong></p>
     <ul>${Object.entries(attachmentTypes).filter(([kind]) => attachments[kind]).map(([kind, {label}]) =>
       `<li><a href="${path}/${row.id}/files/${kind}">${label} · ${escape(kind==='workbook'&&attachments[kind].archiveV1&&row.claim_number?claimName(row.official):attachments[kind].filename)}</a></li>`).join('')}
     ${!hasAttachments && row.evidence_url ? `<li><a href="${escape(row.evidence_url)}" rel="noreferrer">Bukti pembayaran pribadi</a></li>` : ''}
@@ -403,11 +405,13 @@ function claimDetail(row, user, rows) {
       <div class="grid">${attachmentFields()}</div>
       <p>Unggah Excel klaim dan satu PDF sesuai urutan nomor kuitansi. Maksimal 5 MB per file.</p>
       <button type="submit">Tambahkan lampiran</button></form>` : ''}
+    ${reviewing && hasAttachments ? '<p>Mohon cocokkan rincian dan nominal di Excel dengan kuitansi.</p>' + actions +
+      '<details><summary>Referensi asli pengaju</summary><p>' + escape(row.expense_reference) + '</p></details>' : ''}
     ${revisionForms(row,user,attachments)}
     ${(attachments.revisionHistory||[]).map(item=>'<p>'+escape(item.event)+' · '+escape(item.actor)+' · '+time.format(new Date(item.at))+' WIB</p>').join('')}
     <h3>Riwayat</h3><ol>${steps.map(([label, actor, date]) =>
       `<li>${label} · ${escape(actor)} · ${time.format(new Date(date))} WIB</li>`).join('')}</ol>
-    <div class="actions">${actionForms(row, user, rows)}</div>`;
+    ${reviewing && hasAttachments ? '' : actions}`;
 }
 
 function page(rows, selected, user) {
