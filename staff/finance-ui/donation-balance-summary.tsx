@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-type Snapshot={bankClosing:number;combinedBank?:number;asOf:string;transactionCount:number;pekanbaruDate?:string;pekanbaruBalance?:number;pekanbaruCount?:number;pekanbaruPending?:number};
+type Snapshot={bankClosing:number;combinedBank?:number;asOf:string;transactionCount:number;pekanbaruDate?:string;pekanbaruBalance?:number;pekanbaruCount?:number;refundPending?:{count:number;amount:number}|null;pekanbaruPending?:number};
 export function BankBalances({bank}:{bank:Snapshot|null}){
  if(!bank)return <p role="status">Memuat saldo kedua rekening…</p>;
  const {bankClosing,combinedBank,pekanbaruBalance,pekanbaruDate}=bank;
@@ -8,7 +8,7 @@ export function BankBalances({bank}:{bank:Snapshot|null}){
     ![bankClosing,combinedBank,pekanbaruBalance].every(Number.isFinite)||
     Math.round(combinedBank*100)!==Math.round(bankClosing*100)+Math.round(pekanbaruBalance*100))
   return <p role="status">Saldo kedua rekening belum dapat dicocokkan. <a href="/finance/journal?view=rekonsiliasi-bank">Periksa register</a></p>;
- const pending=bank.pekanbaruPending??0;
+ const pending=(bank.pekanbaruPending??0)-(bank.refundPending?.count??0);
  const money=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',minimumFractionDigits:2,maximumFractionDigits:2});
  const date=(iso:string)=>/^\d{4}-\d{2}-\d{2}$/.test(iso)?new Date(iso+'T00:00:00Z').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):iso;
  return <section aria-label="Saldo rekening yayasan" style={{margin:'12px 0 18px'}}>
@@ -42,7 +42,7 @@ export default function DonationBalanceSummary(){
  return null;
 }
 
-type Control={valid:boolean;difference:number|null;advances:{key:string;label:string;amount:number}[];review:string[]};
+type Control={refundPending?:number;valid:boolean;difference:number|null;advances:{key:string;label:string;amount:number}[];review:string[]};
 export function DirectorStatus({status,pending,general}:{status:Control;pending:number;general:number}){
  const rupiah=(n:number)=>'Rp'+n.toLocaleString('id-ID',{maximumFractionDigits:2});
  const ready=status.valid&&status.difference!==null;
@@ -83,9 +83,10 @@ export function DirectorStatus({status,pending,general}:{status:Control;pending:
     .yg-director{gap:5px 10px;font-size:12px}
    }
   `}</style>
-  <a href="/finance/closing-2026#temuan-rekonsiliasi" className={warning?'yg-danger':'yg-delta'}>
+  {ready&&!!status.refundPending&&<a className="yg-delta" href="/finance/journal/pekanbaru">Pengembalian UM menunggu pembukuan {rupiah(status.refundPending)}</a>}
+  {(!ready||!status.refundPending||status.difference!==0)&&<a href="/finance/closing-2026#temuan-rekonsiliasi" className={warning?'yg-danger':'yg-delta'}>
     {ready?'Selisih bank dan alokasi '+rupiah(status.difference!):'Alokasi belum terverifikasi · Periksa rekonsiliasi'}
-  </a>
+  </a>}
   {ready&&<>
    {general<0&&<a className="yg-danger" href="/finance/closing-2026#rincian-general">Saving umum minus</a>}
    {pending!==0&&<a className="yg-danger" href="/finance/closing-2026#rincian-staff">Alokasi staf tertunda {rupiah(pending)}</a>}
