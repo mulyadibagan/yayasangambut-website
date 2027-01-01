@@ -364,6 +364,14 @@ function normalizeUmSnapshot(data){
  return {...data,projects};
 }
 function reconcileArchive(rows){
+ const clean=value=>String(value??'').trim().replace(/\s+/g,' ');
+ // The two audited register entries use Indonesian submission dates, distinct from bank dates.
+ const archiveDay=value=>{
+  const date=clean(value);
+  if(/^0?8 Apr(il)? 2025$/i.test(date))return '2025-04-08';
+  if(/^12 Des(ember)? 2025$/i.test(date))return '2025-12-12';
+  return /^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(date)?date.slice(0,10):null;
+ };
  const ledger='https://docs.google.com/spreadsheets/d/1MOxrm9HXCgLdtGgxo7kdh9rjiTrUcZTY/edit';
  const mail='https://mail.google.com/mail/u/0/#all/';
  for(const rule of [
@@ -373,7 +381,7 @@ function reconcileArchive(rows){
   {amount:19600000000,number:'BPDP',title:'Workshop Agroforestri Kopi Siak & Bengkalis',day:'2025-12-12',email:'19b0ec9be29508de',
    detail:'GL_2025 baris 102 dan 137 · UM Rp108.000.000 pada 23 Sep 2025 dan penggantian Rp88.000.000 pada 17 Des 2025. Jumlah sesuai PJUM Rp196.000.000.'}
  ]){
-  const hits=rows.filter(r=>r.paid&&r.amount===rule.amount&&String(r.date).slice(0,10)===rule.day&&r.number===rule.number&&r.title===rule.title&&r.submitter==='Riandra Hamdani');
+  const hits=rows.filter(r=>r.paid&&r.amount===rule.amount&&archiveDay(r.date)===rule.day&&clean(r.number)===rule.number&&clean(r.title)===rule.title&&clean(r.submitter)==='Riandra Hamdani');
   if(hits.length!==1)continue;
   const r=hits[0];
   if(r.reports.length||r.draft||r.reported||r.approved||r.refund||r.underReview||r.unaccounted!==rule.amount)continue;
