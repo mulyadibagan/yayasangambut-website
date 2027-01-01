@@ -244,7 +244,7 @@ async function reviseClaim(env,user,form,row,ctx) {
   if (!res.meta.changes) fail(409,'Klaim sudah berubah atau ada klaim aktif yang sama.');
   if(ctx) {
     ctx.waitUntil(sendExpenseClaimEmails(env,id));
-    ctx.waitUntil(syncClaims(env,id).catch(()=>console.warn('Retry arsip KPB',id)));
+
   }
 }
 
@@ -392,7 +392,7 @@ function claimDetail(row, user, rows) {
     <p>${escape(row.applicant_name)} · ${escape(row.allocation)} · ${statuses[row.status]}</p>
     <p>Pembayaran pribadi ${row.expense_date} · ${reviewing && hasAttachments ? '' : escape(row.expense_reference) + ' · '}<strong>${currency.format(row.amount)}</strong></p>
     <ul>${Object.entries(attachmentTypes).filter(([kind]) => attachments[kind]).map(([kind, {label}]) =>
-      `<li><a href="${path}/${row.id}/files/${kind}">${label} · ${escape(kind==='workbook'&&attachments[kind].archiveV1&&row.claim_number?claimName(row.official):attachments[kind].filename)}</a></li>`).join('')}
+      `<li><a href="${path}/${row.id}/files/${kind}${kind==='workbook'&&row.primaryExcel?'?primary=1':''}">${label} · ${escape(kind==='workbook'&&attachments[kind].archiveV1&&row.claim_number?claimName(row.official):attachments[kind].filename)}</a></li>`).join('')}
     ${!hasAttachments && row.evidence_url ? `<li><a href="${escape(row.evidence_url)}" rel="noreferrer">Bukti pembayaran pribadi</a></li>` : ''}
     ${!hasAttachments && row.supporting_url ? `<li><a href="${escape(row.supporting_url)}" rel="noreferrer">Dokumen pendukung</a></li>` : ''}
     ${row.payment_url ? `<li><a href="${escape(row.payment_url)}" rel="noreferrer">Bukti transfer Yayasan</a> ·
@@ -424,7 +424,7 @@ function page(rows, selected, user) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Penggantian Biaya · YG Finance</title><link rel="stylesheet" href="/advances.css"></head><body>
     <header><a class="brand" href="/finance">YG Finance</a><nav><a href="/finance/advances">UM &amp; PJUM</a></nav></header>
-    <main><h1>Penggantian Biaya</h1>${financeOwner(user)?'<p><a href="?signed=current">Arsip tanda tangan · PJUM dan KPB 01/2027</a></p>':''}<p>Ajukan penggantian atas biaya Yayasan yang sudah dibayar pribadi tanpa uang muka.</p>
+    <main><h1>Penggantian Biaya</h1>${financeOwner(user)?'<p><a href="?signed=current">Sinkronkan Excel utama · PJUM dan KPB 01/2027</a></p>':''}<p>Ajukan penggantian atas biaya Yayasan yang sudah dibayar pribadi tanpa uang muka.</p>
     <section class="yg-stages" aria-label="Tahapan klaim KPB">${cards}</section>\n    <details class="panel"><summary>Ajukan klaim baru</summary>
     <form method="post" enctype="multipart/form-data" action="${path}">
       <div class="grid"><label>Keperluan<input name="title" maxlength="200" required></label>
@@ -476,7 +476,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
     if (!object) fail(404, 'Lampiran tidak ditemukan.');
     if(kind==='workbook'&&!new URL(req.url).searchParams.has('original')){
       const {excelCopy}=await import('./excel-signatures.mjs');
-      const signed=await excelCopy(env,'KPB',id,file.key).catch(()=>null);
+      const signed=await excelCopy(env,'KPB',id,file.key, new URL(req.url).searchParams.get('primary')==='1').catch(()=>null);
       if(signed)return signed;
     }
     if((kind==='workbook'||kind==='revision')&&file.archiveV1&&row.claim_number){
@@ -511,8 +511,8 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
       else await changeClaim(env, user, form, id, ctx);
     }
     if(ctx&&env.FINANCE_DRIVE_FOLDER_ID&&(id===null||['resubmit','review','approve'].includes(form.get('action'))))
-      ctx.waitUntil(import('./excel-signatures.mjs').then(m=>m.saveSigned(env,'KPB',savedId)).catch(()=>console.warn('Periksa arsip TTD KPB',savedId)));
-    if(ctx&&(id===null||form.get('action')==='attach'))ctx.waitUntil(syncClaims(env,savedId).catch(()=>console.warn('Retry arsip KPB',savedId)));
+      ctx.waitUntil(syncClaims(env,savedId).then(()=>import('./excel-signatures.mjs')).then(m=>m.saveSigned(env,'KPB',savedId)).catch(()=>console.warn('Periksa arsip TTD KPB',savedId)));
+    if(ctx&&form.get('action')==='attach')ctx.waitUntil(syncClaims(env,savedId).catch(()=>console.warn('Retry arsip KPB',savedId)));
     return new Response(null, {status: 303, headers: {Location: `${path}/${savedId}#rincian`}});
   }
   if (req.method !== 'GET') fail(405, 'Metode tidak didukung.');
@@ -522,6 +522,7 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
   if (id !== null) {
     selected = await readClaim();
     if (!selected) fail(404, 'Klaim tidak ditemukan.');
+    if(env.FINANCE_DRIVE_FOLDER_ID)selected.primaryExcel=true;
   }
   return new Response(page(results, selected, user), {headers: {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store',
