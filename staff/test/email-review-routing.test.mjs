@@ -68,5 +68,18 @@ test('annual resubmission delivers once per revision even after original submiss
  for(let i=0;i<2;i++)assert.equal(ctx.sendExpenseClaimUpdate_(p).notificationKey,p.notificationKey);
  assert.equal(sent.length,1);
  assert.equal(sent[0][0],target);
- assert.ok(sent[0][1].includes('KPB 01/2027 diajukan ulang'));
+ assert.equal(sent[0][1],'[YG Finance] Pengajuan Ulang KPB 01/2027');
 });
+
+for(const revision of [false,true])for(const allocation of ['APRIL Dayun · Dana kegiatan','Saving Umum YG']){
+ test('KPB review '+allocation+' revision='+revision,()=>{
+  const ctx=vm.createContext({});
+  vm.runInContext(scripts,ctx);
+  const mail=ctx.kpbReviewText_({allocation,applicantName:'Mulyadi',purpose:'Pemetaan pasar'},revision,'KPB 01/2027',7347200,'actor',4,'test');
+  const source=allocation.split(' · ')[0];
+  assert.equal(mail.subject,'[YG Finance] Pengajuan '+(revision?'Ulang ':'')+'KPB 01/2027 – '+source);
+  assert.ok(mail.body.includes('Mulyadi sebesar Rp7.347.200 untuk Pemetaan pasar, yang dibebankan pada '+(source==='Saving Umum YG'?'':'anggaran proyek ')+source+'.'));
+  assert.match(mail.body,/Selesai diperiksa.*Direktur/);
+  assert.doesNotMatch(mail.body,/talangan|<table/i);
+ });
+}
