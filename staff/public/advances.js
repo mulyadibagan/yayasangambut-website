@@ -273,7 +273,7 @@ function render(){
  $('#pjum-items').replaceChildren();for(const row of current?.report?.items||[])addItem('#pjum-items',row,true);$('#pjum-form').elements.notes.value=current?.report?.notes||'';$('#pjum-form').elements.report_number.value=current?.report?.report_number||'';$('#pjum-form').elements.report_date.value=current?.report?.report_date||date();renderChecks();$('#evidence-reviewed').checked=false;
  $('#files').replaceChildren();for(const file of current?.files||[]){const d=el('div',undefined,{className:'file-row'}),a=el('a',file.filename,{href:api+'/'+current.id+'/files/'+file.id,target:'_blank',rel:'noopener'});d.append(a,el('small',({um:'Pengajuan UM',pjum:'Bukti PJUM',payment:'Bukti pencairan',settlement:'Bukti penyelesaian'}[file.purpose])+' · '+file.actor_email));$('#files').append(d);}if(current?.payload.emailIntake)archiveLink($('#files'),'Buka Excel UM dari email',current.payload.emailIntake.document);else if(!current?.files?.length)$('#files').append(el('p','Belum ada lampiran.'));
  archivePanel();
- $('#events').replaceChildren();const eventNames={created:'Draf dibuat',updated:'Draf diperbarui',submit:'UM diajukan',check:'UM diperiksa',approve:'UM disetujui',return:'UM dikembalikan',disburse:'Pencairan dicatat',report:'Draf PJUM disimpan',report_submit:'PJUM dilaporkan',report_check:'PJUM diperiksa',report_approve:'PJUM disetujui',report_return:'PJUM dikembalikan',settle:'Selisih diselesaikan',cancel:'Pengajuan dibatalkan',file_added:'Lampiran ditambahkan',receipt_review:'Kuitansi diperiksa pelapor'};
+ $('#events').replaceChildren();const eventNames={created:'Draf dibuat',updated:'Draf diperbarui',submit:'UM diajukan',check:'UM diperiksa',approve:'UM disetujui',return:'UM dikembalikan',disburse:'Pencairan dicatat',report:'Draf PJUM disimpan',report_submit:'PJUM dilaporkan',report_check:'PJUM diperiksa',report_approve:'PJUM disetujui',report_return:'PJUM dikembalikan',settle:'Selisih diselesaikan',cancel:'Pengajuan dibatalkan',file_added:'Lampiran ditambahkan',ocr_correction:'Koreksi OCR',receipt_review:'Kuitansi diperiksa pelapor'};
  for(const event of current?.events||[]){const p=el('div',eventNames[event.action]||event.action,{className:'event'});p.append(el('small',event.actor_email+' · '+new Date(event.created_at).toLocaleString('id-ID')));if(event.snapshot.note)p.append(el('p',event.snapshot.note));$('#events').append(p);}
  if(me.finance&&current?.status==='approved'&&!$('#payment-account')){
   const label=el('label','Rekening pencairan UM'),select=el('select',undefined,{id:'payment-account'});
@@ -825,6 +825,39 @@ function renderPairSummary(){
  const summary=el('div',undefined,{className:'pair-summary'});for(const [label,value] of [['UM dicairkan',money(current.total)],['Realisasi PJUM',money(report.total)],['Sisa / selisih',money(current.total-report.total)],['Tanggal laporan',report.report_date]]){const d=el('div',label);d.append(el('strong',value));summary.append(d);}box.append(summary);
  const compare=el('section',undefined,{className:'pjum-comparison'});compare.append(el('h3','Kesesuaian Excel dan kuitansi'));const results=checks?.rows||[],all=results.flatMap(r=>r.comparisons||[]);compare.append(el('strong',pjumReviewSummary(checks,report.items.length)));compare.append(el('p','Hasil pemindaian awal · '+all.filter(x=>x.status==='Cocok').length+' cocok · '+all.filter(x=>x.status==='Berbeda').length+' berbeda · '+all.filter(x=>x.status==='Belum terbaca').length+' belum terbaca (pemeriksaan per kolom)'));
  for(const r of results){const item=report.items[r.index],d=el('details');d.append(el('summary','Kuitansi '+r.receipt_no+' · '+(r.issues.length?'Belum lengkap':r.manual?.status==='needs_fix'?'Perlu diperbaiki':r.resolved?'Cocok · dikonfirmasi pelapor':r.warnings.length?'Perlu diperiksa':r.comparisons?.every(c=>c.status==='Cocok')?'Data cocok':'Perlu diperiksa')));const t=el('table'),h=el('tr');for(const label of ['Data','Excel PJUM','Terbaca pada kuitansi','Hasil'])h.append(el('th',label));t.append(h);for(const c of r.comparisons||[]){const tr=el('tr');for(const v of [c.label,c.field==='amount'?money(c.expected):c.expected,c.actual===null?'—':c.field==='amount'?money(c.actual):c.actual,c.status])tr.append(el('td',String(v??'—')));t.append(tr);}d.append(t);
+ {
+  const key=JSON.stringify([item.file_id,item.page,item.receipt_no,item.recipient,item.date,item.subtotal,item.description]);
+  const history=(current.events||[]).filter(e=>e.action==='ocr_correction'&&e.snapshot.key===key);
+  const labels={amount:'Nominal',date:'Tanggal',receipt_no:'Nomor kuitansi',recipient:'Penerima'};
+  const box=el('details');
+  box.append(el('summary','Koreksi OCR dan riwayat verifikasi · '+history.length));
+  for(const [field,label] of Object.entries(labels)){
+   const last=history.filter(e=>e.snapshot.field===field).at(-1);
+   if(!last)continue;
+   const v=last.snapshot.value,expected=field==='amount'?item.subtotal:item[field];
+   d.append(el('p',label+' hasil koreksi · '+(field==='amount'?money(v):v)+(String(v)===String(expected)?' · Sama dengan PJUM':' · Berbeda dari PJUM')));
+  }
+  for(const e of history){
+   const s=e.snapshot;
+   box.append(el('p',[e.created_at,e.actor_email,labels[s.field],'OCR asli '+(s.original??'—'),'Koreksi '+s.value,s.note].join(' · ')));
+  }
+  if(reportEditable()&&r.read){
+   const field=el('select',undefined,{ariaLabel:'Kolom koreksi'}),value=el('input',undefined,{placeholder:'Rupiah tanpa titik'}),note=el('textarea',undefined,{placeholder:'Alasan koreksi berdasarkan bukti asli'}),save=el('button','Simpan koreksi OCR',{type:'button',className:'secondary'});
+   for(const [v,label] of Object.entries(labels))field.append(el('option',label,{value:v}));
+   field.onchange=()=>{value.value='';value.type=field.value==='date'?'date':'text';value.placeholder=field.value==='amount'?'Rupiah tanpa titik':labels[field.value];};
+   save.onclick=()=>run(async()=>{
+    if(dirty)throw Error('Simpan perubahan draf terlebih dahulu.');
+    if(!value.value.trim()||!note.value.trim())throw Error('Isi nilai dan alasan koreksi.');
+    save.disabled=true;
+    try{
+     current=await request('/'+current.id+'/ocr_correction','POST',{version:current.version,index:r.index,key,field:field.value,value:value.value.trim(),note:note.value.trim()});
+     await reload();render();notice('Koreksi tersimpan. OCR asli dan nilai PJUM tetap.');
+    }finally{save.disabled=false;}
+   });
+   box.append(el('p','Koreksi dicatat terpisah dari hasil scan dan konfirmasi kuitansi.'),field,value,note,save);
+  }
+  if(history.length||reportEditable()&&r.read)d.append(box);
+ }
  if(r.result?.vendor_reference)d.append(el('p','Referensi vendor · '+r.result.vendor_reference+' (terpisah dari nomor urut PJUM)'));
  if(r.result?.currency&&r.result.currency!=='IDR')d.append(el('p','Nominal asli · '+(r.result.original_amount??'—')+' · Mata uang · '+r.result.currency+'. Periksa bukti kurs dan nilai rupiah sebelum menyetujui.'));
  if(r.result?.date_text)d.append(el('p','Tanggal pada bukti · '+r.result.date_text+(r.result.date_conflict?' · Periksa perbedaan tanggal':'')));
