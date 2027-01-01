@@ -26,3 +26,19 @@ test('KPB signatures cannot precede review or survive withdrawal',()=>{
  assert.equal(count('approved',{reviewed_at:'2026-12-31'}),1);
  assert.equal(count('approved',{approved_by:finance}),2);
 });
+
+import {checkPrimary} from '../src/excel-signatures.mjs';
+import {createHash} from 'node:crypto';
+test('main workbook keeps the same Drive identity, rejects conflicts and skips duplicates',()=>{
+ const hash=b=>createHash('sha256').update(b).digest('hex');
+ const out={fileId:'sheet',primaryName:'main.xlsx',base:Buffer.from('source'),bytes:Buffer.from('signed'),version:1};
+ for(const kind of ['KPB','PJUM']){
+  const meta={name:'main.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+   parents:['root'],appProperties:kind==='PJUM'?{ygAdvanceFile:'sheet',ygAdvanceRequest:'4'}:{ygClaim:'4',kind:'workbook'},
+   etag:'v1',sha256Checksum:hash(out.base)};
+  const check=extra=>checkPrimary({...meta,...extra},kind,4,out,'root');
+  assert.equal(check({}),true);
+  assert.equal(check({sha256Checksum:hash(out.bytes)}),false);
+  for(const change of [{etag:null},{sha256Checksum:'other'},{appProperties:{}},{parents:[]},{trashed:true}])assert.throws(()=>check(change));
+ }
+});
