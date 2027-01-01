@@ -58,7 +58,7 @@ export function placeSignatures(bytes,kind,stamps){
  }
  if(!used.length)return null;
  files[drawing]=strToU8(d);files[rels]=strToU8(r);
- return {bytes:zipSync(files,{level:6,mtime:new Date('2020-01-01T00:00:00Z')}),used};
+ return {bytes:zipSync(files,{level:6,mtime:new Date(2020,0,1)}),used};
 }
 
 const assets=new Map([director,finance,zam].map((email,i)=>[email,[["1NqmkpEVt1U2yuwfyPV9K1I_hRfzf6sEB","528cd27d8c07c5738097ed29ea43d2ab4ed3de1c2831dec0d97bd9e9269d601a","2026-11-22T09:12:20.259Z"],["1IKf9J2tf_mOUuae5UGnBmu0Q3YsyD0pw","c59a0ef5587b699010a9b3ff5843c718169bf2775e87e8934538da5ca96a34f8","2026-11-22T09:12:15.086Z"],["1ukNZitggZhz1oC7cDrrwoGQE4H-DiGFu","d17edd0e53b83ecb56c7fb745ceffc428bf633fd63c6df38070f69ea2fbd6678","2027-01-01T09:51:20.937Z"]][i]]));
@@ -102,7 +102,7 @@ export function verifiedStages(kind,row,events){
 }
 
 async function build(env,kind,id,selected,expected){
- let row,events=[],file,filename;
+ let row,events=[],file,filename,fileId;
  if(kind==='KPB'){
   row=await sql(env,'SELECT *, '+officialClaimSQL('yg_expense_claims')+' AS official FROM yg_expense_claims WHERE id=?',id).first();
   if(!row?.claim_number)return null;
@@ -120,6 +120,7 @@ async function build(env,kind,id,selected,expected){
   const submit=events.filter(x=>x.action==='report_submit').at(-1);
   const snapshot=JSON.parse(submit?.snapshot||'{}');
   if(!snapshot.pjumSheet||snapshot.sourceEmailId||selected&&snapshot.pjumSheet!==selected)return null;
+  fileId=snapshot.pjumSheet;
   file=await sql(env,"SELECT storage_key AS key FROM yg_advance_files WHERE id=? AND request_id=? AND purpose='pjum'",snapshot.pjumSheet,id).first();
   if(!file?.key?.startsWith('pjum-sheet/'))return null;
   filename=reportName(JSON.parse(row.report).report_number);
@@ -138,16 +139,27 @@ async function build(env,kind,id,selected,expected){
  const stamps=await Promise.all(stages.map(async s=>({...s,image:await staffImage(env,s.email,s.at)})));
  const result=placeSignatures(bytes,kind,stamps);
  if(!result)return null;
- return {...result,filename:filename.replace(/\.xlsx$/i,'_TTD_V'+stages.length+'.xlsx'),source:sha(raw),version:stages.length};
+ return {...result,fileId,primaryName:filename,base:bytes,stamps,revision:file.revisionId||"",filename:filename.replace(/\.xlsx$/i,'_TTD_V'+stages.length+'.xlsx'),source:sha(raw),version:stages.length};
 }
-export async function excelCopy(env,kind,id,selected){
+export async function excelCopy(env,kind,id,selected,primary=false){
  const result=await build(env,kind,id,selected);
+ if(primary&&result&&kind==='KPB'&&env.FINANCE_DRIVE_FOLDER_ID){
+  try{
+   const driveId=await claimDriveId(env,id,result,env.FINANCE_DRIVE_FOLDER_ID);
+   if(driveId){
+    const {access}=await driveAccess(env);
+    const meta=await readPrimary(access,driveId);
+    if(!checkPrimary(meta,kind,id,result,env.FINANCE_DRIVE_FOLDER_ID))
+     return new Response(null,{status:302,headers:{...privateHeaders,Location:'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(driveId)+'/edit'}});
+   }
+  }catch{/* Serve the authenticated current copy if Drive is unavailable or stale. */}
+ }
  return result?new Response(result.bytes,{headers:{...privateHeaders,'Content-Type':mime,'Content-Disposition':'attachment; filename="'+result.filename+'"'}}):null;
 }
 export async function saveSigned(env,kind,id,expected){
  if(!env.FINANCE_DRIVE_FOLDER_ID)return null;
  const out=await build(env,kind,id,null,expected);
- if(!out||!out.used.some(item=>item.role===0))return null;
+ if(!out||out.used.length!==out.version||!out.used.some(item=>item.role===0))return null;
  const root=env.FINANCE_DRIVE_FOLDER_ID;
  const {access,root:parent}=await driveAccess(env);
  await validFolder(access,root,parent);
@@ -178,7 +190,7 @@ export async function saveSigned(env,kind,id,expected){
   existing=await meta();
  }
  if(!existing||existing.trashed||existing.sha256Checksum!==saved.sha256||existing.appProperties?.ygSignature!==signature)throw Error('Arsip berbeda. Tidak ditimpa.');
- return saved.reserved;
+ return publishPrimary(env,kind,id,out,access,root,call);
 }
 
 // Only the two verified January submissions can be restored here. No finance mutation or notification.
@@ -200,8 +212,63 @@ export async function currentCopies(req,env,user){
   if(ids.length!==1)fail(409,'Periksa nomor dan pemilik PJUM.');
   try{
    const driveId=await saveSigned(env,kind,ids[0].id,expected);
-   note=driveId?'<p role="status">'+kind+' · Tersimpan. <a href="https://drive.google.com/open?id='+encodeURIComponent(driveId)+'">Buka Excel bertanda tangan</a></p>':'<p role="alert">Belum tersimpan. Periksa bukti pengajuan dan tanda tangan aktif.</p>';
+   note=driveId?'<p role="status">'+kind+' · Tersimpan. <a href="https://drive.google.com/open?id='+encodeURIComponent(driveId)+'">Buka Excel utama</a></p>':'<p role="alert">Belum tersimpan. Periksa bukti pengajuan dan tanda tangan aktif.</p>';
   }catch(e){console.warn('Verifikasi salinan Excel',kind,e.name);note='<p role="alert">Belum tersimpan. Verifikasi versi Excel, identitas atau akses Drive gagal.</p>';}
  }
- return new Response('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Arsip tanda tangan</title><link rel="stylesheet" href="/advances.css"><main><a href="/finance/advances/claims">Kembali ke KPB</a><h1>Arsip tanda tangan</h1><p>Salinan privat di Drive mengikuti tindakan yang telah tercatat. Berkas asli, status dan pembukuan tetap. Tidak mengirim email.</p>'+note+rows.map(([kind,number])=>'<form action="?signed=current&amp;kind='+kind+'" method="post"><button type="submit">Simpan salinan '+kind+' '+number+'</button></form>').join('')+'</main></html>',{headers:{...privateHeaders,'Content-Type':'text/html; charset=utf-8'}});
+ return new Response('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Arsip tanda tangan</title><link rel="stylesheet" href="/advances.css"><main><a href="/finance/advances/claims">Kembali ke KPB</a><h1>Arsip tanda tangan</h1><p>Excel utama di Drive mengikuti tindakan yang tercatat. Versi sebelumnya disimpan terpisah. Status dan pembukuan tetap. Tidak mengirim email.</p>'+note+rows.map(([kind,number])=>'<form action="?signed=current&amp;kind='+kind+'" method="post"><button type="submit">Sinkronkan Excel '+kind+' '+number+'</button></form>').join('')+'</main></html>',{headers:{...privateHeaders,'Content-Type':'text/html; charset=utf-8'}});
 }
+
+export function checkPrimary(meta,kind,id,out,root){
+ const tags=meta?.appProperties;
+ const linked=kind==='KPB'?tags?.ygClaim===String(id)&&tags?.kind==='workbook':
+  tags?.ygAdvanceRequest===String(id)&&tags?.ygAdvanceFile===out.fileId;
+ if(!linked||meta.trashed||meta.mimeType!==mime||(meta.name!==out.primaryName&&!(kind==='PJUM'&&meta.name===out.primaryName.replace(/\.xlsx$/,'_revisi-'+out.fileId.slice(0,8)+'.xlsx')))||!meta.parents?.includes(root))throw Error('Identitas Excel utama berbeda.');
+ if(meta.sha256Checksum===sha(out.bytes))return false;
+ if(!meta.etag)throw Error('Versi Drive belum tersedia.');
+ if(meta.sha256Checksum===sha(out.base))return true;
+ for(let i=1;i<out.version;i++){
+  const prior=placeSignatures(out.base,kind,out.stamps.slice(0,i));
+  if(prior&&meta.sha256Checksum===sha(prior.bytes))return true;
+ }
+ throw Error('Excel utama telah berubah. Periksa revisi Drive.');
+}
+
+async function publishPrimary(env,kind,id,out,access,root,call){
+ let driveId;
+ if(kind==='KPB'){
+  driveId=await claimDriveId(env,id,out,root);
+ }else{
+  const lookup=()=>sql(env,"SELECT drive_id FROM yg_advance_drive WHERE request_id=? AND file_id=? AND status='archived' AND root_id=?",id,out.fileId,root).first();
+  driveId=(await lookup())?.drive_id;
+  if(!driveId){
+   const file=await sql(env,'SELECT * FROM yg_advance_files WHERE id=? AND request_id=?',out.fileId,id).first();
+   if(file){const {archiveAdvanceFile}=await import('./advance-drive.mjs');await archiveAdvanceFile(env,file);}
+   driveId=(await lookup())?.drive_id;
+  }
+ }
+ if(!driveId)throw Error('Arsip utama belum tersedia.');
+ const path='/drive/v3/files/'+encodeURIComponent(driveId);
+ const read=()=>readPrimary(access,driveId);
+ const meta=await read();
+ const patch=checkPrimary(meta,kind,id,out,root);
+ if(patch){
+  const current=await build(env,kind,id,null);
+  if(!current||current.source!==out.source||current.fileId!==out.fileId||current.revision!==out.revision||sha(current.bytes)!==sha(out.bytes))throw Error('Tahap berubah.');
+  await call('/upload'+path+'?uploadType=media&supportsAllDrives=true&fields=id',{method:'PATCH',headers:{'If-Match':meta.etag,'Content-Type':mime},body:out.bytes});
+  if(checkPrimary(await read(),kind,id,out,root))throw Error('Versi baru belum terverifikasi.');
+ }
+ const digest=createHash('md5').update(out.bytes).digest('hex');
+ await env.MEDIA.put('document-private/main-versions/'+driveId+'/'+digest,JSON.stringify({source:out.source,version:out.version,hash:sha(out.bytes)}));
+ return driveId;
+}
+
+async function claimDriveId(env,id,out,root){
+  const state=JSON.parse((await sql(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?','kpb_drive_v1:'+id).first())?.setting_value||'{}');
+  if(state.root===root&&state.done&&(state.revisionId||'')===out.revision)return state.ids?.[0];
+}
+async function readPrimary(access,driveId){
+ const path='/drive/v3/files/'+encodeURIComponent(driveId);
+  const r=await fetch('https://www.googleapis.com'+path+'?supportsAllDrives=true&fields=id,name,trashed,mimeType,parents,appProperties,sha256Checksum',{headers:{Authorization:'Bearer '+access}});
+  if(!r.ok)throw Error('Excel utama belum dapat diperiksa.');
+  return {...await r.json(),etag:r.headers.get('etag')};
+ };
