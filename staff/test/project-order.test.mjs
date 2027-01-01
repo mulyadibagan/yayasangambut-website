@@ -28,3 +28,16 @@ test('preserve unclosed projects and distinguish transfers from closure',()=>{
  assert.equal(projectKey('__APRIL'),'APRIL');
  assert.equal(projectKey('AK_CORE_2025'),'CORE25');
 });
+
+test('confirmed SPM25 and BPDPKS closures remain visible and never mask outstanding funds',()=>{
+ for(const key of ['SPM25','BPDPKS']){
+  const p=Object.freeze({key,balance:0});
+  assert.equal(isProjectClosed(p),true);
+  for(const override of [{balance:1},{balance:-1},{closed:false},{status:'active'},{fundAdvance:1},{funds:{advance:1}},{fundingPosition:{outstanding:1}}])
+   assert.equal(isProjectClosed({...p,...override}),false);
+ }
+ const rows=['SPM25','BPDPKS','SPMCLS','CORE26','PENABULU','APRIL','JPIK-GCI-2027'].map(key=>({key,balance:0}));
+ const ordered=activeProjectsFirst(rows,'2027-01-01');
+ assert.equal(ordered.filter(p=>!isProjectClosed(p)).length,5);
+ assert.deepEqual(ordered.slice(-2).map(p=>p.key),['SPM25','BPDPKS']);
+});
