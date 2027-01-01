@@ -3,8 +3,10 @@ import {canonicalStaffName} from './payroll-identity.mjs';
 import {payrollReport} from './payroll-data.mjs';
 import {dayunFunds} from './fund-advance.mjs';
 import {reconcileApril} from './april-reconciliation.mjs';
-import {officialAdvanceNumber,lastOriginalAdvanceSequence} from './finance-integration.mjs';
+import {financeProject,officialAdvanceNumber,lastOriginalAdvanceSequence} from './finance-integration.mjs';
 import {aprilCash, aprilFunding} from '../finance-ui/april-cash-policy.js';
+import {projectRefunds,aprilPostedCash} from './pku-refunds.mjs';
+import {statementKey,pkuEntries} from './pku-ledger.mjs';
 import {historyKey} from './finance-bank-import.mjs';
 import {loadBudget} from './project-budget.mjs';
 import {loadAprilClaim} from './april-activity-claims.mjs';
@@ -190,12 +192,11 @@ export async function aprilProjectCashRoute(req, env, user) {
     loadBudget(env)
   ]);
   if (!register) fail(503,'Register kas proyek belum tersedia.');
-  const history=JSON.parse(register.setting_value);
-  const funds=dayunFunds(history);
+  const baseHistory=JSON.parse(register.setting_value);
   const claim = await loadAprilClaim(env,budget);
   const claimed = claim?.items.reduce((sum,row)=>sum+row.amount,0)??0;
   const [requests,kpb,postings,cheque]=await env.DB.batch([
-    env.DB.prepare(`SELECT id,seq,created_at,paid_date,payment_reference,status,total,actual,payload,report FROM yg_advance_requests
+    env.DB.prepare(`SELECT id,seq,created_at,paid_date,payment_reference,status,total,actual,payload,report,settlement_reference FROM yg_advance_requests
       WHERE json_extract(payload,'$.project_id')='APRIL' ORDER BY seq`),
     env.DB.prepare(`SELECT id,attachments,payment_date,claim_number,allocation,title,status,amount,expense_reference,applicant_email,payment_reference
       FROM yg_expense_claims WHERE upper(allocation||' '||title) LIKE '%APRIL%' OR upper(allocation||' '||title) LIKE '%APRDYN%'`),
@@ -213,7 +214,14 @@ export async function aprilProjectCashRoute(req, env, user) {
     return {allocations:p.allocations,report:r.report,id:r.id,activity:p.activity||'Kegiatan APRIL Dayun',date:r.paid_date,ref:r.payment_reference,number: number||'UM '+r.seq,status:r.status,total:r.total,actual:r.actual,
       service:/jasa tim|APRIL-JASA-UM/i.test(p.activity+' '+(p.items||[]).map(x=>x.activity_code).join(' '))};
   });
-  const claims=kpb.results.filter(c=>/\b(?:APRIL[\s_-]*(?:group|dayun)|APRDYN|YG-APRDYN|dayun[\s_-]*APRIL)\b/i.test(c.allocation+' '+c.title)||/^APRIL$/i.test(c.allocation.trim()));
+  const claims=kpb.results.filter(c=>financeProject(c.allocation?.split('·')[0].trim())==='APRIL');
+  const entries=await pkuEntries(env);
+  const statement=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(statementKey).first();
+  const pku=JSON.parse(statement?.setting_value||'{}').rows||[];
+  const activityIds=new Set(advances.filter(a=>!a.service).map(a=>a.id));
+  const returns=await projectRefunds(env,pku,entries,baseHistory.rows,requests.results,a=>activityIds.has(a.id));
+  const history=await aprilPostedCash(env,baseHistory,pku,entries);
+  const funds=dayunFunds(history);
   const refunds=new Map(postings.results.filter(p=>p.bankId).map(p=>[p.bankId,p.amount]));
   const {claimLines,settled,groups,rows,um,reported,due,paid,estimate,projected,warnings}=reconcileApril(history,advances,claims,refunds,claimed,(cheque?.results??[]).map(r=>JSON.parse(r.setting_value)));
   if(new URL(req.url).searchParams.get('view')==='summary'){
@@ -230,7 +238,7 @@ export async function aprilProjectCashRoute(req, env, user) {
     const service={funds:groups.services,draft:serviceTotal(['pjum_draft','pjum_returned']),reported:serviceTotal(['pjum_submitted','pjum_checked','settlement','closed']),saving,...(distribution?{distribution}:{})};
     const expenses=um.flatMap(dayunExpenseLines).concat(claimLines);
     if(financeDashboardAccess(user))await aprilDetails(env,expenses,claims,um,settled);
-    return Response.json({expenses,service,activityFunds:groups.activities,settled,openActivities:um.filter(a=>!a.service&&['disbursed','pjum_draft','pjum_returned'].includes(a.status)).reduce((n,a)=>n+a.total,0),reported,due,paid,estimate,projected,warnings,
+    return Response.json({expenses,service,returns,activityFunds:groups.activities,settled,openActivities:um.filter(a=>!a.service&&['disbursed','pjum_draft','pjum_returned'].includes(a.status)).reduce((n,a)=>n+a.total,0),reported,due,paid,estimate,projected:projected===null?null:projected+returns.waiting,warnings,
       refunds:rows.filter(r=>r.kind==='refund'&&r.id).map(r=>[r.id,r.credit])},
       {headers:{'Cache-Control':'private, no-store'}});
   }
@@ -269,7 +277,8 @@ export async function aprilProjectCashRoute(req, env, user) {
   };
   const table=(cols,data)=>`<table><thead><tr>${cols.map(c=>'<th scope="col">'+c+'</th>').join('')}</tr></thead>
     <tbody>${data.map(row=>'<tr>'+row.map((v,i)=>'<td data-label="'+cols[i]+'">'+v+'</td>').join('')+'</tr>').join('')}</tbody></table>`;
-  const projection=projected===null?'Perlu verifikasi':projected<0?'Kurang '+money(-projected):money(projected);
+  const forecast=projected===null?null:projected+returns.waiting;
+  const projection=forecast===null?'Perlu verifikasi':forecast<0?'Kurang '+money(-forecast):money(forecast);
   return new Response(`<!doctype html><html lang="id"><head><meta charset="utf-8">
     <meta http-equiv="refresh" content="120"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Kas Proyek APRIL Dayun · YG Finance</title><link rel="stylesheet" href="/advances.css">
@@ -295,7 +304,7 @@ export async function aprilProjectCashRoute(req, env, user) {
     <p>Saldo proyek tetap mengikuti bank. Penerimaan pada dana yang defisit mengembalikan talangan secara otomatis.</p>
     ${funds.review?'<p role="alert">Periksa mutasi yang belum terklasifikasi.</p>':''}
     <div class="forecast"><h2>${estimate?'Simulasi klaim kegiatan':'Proyeksi kegiatan setelah KPB'}</h2>
-    <strong>${projection}</strong><p>Dana jasa tetap terpisah.</p></div></section></div>
+    <strong>${projection}</strong><p>Pengembalian UM menunggu pembukuan ${money(returns.waiting)} · Potensi dari draf ${money(returns.draft)} (di luar proyeksi)</p><p>Dana jasa tetap terpisah.</p></div></section></div>
     <h2 id="laporan">Pelaporan dan penggantian biaya</h2>
     <div class="grid metrics">
     <article class="panel"><h3>UM belum dilaporkan</h3><strong>${money(sum(open,a=>a.total))}</strong><p>${open.length} UM termasuk draf dan revisi</p></article>
