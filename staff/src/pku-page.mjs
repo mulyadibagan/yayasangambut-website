@@ -103,7 +103,7 @@ export async function pkuPage(req,env,user,owner){
     COALESCE((SELECT setting_value FROM finance_settings WHERE setting_key=?),'')=? AND
     (SELECT setting_value FROM finance_settings WHERE setting_key=?)=?${guard}
     ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value`,
-    statementKey,JSON.stringify(state),statementKey,raw||'',historyKey,history)];
+    statementKey,JSON.stringify(state),statementKey,raw||'',historyKey,history,...args)];
   if(entry)ops.push(q('INSERT INTO finance_settings(setting_key,setting_value) SELECT ?,? WHERE changes()=1',
     'journal_bank_posting:'+(entry.bankId||entry.source),JSON.stringify(entry)));
   if(refund){
