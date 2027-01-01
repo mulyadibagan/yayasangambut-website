@@ -18,7 +18,9 @@ export function compactFinanceDashboard(source){
  for(const [name,title]of [['project-review','Posisi dana per proyek'],['recent-finance','Aktivitas keuangan terbaru']]){
   source=replaceSummarySection(source,name,section=>'<details className="yg-summary-details"><summary>'+title+'</summary>'+section+'</details>');
  }
- const statement="import FinanceReportingSummary from './finance-reporting-summary';\n";
+ // The original switch controls historical snapshots only. Keep its dates intact.
+ source=source.replace(/<(div|nav)\b[^>]*className=["']year-switch["'][^>]*>/,tag=>tag+'<CurrentFinancePeriod />');
+ const statement="import {CurrentFinancePeriod} from './finance-reporting-summary';\nimport FinanceReportingSummary from './finance-reporting-summary';\n";
  source=/^\s*['"]use client['"];?/.test(source)?source.replace(/^(\s*['"]use client['"];?)/,'$1\n'+statement):statement+source;
  return source+'\n/* paired-summary-v1 */\n';
 }
