@@ -265,7 +265,7 @@ async function publishPrimary(env,kind,id,out,access,root,call){
  if(patch){
   const current=await build(env,kind,id,null);
   if(!current||current.source!==out.source||current.fileId!==out.fileId||current.revision!==out.revision||sha(current.bytes)!==sha(out.bytes))throw Error('Tahap berubah.');
-  await call('/upload'+path+'?uploadType=media&supportsAllDrives=true&fields=id',{method:'PATCH',headers:{'If-Match':meta.etag,'Content-Type':mime},body:out.bytes});
+  await call('/upload'+(meta.useV2?path.replace('/v3/','/v2/'):path)+'?uploadType=media&supportsAllDrives=true&fields=id',{method:'PATCH',headers:{'If-Match':meta.etag,'Content-Type':mime},body:out.bytes});
   if(checkPrimary(await read(),kind,id,out,root))throw Error('Versi baru belum terverifikasi.');
  }
  const digest=createHash('md5').update(out.bytes).digest('hex');
@@ -279,7 +279,13 @@ async function claimDriveId(env,id,out,root){
 }
 async function readPrimary(access,driveId){
  const path='/drive/v3/files/'+encodeURIComponent(driveId);
-  const r=await fetch('https://www.googleapis.com'+path+'?supportsAllDrives=true&fields=id,name,trashed,mimeType,parents,appProperties,sha256Checksum',{headers:{Authorization:'Bearer '+access}});
+  const r=await fetch('https://www.googleapis.com'+path+'?supportsAllDrives=true&fields=id,name,trashed,mimeType,parents,appProperties,version,sha256Checksum',{headers:{Authorization:'Bearer '+access}});
   if(!r.ok)throw Error('Excel utama belum dapat diperiksa.');
-  return {...await r.json(),etag:r.headers.get('etag')};
+  const meta=await r.json();
+  const etag=r.headers.get('etag');
+  if(etag||!meta.version)return {...meta,etag};
+  // Drive v3 may omit ETag. Bind the v2 validator to the same file and monotonic version.
+  const v2=await google(access,'/drive/v2/files/'+encodeURIComponent(driveId)+'?supportsAllDrives=true&fields=id,version,etag');
+  if(v2.id!==meta.id||String(v2.version)!==String(meta.version)||!v2.etag)throw Error('Versi Drive berubah. Muat ulang.');
+  return {...meta,etag:v2.etag,useV2:true};
  };
