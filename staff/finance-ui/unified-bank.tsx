@@ -43,6 +43,7 @@ export default function UnifiedBank(){
  const [detail,expand]=useState('');
  const [year,setYear]=useState(''),[month,setMonth]=useState('');
  useEffect(()=>{
+  const requestedYear=new URLSearchParams(location.search).get('year');if(requestedYear&&/^20\d{2}$/.test(requestedYear))calendar(requestedYear,'');
   const readTab=()=>{const k=new URLSearchParams(location.search).get('rekening');choose(k&&Object.prototype.hasOwnProperty.call(names,k)?k:'ALL')};
   readTab();window.addEventListener('popstate',readTab);return ()=>window.removeEventListener('popstate',readTab);
  },[]);
@@ -126,7 +127,7 @@ export default function UnifiedBank(){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.map(l=>l.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='Mandiri-'+tab+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
  }
  const reset=()=>{setProof('');from('');to('');setMonth('');setYear('');check('');pick('');type('');search('');expand('')};
- const years=Array.from(new Set(base.map(r=>r.date.slice(0,4)))).sort().reverse();
+ const years=Array.from(new Set([new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',year:'numeric'}).format(new Date()),...base.map(r=>r.date.slice(0,4))])).sort().reverse();
  function calendar(y:string,m:string){
   setYear(y);setMonth(m);expand('');
   from(y?y+'-'+(m||'01')+'-01':'');
