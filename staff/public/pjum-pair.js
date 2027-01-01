@@ -1,6 +1,6 @@
 // The normal workflow needs exactly the workbook and the receipt bundle.
 // Saving a draft and reading evidence never submit or approve the PJUM.
-export async function processPjumPair({classify,excel,receipts,refund,selected,preview,resolve,upload,save,scan,background,progress=()=>{}}){
+export async function processPjumPair({indexPDF,classify,excel,receipts,refund,selected,preview,resolve,upload,save,scan,background,progress=()=>{}}){
  if(!excel||!receipts)throw Error('Pilih Excel PJUM dan PDF kuitansi terlebih dahulu.');
  if(!/\.xlsx$/i.test(excel.name)||!/\.pdf$/i.test(receipts.name))throw Error('Gunakan Excel (.xlsx) dan PDF kuitansi.');
  if(excel.size>5*1024*1024||receipts.size>5*1024*1024)throw Error('Setiap berkas maksimal 5 MB.');
@@ -18,6 +18,10 @@ export async function processPjumPair({classify,excel,receipts,refund,selected,p
  if(!proof)throw Error('PDF kuitansi belum tersimpan. Coba proses kembali.');
  let pages=parsed.items.map((_,i)=>i+1),links=[];
  if(classify&&proof.pages>pages.length&&proof.pages<=100){
+  let printed=null;
+  if(indexPDF){try{printed=mapBundle(await indexPDF(row,proof),parsed,row.number,proof.pages);}catch{}}
+  if(printed){pages=printed.pages;links=printed.links;progress('Nomor bukti dan halaman cocok dengan indeks PDF.');}
+  else {
   const kinds=[];
   for(let offset=0;offset<proof.pages;offset+=3){
    progress('Memilah kuitansi dan SPK halaman '+(offset+1)+'–'+Math.min(offset+3,proof.pages)+' dari '+proof.pages);
@@ -28,6 +32,7 @@ export async function processPjumPair({classify,excel,receipts,refund,selected,p
   }
   const mapping=kinds.length===proof.pages&&mapReceipts(kinds,parsed.items);
   if(mapping){pages=mapping.pages;links=mapping.links;}
+  }
  }
  if(!proof.pages||proof.pages!==pages.length+links.length)throw Error('Jumlah halaman PDF berbeda dari rincian Excel. Berkas sudah tersimpan; periksa pemetaan kuitansi pada rincian.');
  const report={items:parsed.items.map((i,n)=>({...i,file_id:proof.id,page:pages[n]})),report_date:row.report?.report_date||parsed.report_date||new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),report_number:parsed.report_number,notes:[row.report?.notes,...links].filter(Boolean).join('\n')};
@@ -49,4 +54,22 @@ export function mapReceipts(kinds,items){
   links.push('SPK hlm. '+(index+1)+' untuk kuitansi '+items[pages.length-1].receipt_no);
  }
  return pages.length===items.length?{pages,links}:null;
+}
+
+export function mapBundle(index,parsed,um,count){
+ const norm=s=>String(s||"").replace(/\s/g,"").toUpperCase();
+ if(!index||!um||!parsed.report_number||norm(index.pj)!==norm(parsed.report_number)||norm(index.um)!==norm(um)||index.labels?.length!==count)return null;
+ const pages=[],links=[],seen=new Set();
+ let last=null,attendance=false;
+ for(const [i,label] of index.labels.entries()){
+  if(label===null){
+   if(pages.length!==parsed.items.length)return null;
+   attendance=true;links.push('Daftar hadir hlm. '+(i+1));continue;
+  }
+  if(attendance||!Number.isInteger(label)||label<=0)return null;
+  if(last===label){links.push('Lanjutan bukti '+label+' hlm. '+(i+1));continue;}
+  if(seen.has(label)||Number(parsed.items[pages.length]?.receipt_no)!==label)return null;
+  seen.add(label);pages.push(i+1);last=label;
+ }
+ return pages.length===parsed.items.length?{pages,links}:null;
 }
