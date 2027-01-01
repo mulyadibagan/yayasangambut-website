@@ -12,7 +12,7 @@ test('APRIL cards and transaction references fit phone and desktop widths',()=>{
  const budget={activities:[],periodStart:'2026-10-01',periodEnd:'2026-12-31',periodTotal:178525000};
  const um={seq:1,created_at:'2026-11-22',paid_date:'2026-11-25',total:27200000,status:'disbursed',payload:JSON.stringify({project_id:'APRIL',activity:'Penguatan kelembagaan dan pengembangan local champions <contoh>'})};
  const claim={claim_number:2,status:'submitted',amount:27334000,allocation:'APRIL Dayun',title:'Kegiatan'};
- const db={prepare:sql=>({bind:()=>({first:()=>sql.includes("yg_project_budgets")?{payload:JSON.stringify(budget)}:sql.includes("yg_april_activity_claims")?{payload:JSON.stringify({items:[{code:"1",amount:27334000}]})}:{setting_value:JSON.stringify(history)}})}),batch:()=>[{results:[um]},{results:[claim]},{results:[]}]};
+ const db={prepare:sql=>({all:()=>{assert.match(sql,/journal_bank_posting/);return {results:[]}},bind:key=>({first:()=>key==='pku_statement_v1'?{setting_value:JSON.stringify({rows:[]})}:sql.includes("yg_project_budgets")?{payload:JSON.stringify(budget)}:sql.includes("yg_april_activity_claims")?{payload:JSON.stringify({items:[{code:"1",amount:27334000}]})}:{setting_value:JSON.stringify(history)}})}),batch:()=>[{results:[um]},{results:[claim]},{results:[]}]};
  return check(db);
 });
 async function check(db){
