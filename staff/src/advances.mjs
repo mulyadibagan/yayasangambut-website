@@ -714,6 +714,24 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
    fields:r.comparisons.map(c=>({label:c.label,status:c.status,...(c.status==='Berbeda'?{actual:c.actual,expected:c.expected}:{})}))
   }))});
  }
+ if(action==='ocr_correction'&&req.method==='POST'){
+  if(!own(u,row)||!['pjum_draft','pjum_returned'].includes(row.status))fail(403,'Koreksi hanya untuk pelapor pada draf PJUM.');
+  const data=await detail(env,row),{index,field}=body,item=data.report?.items?.[index],check=data.checks?.rows?.[index];
+  if(!Number.isInteger(index)||!item?.file_id||!check?.read||body.key!==receiptReviewKey(item))fail(409,'Periksa bukti dan muat ulang hasil pemindaian.');
+  if(!['amount','date','recipient','receipt_no'].includes(field))fail(400,'Kolom tidak valid.');
+  const note=string(body.note||'',1000,true),key=receiptReviewKey(item);
+  let value=string(body.value||'',200,true);
+  if(field==='amount'){
+   if(!/^[1-9][0-9]{0,14}$/.test(value))fail(400,'Masukkan rupiah tanpa tanda pemisah.');
+   value=Number(value);
+  }
+  if(field==='date')date(value);
+  const previous=data.events.filter(e=>e.action==='ocr_correction'&&e.snapshot.key===key&&e.snapshot.field===field).at(-1);
+  const original=check.result?.[field]??null;
+  if(String(previous?.snapshot.value??original??'')===String(value))fail(409,'Nilai sudah sama.');
+  const snapshot={key,index,field,original,value,note,page:item.page,receipt_no:item.receipt_no};
+  return json(await detail(env,await mutate(env,row,u,'ocr_correction',{report:row.report},snapshot)));
+ }
  if(action==='receipt_review'&&req.method==='POST'){
   if(!own(u,row)||!['pjum_draft','pjum_returned'].includes(row.status))fail(403,'Hanya pelapor dapat mengonfirmasi kuitansi pada draf PJUM.');
   const data=await detail(env,row),report=data.report,index=body.index,check=data.checks?.rows[index];
