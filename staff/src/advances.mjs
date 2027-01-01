@@ -720,6 +720,18 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   return json(await detail(env,await read(env,id)));
  }
  if(req.method!=='POST'&&req.method!=='PUT')fail(405,'Metode tidak didukung.');
+ if(action==='report_sign'&&req.method==='POST'){
+  if(!advanceFinance(u)&&!director(u))fail(403,'Akses arsip terbatas.');
+  const count={pjum_checked:2,settlement:3,closed:3}[row.status];
+  if(!count||!row.report)fail(409,'PJUM belum diperiksa.');
+  try{
+   const {refreshReport}=await import('./excel-signatures.mjs');
+   await refreshReport(env,id,count);
+  }catch(e){
+   fail(409,/^(Tahap tanda|Excel utama|Versi Drive|Identitas Excel|Arsip utama|Peran tidak|Nama penanda|Gambar tanda|Tanda tangan privat|Kolom tanda|Versi baru)/.test(e.message)?e.message:'Gagal memverifikasi Excel PJUM di Drive.');
+  }
+  return json(await detail(env,await read(env,id)));
+ }
  if(action==='drive'&&req.method==='POST'){if(id===dayunRequestId)await syncDayunReview(env,row);await syncAdvanceDrive(env,id);return json(await detail(env,row));}
  if(action==='receipt_job'&&req.method==='POST')return json(await receiptJob(env,row,u,await input(req),ctx));
  const body=await input(req);if(body.version!==row.version)fail(409,'Pengajuan berubah. Muat ulang.');
@@ -931,7 +943,10 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
  }
  let updated=await mutate(env,row,u,action,changes,{...snapshot,note:changes.note||''},allocation);
  if(ctx&&['report_submit','report_check','report_approve'].includes(action)&&env.FINANCE_DRIVE_FOLDER_ID)
-  ctx.waitUntil(syncAdvanceDrive(env,id).then(()=>import('./excel-signatures.mjs')).then(m=>m.saveSigned(env,'PJUM',id)).catch(()=>console.warn('Periksa arsip TTD PJUM',id)));
+  ctx.waitUntil(syncAdvanceDrive(env,id).then(()=>import('./excel-signatures.mjs')).then(async m=>{
+   if(action!=='report_submit')await m.refreshReport(env,id,action==='report_check'?2:3);
+   return m.saveSigned(env,'PJUM',id);
+  }).catch(()=>console.warn('Periksa arsip TTD PJUM',id)));
  if(action==='report_submit'&&ctx&&!env.FINANCE_DRIVE_FOLDER_ID)ctx.waitUntil(syncAdvanceDrive(env,id).catch(()=>console.warn('Retry arsip PJUM',id)));
  if(ctx&&((action==='submit'&&snapshot.archiveUm)||['check','approve'].includes(action)))ctx.waitUntil(syncOfficialUm(env,id).catch(()=>console.warn('Retry arsip UM',id)));
  if(action==='report_approve'&&updated.status==='settlement'){

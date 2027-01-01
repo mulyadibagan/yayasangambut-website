@@ -156,6 +156,17 @@ export async function excelCopy(env,kind,id,selected,primary=false){
  }
  return result?new Response(result.bytes,{headers:{...privateHeaders,'Content-Type':mime,'Content-Disposition':'attachment; filename="'+result.filename+'"'}}):null;
 }
+// Publish against the existing workbook with identity, revision and stage checks.
+// A separate Drive copy must not block the primary after review or approval.
+export async function refreshReport(env,id,required){
+ const out=await build(env,'PJUM',id,null);
+ if(!out||out.version!==required||out.used.length!==required||out.used.some((v,i)=>v.role!==i))
+  throw Error('Tahap tanda tangan belum lengkap.');
+ const {access,root:parent}=await driveAccess(env);
+ const root=env.FINANCE_DRIVE_FOLDER_ID;
+ await validFolder(access,root,parent);
+ return publishPrimary(env,'PJUM',id,out,access,root,(p,opts)=>google(access,p,opts));
+}
 export async function saveSigned(env,kind,id,expected){
  if(!env.FINANCE_DRIVE_FOLDER_ID)return null;
  const out=await build(env,kind,id,null,expected);

@@ -1596,7 +1596,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
    if(!line)return false;
    if(entry.stage===umStage)return true;
    if(entry.stage==='Realisasi PJUM')return entry.amount===line.amount&&entry.reports?.length===1&&entry.reports[0].id===line.reports[0].id;
-   return entry.stage==='Setoran kembali terverifikasi'&&postedCash.some(e=>line.relatedMovements.includes(bankIdentity(e.bankId))&&e.debit==='1102 · Bank'&&e.credit==='117 · Uang muka kegiatan'&&e.amount===entry.amount);
+   return entry.stage==='Setoran kembali terverifikasi'&&postedCash.some(e=>((e.kind==='pku-refund'&&e.workflowId===entry.requestId&&e.debit.startsWith('1102.02 '))||(line.relatedMovements.includes(bankIdentity(e.bankId))&&e.debit==='1102 · Bank'))&&e.credit==='117 · Uang muka kegiatan'&&e.amount===entry.amount);
   };
   const draftIds = new Set(postedCash.filter(entry=>entry.stage===umStage).map(entry=>entry.requestId));
   const bankRaw = await repaymentSetting(env,staffBankKey);

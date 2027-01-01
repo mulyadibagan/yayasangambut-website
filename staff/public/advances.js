@@ -303,8 +303,13 @@ function permissions(){
   rename.onclick=()=>{if($('#title-correction'))return;const box=el('div',undefined,{id:'title-correction'}),label=el('label','Nama kegiatan sesuai ToR'),input=el('input',undefined,{type:'text',maxLength:500,ariaLabel:'Nama kegiatan sesuai ToR'}),save=el('button','Simpan nama kegiatan',{type:'button'});input.value=current.payload.activity;label.append(input);save.onclick=()=>run(async()=>{current=await request('/'+current.id+'/title','POST',{version:current.version,activity:input.value});await reload();render();notice('Nama kegiatan diperbarui. Anggaran dan tahap pemeriksaan tetap.');});box.append(label,save);$('#actions').append(box);input.focus();};$('#actions').append(rename);
  }
  if(own()&&s==='submitted')$('#actions').append(el('a','Buka draf email ke Finance',{href:umReviewDraft(current),target:'_blank',rel:'noopener',className:'secondary'}));
+ if(current?.report&&(me.finance||me.director)&&['pjum_checked','settlement','closed'].includes(s)){
+  const sync=el('button','Sinkronkan tanda tangan Excel PJUM',{type:'button',className:'secondary'});
+  sync.onclick=()=>run(async()=>{current=await request('/'+current.id+'/report_sign','POST',{});render();notice('Tanda tangan PJUM terverifikasi di Excel Drive.');});
+  $('#actions').append(sync);
+ }
  if(current?.id==='23763bf4-7376-4219-87fd-b783fe1858a1'&&(me.finance||me.director)&&!['draft','submitted'].includes(s)){
-  const sync=el('button','Sinkronkan tanda tangan Excel',{type:'button',className:'secondary'});
+  const sync=el('button','Sinkronkan tanda tangan Excel UM',{type:'button',className:'secondary'});
   sync.onclick=()=>run(async()=>{current=await request('/'+current.id+'/drive','POST',{});render();notice('Tanda tangan Excel sudah disinkronkan.');});
   $('#actions').append(sync);
  }
