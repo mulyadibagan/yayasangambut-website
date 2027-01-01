@@ -43,7 +43,7 @@ export function advanceExcel(template,request,signatures={}){
   const [account,domain]=e.actor_email.split('@');
   return [label,account,'@'+domain,time+' WIB · v'+e.version];
  };
- const stamps=[stamp(submitted,signatures.applicant,'Ditandatangani secara elektronik oleh'),stamp(checked,null,'Diperiksa secara elektronik'),stamp(approved,signatures.approver,'Disetujui secara elektronik')];
+ const stamps=[stamp(submitted,signatures.applicant,'Ditandatangani secara elektronik oleh'),stamp(checked,signatures.reviewer,'Diperiksa secara elektronik'),stamp(approved,signatures.approver,'Disetujui secara elektronik')];
  for(let i=0;i<4;i++){
   const r=n+i+1;
   row(r,['B','C','E'].map((col,j)=>cell(col+r,stamps[j][i]||'',19)),32);
@@ -59,7 +59,7 @@ export function advanceExcel(template,request,signatures={}){
  n++;row(n,[cell('B'+n,'Dokumen pengajuan uang muka Yayasan Gambut.',19)],30);merges.push('B'+n+':J'+n);
  let sheet=strFromU8(files['xl/worksheets/sheet1.xml']).replace('<sheetData></sheetData>','<sheetData>'+rows.join('')+'</sheetData><mergeCells count="'+merges.length+'">'+merges.map(ref=>'<mergeCell ref="'+ref+'"/>').join('')+'</mergeCells>');
  files['xl/worksheets/sheet1.xml']=strToU8(sheet);files['xl/workbook.xml']=strToU8(strFromU8(files['xl/workbook.xml']).replace('PUM!$A$1:$J$43','PUM!$A$1:$J$'+n));
- const images=[...(signed&&signatures.applicant?[{bytes:signatures.applicant,col:1,row:signatureRow}]:[]),...(approved&&signatures.approver?[{bytes:signatures.approver,col:4,row:signatureRow}]:[])];
+ const images=[...(signed&&signatures.applicant?[{bytes:signatures.applicant,col:1,row:signatureRow}]:[]),...(checked&&signatures.reviewer?[{bytes:signatures.reviewer,col:2,row:signatureRow}]:[]),...(approved&&signatures.approver?[{bytes:signatures.approver,col:4,row:signatureRow}]:[])];
  for(const [i,image] of images.entries()){
   const name='um-signature-'+i+'.png',rel='rIdUmSignature'+i;
   const view=new DataView(image.bytes.buffer,image.bytes.byteOffset,image.bytes.byteLength);
