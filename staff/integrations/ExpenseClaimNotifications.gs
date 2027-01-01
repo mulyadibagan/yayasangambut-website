@@ -44,7 +44,7 @@ function sendExpenseClaimUpdate_(payload) {
       recipient === 'rienaprasiddha@yayasangambut.org' ? 'Yth. Bu Riena,' : '',
       number + (approved ? ' telah disetujui oleh ' : revision ? ' diajukan ulang oleh ' : submitted ? ' diajukan oleh ' : returned ? ' dikembalikan oleh ' : ' sudah diperiksa oleh ') + actor + '.',
       'Nominal klaim: Rp' + String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.'),
-      approved ? 'Mohon proses pencairan setelah memeriksa status klaim dan mutasi Mandiri. Jika sudah dibayar, cukup catat bukti pembayarannya di YG Finance.' : submitted ? 'Status: Menunggu pemeriksaan.' : returned ? 'Alasan pengembalian: ' + note : 'Status: Menunggu persetujuan.',
+      approved ? 'Mohon proses pencairan setelah memeriksa status klaim dan mutasi Mandiri. Jika sudah dibayar, cukup catat bukti pembayarannya di YG Finance.' : submitted ? 'Mohon cocokkan rincian dan nominal di Excel dengan kuitansi.' : returned ? 'Alasan pengembalian: ' + note : 'Status: Menunggu persetujuan.',
       (approved ? 'Rincian pencairan: ' : 'Tautan pemeriksaan: ') + 'https://finance.yayasangambut.org/finance/advances/claims/' + id + '#rincian',
       'Referensi notifikasi: ' + marker
     ].filter(Boolean).join('\n\n');
