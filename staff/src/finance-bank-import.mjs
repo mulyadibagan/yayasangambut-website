@@ -210,6 +210,40 @@ export function reconcile117(year,opening,entries,register){
  if(!Number.isSafeInteger(ledger))return null;
  return {year,ledger:ledger/100,register:register/100,difference:(ledger-register)/100};
 }
+// Read-only reconciliation. Approval changes reporting status, not the posted balance.
+export function openAdvances117(data,year,entries){
+ const missing=pairedFinanceView(data,{year,status:'missing'}).rows;
+ const pending=pairedFinanceView(data,{year,status:'review'}).rows;
+ const completed=pairedFinanceView(data,{year,status:'complete'}).rows.filter(r=>
+  !r.archiveMatch&&r.reports.some(p=>p.workflowStatus==='closed'));
+ const credits=entries.filter(e=>e.date?.slice(0,4)===year&&e.credit?.split(' · ')[0]==='117');
+ let unreported=0,inProcess=0;
+ const seen=new Set(),allocated=new Set();
+ for(const r of [...missing,...pending,...completed]){
+  const key=JSON.stringify([r.projectId,r.id]);
+  if(!r.id||seen.has(key)||!Number.isSafeInteger(r.amount))return null;
+  seen.add(key);
+  const ids=new Set(r.reports.map(p=>p.id).filter(Boolean));
+  const links=credits.filter(e=>{
+   if(e.requestId===r.id&&(!e.project||e.project===r.projectId))return true;
+   if(e.reports?.some(p=>ids.has(p.id))||ids.has(e.source?.replace(/^JV-PJUM-/,'')))return true;
+   if((r.settlements||[]).some(t=>t.kind==='refund'&&t.reference&&t.reference===e.bankReference&&t.amount===e.amount&&t.date===e.date))return true;
+   // Older manual refunds identify the full UM or PJUM number in the journal description.
+   if(!/pengembalian sisa UM/i.test(e.stage||''))return false;
+   return [r.number,...r.reports.map(p=>p.number)].some(n=>n&&n.includes('/')&&
+    (' '+e.stage+' ').includes(' '+n+' '));
+  });
+  let posted=0;
+  for(const e of links){
+   if(allocated.has(e)||!Number.isSafeInteger(e.amount)||e.amount<0)return null;
+   allocated.add(e);posted+=e.amount;
+  }
+  const balance=Math.max(0,r.amount-posted);
+  if(missing.includes(r))unreported+=balance;
+  else inProcess+=balance;
+ }
+ return {unreported,inProcess,total:unreported+inProcess};
+}
 async function read117(env,history,docs){
  try{
   const year=String(history.to||history.closing.asOf).slice(0,4);
@@ -219,9 +253,10 @@ async function read117(env,history,docs){
    docs??readIntegratedFinance(env,undefined,{register:history,reconcileAdvances:false})
   ]);
   if(!Array.isArray(data?.projects))return null;
-  const view=pairedFinanceView(data,{year,status:'missing'});
-  if(view.rows.some(row=>!Number.isSafeInteger(row.unaccounted)))return null;
-  return reconcile117(year,preciseOpening(JSON.parse(raw?.setting_value||'null')),journal.entries,view.totals.unaccounted);
+  const open=openAdvances117(data,year,journal.entries);
+  if(!open)return null;
+  const result=reconcile117(year,preciseOpening(JSON.parse(raw?.setting_value||'null')),journal.entries,open.total);
+  return result?{...result,unreported:open.unreported/100,inProcess:open.inProcess/100}:null;
  }catch{return null;}
 }
 
