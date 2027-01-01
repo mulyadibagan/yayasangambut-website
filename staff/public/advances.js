@@ -329,6 +329,7 @@ function permissions(){
  $('#um-form').querySelectorAll('select').forEach(e=>e.disabled=!edit);if(rep)$('#upload-box').hidden=true;
 }
 function reportingBucket(row){
+ if(row.archiveMatch)return 'complete';
  const sent=(row.reports||[]).filter(p=>p.submitted===true||p.status==='Perlu Revisi');
  if(!sent.length)return 'missing';
  if(sent.some(p=>p.workflowStatus&&p.workflowStatus!=='closed'))return 'review';
@@ -357,9 +358,30 @@ function normalizeUmSnapshot(data){
    seen.set(key,signature);
    return true;
   });
-  return {...project,requests};
+  return {...project,requests:requests.map(r=>({...r}))};
  });
+ reconcileArchive(projects.flatMap(p=>p.requests));
  return {...data,projects};
+}
+function reconcileArchive(rows){
+ const ledger='https://docs.google.com/spreadsheets/d/1MOxrm9HXCgLdtGgxo7kdh9rjiTrUcZTY/edit';
+ const mail='https://mail.google.com/mail/u/0/#all/';
+ for(const rule of [
+  {amount:8810800000,number:'Corefund',title:'Core Funding & Servis Laptop',day:'2025-04-08',email:'19c19aacd274f749',
+   detail:'GL_2025 baris 41 · 11 Apr 2025. Core Fund Rp85.000.000 dan servis Acer Rp3.108.000. PJUM Core Fund Rp99.999.770 mencakup tambahan Rp14.999.770 yang dibayar terpisah pada 3 Feb 2026. Hanya nilai register awal diperhitungkan di sini.',
+   extra:'https://docs.google.com/spreadsheets/d/14kxpQbJMdJYDKUQeif2dQz-nJGIhRfgX/edit'},
+  {amount:19600000000,number:'BPDP',title:'Workshop Agroforestri Kopi Siak & Bengkalis',day:'2025-12-12',email:'19b0ec9be29508de',
+   detail:'GL_2025 baris 102 dan 137 · UM Rp108.000.000 pada 23 Sep 2025 dan penggantian Rp88.000.000 pada 17 Des 2025. Jumlah sesuai PJUM Rp196.000.000.'}
+ ]){
+  const hits=rows.filter(r=>r.paid&&r.amount===rule.amount&&String(r.date).slice(0,10)===rule.day&&r.number===rule.number&&r.title===rule.title&&r.submitter==='Riandra Hamdani');
+  if(hits.length!==1)continue;
+  const r=hits[0];
+  if(r.reports.length||r.draft||r.reported||r.approved||r.refund||r.underReview||r.unaccounted!==rule.amount)continue;
+  r.archiveMatch={ledger,email:mail+rule.email,detail:rule.detail,extra:rule.extra};
+  r.reportingStatus='Selesai · rekonsiliasi arsip';
+  r.reported=r.amount;
+  r.unaccounted=0;
+ }
 }
 let syncVersion=0,refreshing=false,repeatSync=false,lastSnapshot='';
 const umChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('yg-um-status-v1'):null;
