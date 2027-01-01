@@ -287,7 +287,7 @@ export function CashStyles(){
 
 type ArchiveProof={name:string;url:string;links:string[];groups:{no:string;lines:{date:string;description:string;amount:number;ref?:{file:number;page:number;note:string;warning:string}}[]}[]};
 type Activity={proofs?:{archive?:ArchiveProof[];label:string;url:string;amount:number;report?:string;sheet?:string;scan?:string;receipts?:{no:string;date:string;description:string;amount:number}[]}[];kpb?:number;code:string;name:string;budget:number|null;reported:number;pending:number;reserved:number;review:number};
-type Analysis={cashClosed?:boolean;account117?:{year:string;ledger:number;register:number;difference:number}|null;canRestorePreview?:boolean;canRecoverArchive?:boolean;pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
+type Analysis={refundWaiting?:number;refundDraft?:number;cashClosed?:boolean;account117?:{year:string;ledger:number;register:number;difference:number}|null;canRestorePreview?:boolean;canRecoverArchive?:boolean;pjumAsOf?:string;tieout?:{advance:number;prepaid:number;expense:number;documents:number|null;difference:number|null;audit:number|null}|null;claimed?:{id:number;number:number;source:string;amount:number}[];kpb?:number;unmappedClaims?:number;historical:boolean;unavailable:boolean;key:string;asOf:string;balance:number;rows:Activity[];budget:number|null;reported:number;pending:number;reserved:number;
  claims:number;review:number;projected:number;extra:number;debt:number;after:number;warnings:string[];source:string|null;url:string|null;
  documents:{step:'director'|'review'|'ready';id:string;number:string;amount:number}[]};
 const pct=(a:number,b:number|null)=>b&&b>0?format.format(a*100/b)+'%':'—';
@@ -387,6 +387,12 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
     .yg-by-code td::before{content:attr(data-title);white-space:normal;text-align:left}
    }
   `}</style>
+  {!stale&&!!(d.refundWaiting||d.refundDraft||d.claims)&&<section aria-label="Pengembalian dan KPB proyek" className="cash-metrics">
+   {!!d.refundWaiting&&<div>Pengembalian UM menunggu pembukuan<b>{money(d.refundWaiting)}</b></div>}
+   {!!d.refundDraft&&<div>Potensi sisa UM dari draf<b>{money(d.refundDraft)}</b><small>Belum masuk proyeksi</small></div>}
+   {!!d.claims&&<div>KPB proyek dalam proses<b>{money(d.claims)}</b></div>}
+   {!!(d.refundWaiting||d.claims)&&<div>Proyeksi saldo setelah pengembalian, UM dan KPB<b>{money(net+(d.refundWaiting??0)-d.pending-d.claims)}</b></div>}
+  </section>}
   {key!=='APRIL'&&<CashVisual allocation={project.matched ? project.managementBudget : undefined} funding={funding} d={d} audit={audit} net={net} stale={stale}/>}
   {d.tieout===null&&<p role="status">Jurnal periode ini belum dapat dicocokkan.</p>}
   {d.tieout&&<details open={control?control.residual!==0||d.tieout.advance!==0:d.tieout.difference!==0}>
@@ -424,9 +430,9 @@ function ActivityPanel({project,asOf,stale,funding}:{funding:FundingComparison;p
     <tbody>{d.rows.map(row)}</tbody>
     <tfoot>{row({code:'Total',name:'',budget:d.budget,reported:d.reported,pending:d.pending,reserved:d.reserved,review:d.review,kpb:d.kpb})}</tfoot></table></div>:<p>Belum ada rincian kode pada periode ini.</p>}
   </details>
-  {!hasCashPlan(d)&&!!(d.pending||d.claims||d.documents.length)&&<details><summary>UM dalam proses dan proyeksi saldo proyek · {money(net-d.pending-d.claims)}</summary>
+  {!hasCashPlan(d)&&!!(d.pending||d.claims||d.documents.length)&&<details><summary>Rincian proyeksi UM dan KPB · {money(net+(d.refundWaiting??0)-d.pending-d.claims)}</summary>
    {d.documents.map(r=><p key={r.id}><a href={'/finance/advances?view=um&id='+encodeURIComponent(r.id)}>{r.number}</a> · {stage[r.step]} · {money(r.amount)}</p>)}
-   <div className="cash-metrics"><div>Proyeksi total talangan<b>{money(d.after)}</b></div></div>
+   <div className="cash-metrics"><div>Talangan sebelum pengembalian UM<b>{money(d.after)}</b></div></div>
   </details>}
   {d.canRecoverArchive&&<ReceiptRecovery/>}
   {d.canRestorePreview&&<PreviewRestore pen={d.key==='PENABULU'}/>}
@@ -452,7 +458,7 @@ function CashPlan({d,net,stale}:{d:Analysis;net:number;stale:boolean}){
  <i style={{width:covered/due*100+'%',background:'#087965'}}/><i style={{width:d.extra/due*100+'%',background:'#b04322'}}/></div>
  <div className="cvpair"><span>Dari kas tersedia</span><b>{money(covered)}</b></div>
  {d.extra>0&&<div className="cvpair warn"><span>Tambahan talangan</span><b>{money(d.extra)}</b></div>}
- <div className="cvpair"><span>Posisi bersih setelah pencairan</span><b className={net<due?'warn':''}>{money(net-due)}</b></div>
+ <div className="cvpair"><span>Posisi setelah pencairan, sebelum pengembalian UM</span><b className={net<due?'warn':''}>{money(net-due)}</b></div>
  {d.after>0&&<div className="cvpair"><span>Total talangan setelah pencairan</span><b>{money(d.after)}</b></div>}
  </>}
  {(d.documents.length>0||due>0)&&<details><summary>Rincian UM dan KPB</summary>
@@ -591,7 +597,7 @@ function CashVisual({d,net,audit,stale,funding,allocation}:{allocation?:Project[
  if(!hasCashPlan(d)){
  if(d.pending)metrics.push(['UM dalam proses',d.pending]);
  if(d.claims)metrics.push(['KPB dalam proyeksi',d.claims]);
- if(d.pending||d.claims)metrics.push(['Setelah pencairan',projection]);
+ if(d.pending||d.claims)metrics.push(['Setelah pencairan, sebelum pengembalian UM',projection]);
  if(d.debt)metrics.push(['Talangan berjalan',d.debt]);
  if(d.extra)metrics.push(['Tambahan talangan',d.extra]);
  if(d.reserved)metrics.push(['UM cair · menunggu PJUM',d.reserved]);
