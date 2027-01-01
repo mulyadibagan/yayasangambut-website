@@ -16,3 +16,42 @@ for(const [name,records,expected,links=[]] of [
  ['mail',[pending],'PJUM dalam proses (1)',['UM-WORKFLOW-a']],
  ['legacy',[{...pending,legacy_id:'old'}],'PJUM dalam proses (1)',['old']]
 ])test('PJUM queue '+name,()=>assert.equal(label(records.map(x=>typeof x==='string'?{status:x}:x),new Set(links)),expected));
+
+const paired=readFileSync(new URL('../finance-ui/paired-finance.js',import.meta.url),'utf8');
+const sync=source.slice(source.indexOf('function normalizeUmSnapshot('),source.indexOf('async function saveUm('));
+const sample={id:'core',paid:true,amount:100,reports:[]};
+const snapshot=(...requests)=>({projects:[{id:'A',requests}]});
+test('dashboard and queue use identical snapshot validation and archive buckets',()=>{
+ assert.ok(paired.includes(sync.split('let syncVersion')[0].trim()));
+ for(const name of ['reportingBucket','awaitingApproval']){
+  const fn=paired.split('export function '+name)[1].split('export function')[0].trim();
+  assert.ok(source.includes('function '+name+fn));
+ }
+});
+test('archive repeats, conflicts, and same number in another project',()=>{
+ const normalize=runInNewContext(sync.split('let syncVersion')[0]+'normalizeUmSnapshot');
+ const data=snapshot(sample,sample);
+ data.projects.push({id:'B',requests:[sample]});
+ assert.equal(normalize(data).projects.flatMap(p=>p.requests).length,2);
+ assert.throws(()=>normalize(snapshot(sample,{...sample,amount:200})));
+ assert.throws(()=>normalize({projects:[]}));
+});
+test('refresh preserves dirty form and last good snapshot, recovers and ignores old response',async()=>{
+ let data=snapshot(sample),renders=0,choices=0,listener;
+ const context={me:{dashboard:true},busy:false,dirty:true,document:{hidden:false,addEventListener(){}},
+ window:{addEventListener(){}},setInterval(){},BroadcastChannel:class{set onmessage(f){listener=f}},
+ AbortSignal,request:async()=>[{id:'u'},{id:'u'}],fetch:async()=>({ok:true,json:async()=>data}),
+ refreshPjumChoices(){choices++},renderSubmittedPjum(){renders++},list(){},queueMicrotask};
+ const api=runInNewContext('let rows,integratedPjum,integratedAdvances=[],pjumArchive;'+sync+
+  ';syncWarning=()=>{};({refresh:()=>reload(true),count:()=>[rows.length,integratedAdvances.length],value:()=>integratedAdvances[0].request.amount})',context);
+ await listener();
+ assert.equal(api.count().join(','),'1,1');
+ data=snapshot();await listener();assert.equal(api.value(),100);
+ data=snapshot({...sample,amount:200});await listener();await listener();
+ assert.equal(renders,2);assert.equal(choices,0);
+ let release;const original=context.fetch;
+ context.fetch=()=>new Promise(resolve=>{release=resolve});
+ const slow=api.refresh();context.fetch=original;data=snapshot({...sample,amount:300});
+ await api.refresh();release({ok:true,json:async()=>snapshot(sample)});await slow;
+ assert.equal(api.value(),300);
+});
