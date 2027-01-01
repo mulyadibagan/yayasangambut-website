@@ -53,3 +53,20 @@ test('approval emails are distinct from review and delivered at most once after 
  assert.match(sent[0][1],/KPB 7 disetujui/);
  assert.match(sent[0][2],/claims\/3#rincian/);
 });
+
+test('annual resubmission delivers once per revision even after original submission',()=>{
+ const sent=[],props=new Map([['YG_KPB_3_submit','sent']]);
+ const ctx=vm.createContext({
+  GmailApp:{sendEmail:(...args)=>sent.push(args),search:()=>[]},
+  LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)})}
+ });
+ vm.runInContext(scripts,ctx);
+ const p={requestId:3,notificationKey:'kpb:3:submit:11111111-2222-4333-8444-555555555555',decision:'submit',number:'KPB 01/2027',
+  actor:'mulyadi@yayasangambut.org',recipient:target,amount:10000};
+ for(const key of ['kpb:3:submit:bad','kpb:2:submit'])assert.equal(ctx.sendExpenseClaimUpdate_({...p,notificationKey:key}).ok,false);
+ for(let i=0;i<2;i++)assert.equal(ctx.sendExpenseClaimUpdate_(p).notificationKey,p.notificationKey);
+ assert.equal(sent.length,1);
+ assert.equal(sent[0][0],target);
+ assert.ok(sent[0][1].includes('KPB 01/2027 diajukan ulang'));
+});

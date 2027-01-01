@@ -1,3 +1,4 @@
+import {officialClaimSQL} from './report-archive.mjs';
 import {financeOwner} from './finance-access.mjs';
 
 export async function directorTasks(env,user,officialAdvanceNumber,lastOriginalAdvanceSequence){
@@ -7,7 +8,7 @@ export async function directorTasks(env,user,officialAdvanceNumber,lastOriginalA
    CASE WHEN seq<=${Number(lastOriginalAdvanceSequence)} AND json_extract(payload,'$.project_id')='APRIL' AND legacy_id IS NULL
    THEN (SELECT COUNT(*) FROM yg_advance_requests a WHERE a.seq<=yg_advance_requests.seq AND json_extract(a.payload,'$.project_id')='APRIL') END AS ordinal
    FROM yg_advance_requests WHERE status IN ('checked','pjum_checked') ORDER BY seq`,
-  "SELECT id,status,claim_number,title,applicant_name,amount FROM yg_expense_claims WHERE status='reviewed' OR (status='submitted' AND applicant_email='rienaprasiddha@yayasangambut.org') ORDER BY id",
+  `SELECT id,status,claim_number,${officialClaimSQL('yg_expense_claims')} AS official,title,applicant_name,amount FROM yg_expense_claims WHERE status='reviewed' OR (status='submitted' AND applicant_email='rienaprasiddha@yayasangambut.org') ORDER BY id`,
   "SELECT id,period,creator_email,total FROM yg_payroll_requests WHERE status='submitted' AND cancelled_at IS NULL ORDER BY period"
  ];
  const [adv,claims,pay]=await env.DB.batch(queries.map(sql=>env.DB.prepare(sql)));
@@ -23,7 +24,7 @@ export async function directorTasks(env,user,officialAdvanceNumber,lastOriginalA
    '/finance/advances?id='+encodeURIComponent(r.id)+'&view='+(report?'review':'um'),r.note);
  }
  for(const r of claims.results){
-  add('claim',r,'KPB '+r.claim_number+' · '+r.title,r.applicant_name,r.amount,
+  add('claim',r,'KPB '+(r.official??r.claim_number)+' · '+r.title,r.applicant_name,r.amount,
    '/finance/advances/claims/'+encodeURIComponent(r.id)+'#rincian','',r.status==='submitted'?'Periksa KPB':undefined);
  }
  for(const r of pay.results){

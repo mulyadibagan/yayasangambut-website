@@ -1,3 +1,4 @@
+import {officialClaimSQL} from './report-archive.mjs';
 import {financeOwner,financeDashboardAccess} from './finance-access.mjs';
 
 export async function financeNotifications(env,user){
@@ -31,7 +32,7 @@ export async function financeTasks(env,user,officialAdvanceNumber,lastOriginalAd
    CASE WHEN seq<=? AND json_extract(payload,'$.project_id')='APRIL' AND legacy_id IS NULL
    THEN (SELECT COUNT(*) FROM yg_advance_requests a WHERE a.seq<=yg_advance_requests.seq AND json_extract(a.payload,'$.project_id')='APRIL') END AS ordinal
    FROM yg_advance_requests WHERE status IN ('submitted','approved','pjum_submitted','settlement') ORDER BY seq`).bind(lastOriginalAdvanceSequence),
-  env.DB.prepare(`SELECT id,status,claim_number,title,applicant_name,amount FROM yg_expense_claims
+  env.DB.prepare(`SELECT id,status,claim_number,${officialClaimSQL('yg_expense_claims')} AS official,title,applicant_name,amount FROM yg_expense_claims
    WHERE status='approved' OR (status='submitted' AND lower(applicant_email)<>?) ORDER BY id`).bind(user.email.toLowerCase())
  ]);
  const money=n=>'Rp'+Number(n).toLocaleString('id-ID');
@@ -53,7 +54,7 @@ export async function financeTasks(env,user,officialAdvanceNumber,lastOriginalAd
    href:'/finance/advances?id='+encodeURIComponent(r.id)+'&view='+(report?'review':'um')});
  }
  for(const r of claims.results){
-  const pay=r.status==='approved',number=r.claim_number==null?'Arsip '+r.id:'KPB '+r.claim_number;
+  const pay=r.status==='approved',number=r.claim_number==null?'Arsip '+r.id:'KPB '+(r.official??r.claim_number);
   tasks.push({id:'claim-'+r.id,number,title:(pay?'Pembayaran ':'Pemeriksaan ')+number+' · '+r.title,
    applicant:r.applicant_name,total:r.amount,note:'',actionLabel:pay?'Bayar KPB':'Periksa KPB',
    href:'/finance/advances/claims/'+encodeURIComponent(r.id)+'#rincian'});

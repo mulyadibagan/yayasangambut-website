@@ -2,7 +2,12 @@
 function sendExpenseClaimUpdate_(payload) {
   const id = String(payload.requestId || '');
   const decision = payload.decision;
-  const key = 'kpb:' + id + ':' + decision;
+  const base = 'kpb:' + id + ':' + decision;
+  const revision = decision === 'submit' && String(payload.notificationKey || '').startsWith(base + ':')
+    ? String(payload.notificationKey).slice(base.length + 1) : '';
+  if (revision && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(revision))
+    return {ok:false,sent:false,code:'invalid'};
+  const key = revision ? base + ':' + revision : base;
   const emailPattern = /^[a-z0-9._%+-]+@yayasangambut\.org$/;
   const recipient = decision === 'submit' ? 'rienaprasiddha@yayasangambut.org' : String(payload.recipient || '');
   const actor = String(payload.actor || '');
@@ -12,12 +17,12 @@ function sendExpenseClaimUpdate_(payload) {
   if (!/^[1-9]\d{0,15}$/.test(id) || !['submit', 'review', 'return', 'approve'].includes(decision) ||
       (decision === 'approve' && (recipient !== 'rienaprasiddha@yayasangambut.org' || actor !== 'mulyadi@yayasangambut.org')) ||
       payload.notificationKey !== key || !emailPattern.test(recipient) || !emailPattern.test(actor) ||
-      !/^(KPB|Arsip) [1-9]\d{0,15}$/.test(number) || !Number.isSafeInteger(amount) ||
+      !/^(?:(?:KPB|Arsip) [1-9]\d{0,15}|KPB (?:0[1-9]|[1-9]\d{1,15})\/20\d{2})$/.test(number) || !Number.isSafeInteger(amount) ||
       amount <= 0 || amount > 10000000000 || note.length > 1000 || (decision === 'return' && !note)) {
     return {ok:false,sent:false,code:'invalid'};
   }
 
-  const marker = 'YG_KPB_' + id + '_' + decision;
+  const marker = 'YG_KPB_' + id + '_' + decision + (revision ? '_' + revision : '');
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -34,10 +39,10 @@ function sendExpenseClaimUpdate_(payload) {
     const approved = decision === 'approve';
     const submitted = decision === 'submit';
     const returned = decision === 'return';
-    const subject = '[YG Finance] ' + number + (approved ? ' disetujui — mohon proses pencairan' : submitted ? ' diajukan — mohon pemeriksaan' : returned ? ' dikembalikan' : ' sudah diperiksa — menunggu persetujuan');
+    const subject = '[YG Finance] ' + number + (approved ? ' disetujui — mohon proses pencairan' : revision ? ' diajukan ulang — mohon pemeriksaan' : submitted ? ' diajukan — mohon pemeriksaan' : returned ? ' dikembalikan' : ' sudah diperiksa — menunggu persetujuan');
     const body = [
       recipient === 'rienaprasiddha@yayasangambut.org' ? 'Yth. Bu Riena,' : '',
-      number + (approved ? ' telah disetujui oleh ' : submitted ? ' diajukan oleh ' : returned ? ' dikembalikan oleh ' : ' sudah diperiksa oleh ') + actor + '.',
+      number + (approved ? ' telah disetujui oleh ' : revision ? ' diajukan ulang oleh ' : submitted ? ' diajukan oleh ' : returned ? ' dikembalikan oleh ' : ' sudah diperiksa oleh ') + actor + '.',
       'Nominal klaim: Rp' + String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.'),
       approved ? 'Mohon proses pencairan setelah memeriksa status klaim dan mutasi Mandiri. Jika sudah dibayar, cukup catat bukti pembayarannya di YG Finance.' : submitted ? 'Status: Menunggu pemeriksaan.' : returned ? 'Alasan pengembalian: ' + note : 'Status: Menunggu persetujuan.',
       (approved ? 'Rincian pencairan: ' : 'Tautan pemeriksaan: ') + 'https://finance.yayasangambut.org/finance/advances/claims/' + id + '#rincian',

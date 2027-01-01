@@ -1,3 +1,4 @@
+import {officialClaimSQL} from './report-archive.mjs';
 import {receiptPage,restorePreview,needsPreview} from './receipt-page.mjs';
 import {addArchive,recoverIndex} from './project-receipt-archive.mjs';
 import {addClaimReceipts} from './project-receipts.mjs';
@@ -305,7 +306,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    const [advances,claims,salaries,statement]=await env.DB.batch([
     env.DB.prepare(analysis?'SELECT * FROM yg_advance_requests ORDER BY seq':'SELECT id,seq,payload,total,status,paid_date,payment_reference,created_at,creator_name FROM yg_advance_requests ORDER BY seq'),
-    env.DB.prepare('SELECT '+(analysis?'attachments,':'')+'id,claim_number,amount,allocation,status,applicant_email,submitted_at,payment_date,payment_reference,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL'),
+    env.DB.prepare('SELECT '+(analysis?'attachments,':`${officialClaimSQL('yg_expense_claims')} AS official,`)+'id,claim_number,amount,allocation,status,applicant_email,submitted_at,payment_date,payment_reference,applicant_name,title FROM yg_expense_claims WHERE claim_number IS NOT NULL'),
     ...analysis?[]:[
      env.DB.prepare(`SELECT r.id,r.period,r.status,r.total,
       COALESCE((SELECT SUM(p.amount) FROM yg_payroll_payments p WHERE p.request_id=r.id),0) AS realized
@@ -329,6 +330,11 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const reserved=items.filter(i=>i.kind==='UM'&&i.paid&&(matched.has(i.id)||['disbursed','pjum_draft','pjum_returned'].includes(i.status)));
    const splitPaid=[...new Map([...reserved,...reviewed].map(i=>[i.id,i])).values()];
    const queue=disbursement([...items.filter(i=>i.kind!=='UM'||!blocked.has(i.id)),...reviewed],bank,today());
+   // Only change labels after bank matching and deduplication by lifetime ID.
+   const labels=new Map(claims.results.map(c=>[c.id,c.official]));
+   for(const stage of [queue.review,queue.director,queue.ready]){
+    for(const entry of stage.items)if(entry.kind==='KPB')entry.number=labels.get(entry.id)??entry.number;
+   }
    queue.verify+=blocked.size;
    if(!analysis){
     const last=JSON.parse(statement.results[0]?.setting_value||'{}').rows?.at(-1);
