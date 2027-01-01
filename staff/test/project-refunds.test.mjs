@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {projectRefunds,aprilPostedCash} from '../src/pku-refunds.mjs';
+import {mapBundle} from '../public/pjum-pair.js';
+import {reconcileApril} from '../src/april-reconciliation.mjs';
+test('pending vs draft refunds, project isolation and paid KPB replay',async()=>{
+ const a={id:'a',paid_date:'2026-11-25',creator_name:'Test',number:'01/TEST',project:'APRIL',total:27200000,actual:21564000,payload:'{}'};
+ const d={...a,id:'d',status:'pjum_draft',total:25650000,actual:23186700,report:'{"total":23186700}'};
+ const env={DB:{prepare:()=>({all:async()=>({results:[a]})})}};
+ const r={key:'k',date:'2027-01-01',credit:5636000,debit:0,reference:'KUPS',description:'Sisa UM DARI TEST'};
+ const check=(rows,id)=>projectRefunds(env,rows,[],[],[a,d],x=>x.project===id);
+ assert.deepEqual(await check([r],'APRIL'),{waiting:5636000,draft:2463300});
+ assert.deepEqual(await check([r],'OTHER'),{waiting:0,draft:0});
+ assert.equal((await check([{...r,source:'posted'}],'APRIL')).waiting,0);
+ const k={id:4,claim_number:1,status:'paid',payment_reference:'PKU:KPB123',payment_date:r.date,amount:7347200};
+ const bank='1102.02 · Mandiri',um='117 · Uang muka kegiatan';
+ const e={posted:true,source:'JV1',pkuKey:'k',cashKey:'APRIL',date:r.date,amount:r.credit*100,requestId:'a',debit:bank,credit:um};
+ const e2={...e,requestId:null,claimId:4,source:'JV2',pkuKey:'k2',amount:k.amount*100,debit:'5201',credit:bank,stage:'KPB 1'};
+ const history={rows:[]};
+ const h=await aprilPostedCash(env,history,[{...r,source:'JV1'},{...r,source:'JV2',key:'k2',credit:0,debit:k.amount,reference:'KPB123'}],[e,e2,e2]);
+ assert.equal(history.rows.length,0);
+ assert.equal(h.rows.length,2);
+ const result=reconcileApril(h,[],[k],new Map(),0);
+ assert.equal(result.groups.activities.balance,-1711200);
+ assert.equal(result.paid,k.amount);assert.equal(result.due,0);
+});
+test('bundle maps multi-page evidence without moving later items or counting attendance',()=>{
+ const doc={pj:'02/A',um:'04/A',labels:[1,1,2,2,2,3,null,null]};
+ const sheet={report_number:doc.pj,items:[1,2,3].map(receipt_no=>({receipt_no}))};
+ assert.deepEqual(mapBundle(doc,sheet,doc.um,8).pages,[1,3,6]);
+ assert.equal(mapBundle(doc,sheet,'wrong',8),null);
+ assert.equal(mapBundle({...doc,labels:[1,2,1,3]},sheet,doc.um,4),null);
+});
