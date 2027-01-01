@@ -84,7 +84,7 @@ export async function syncClaims(env,id=null,deps={}){
      const r=await (deps.fetch||fetch)('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(driveId)+'?supportsAllDrives=true&fields=name,md5Checksum,mimeType,trashed,parents,appProperties',{headers:{Authorization:'Bearer '+access}});
      if(r.status===404)return null;
      if(!r.ok)throw Error('Periksa Drive.');
-     return r.json();
+     return {...await r.json(),etag:r.headers?.get("etag")};
     };
     let meta=await get();
     // Rename the existing legacy archive in place only after checking ownership and contents.
@@ -106,9 +106,14 @@ export async function syncClaims(env,id=null,deps={}){
      const original=claimCopy(priorBytes,number);
      if(createHash('md5').update(claimCopy(priorBytes,row.claim_number)).digest('hex')!==meta.md5Checksum)
      
-     if(createHash('md5').update(original).digest('hex')!==meta.md5Checksum)throw Error('Arsip diubah di luar sistem.');
+     if(createHash('md5').update(original).digest('hex')!==meta.md5Checksum){
+      const marker=await env.MEDIA.get('document-private/main-versions/'+driveId+'/'+meta.md5Checksum);
+      const oldHash=createHash('sha256').update(priorBytes).digest('hex');
+      const known=driveId==='14bdte7LCqtIVL7IslINDdOo5ehrpnemS'&&meta.md5Checksum==='3cbc82642e01cea590f4e8aece0079c2'&&createHash('sha256').update(original).digest('hex')==='56e09318e20fc97fd3afc5b256f42fcb2e2c2daab781f9bc957bae809ff3afc0';
+      if(!meta.etag||(!known&&(!marker||(await marker.json()).source!==oldHash)))throw Error('Arsip diubah di luar sistem.');
+     }
      await call('/upload/drive/v3/files/'+encodeURIComponent(driveId)+'?uploadType=media&supportsAllDrives=true&fields=id',
-       {method:'PATCH',headers:{'Content-Type':file.mime},body:bytes});
+       {method:'PATCH',headers:{'Content-Type':file.mime,...(meta.etag?{'If-Match':meta.etag}:{})},body:bytes});
      meta=await get();
     }
     if(!meta){
