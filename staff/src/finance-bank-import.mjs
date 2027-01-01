@@ -1,3 +1,4 @@
+import {pendingPkuRefunds} from './pku-refunds.mjs';
 import {officialClaimSQL} from './report-archive.mjs';
 import {receiptPage,restorePreview,needsPreview} from './receipt-page.mjs';
 import {addArchive,recoverIndex} from './project-receipt-archive.mjs';
@@ -547,6 +548,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
   const pending=(cents(closing.pendingStaffCash||0)-cents(live?report.donationPendingUsed||0:0))/100;
   const second=register?JSON.parse(register.setting_value).rows:[];
   const latest=second.at(-1);
+  const refundPending=await pendingPkuRefunds(env,second,pk,history.rows).catch(()=>null);
   const combinedBank=latest?(cents(closing.bankClosing)+cents(latest.balance))/100:closing.bankClosing;
   const pkuInfo={balance:latest?.balance??0,count:second.length,date:latest?.date,
    pending:second.filter(r=>!r.source).length,projectDelta:businessDelta(pk.filter(e=>e.cashKey!=='YG'&&!e.internalTransfer))};
@@ -580,7 +582,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
  if(pk.some(e=>e.posted&&e.cashKey===jpikId)&&!displayProjects.some(p=>p.key===jpikId))
   displayProjects.push({key:jpikId,name:jpikName,balance:0});
   return response({to:history.to,closing:{
-   allocationReady:!!live,combinedBank,pekanbaruDate:pkuInfo.date,pekanbaruBalance:pkuInfo.balance,pekanbaruCount:pkuInfo.count,pekanbaruPending:pkuInfo.pending,...(detail?{audit,extraSaving,evidenceCounts,reviewIndex}:{}),
+   allocationReady:!!live,refundPending,combinedBank,pekanbaruDate:pkuInfo.date,pekanbaruBalance:pkuInfo.balance,pekanbaruCount:pkuInfo.count,pekanbaruPending:pkuInfo.pending,...(detail?{audit,extraSaving,evidenceCounts,reviewIndex}:{}),
    ...(detail?{payroll,entries:closing.entries.map(({index,date,description,reference,debit,credit,balance,allocations,bankAllocations})=>({index,date,description,reference,debit,credit,balance,allocations,bankAllocations}))}:{}),
    canTransfer:financeOwner(user),penabuluReceipts:penabuluReceipts(closing),asOf:closing.asOf,bankClosing:closing.bankClosing,projectCash:closing.projectCash+pkuInfo.projectDelta/100,transactionCount:closing.transactionCount,projects:displayProjects.map(p=>({...p,balance:p.balance+adj(p.key),...(p.key==='APRIL'?{fundAdvance:funds.advance/100,fundReview:funds.review}:{}),...(p.key==='SPMCLS'?{bookedAdvance:spmManagementStatus(history).remaining}:{}),name:labels[p.key]||p.name||p.label||p.key})),staffAdvance:(live?report.staff:closing.staff||[]).reduce((total,s)=>total+Math.max(0,-s.position),0),salaryReserve:live?report.salaryReserve:closing.staffCash,generalSaving:live?report.generalSaving:closing.ygCash,pendingStaffCash:pending}});
  }
