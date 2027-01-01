@@ -807,10 +807,13 @@ function DayunServices({service,annual,asOf}:{service:DayunService;annual?:numbe
  </table></div></section>:<small>Distribusi belum dapat dicocokkan. Periksa penerima dan periode PJUM 03 serta alokasi kedua donasi.</small>}</>:<p role="status">Alokasi donasi belum dapat diverifikasi.</p>}
  </section>;
 }
-function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{funds:ActivityFunds;reported:number;paid:number;open:number;period?:number;annual?:number;asOf:string;warnings:string[]}){
+function DayunControl({funds,returns,due,reported,paid,open,period,annual,asOf,warnings}:{returns?:{waiting:number;draft:number};due:number;funds:ActivityFunds;reported:number;paid:number;open:number;period?:number;annual?:number;asOf:string;warnings:string[]}){
  const v=advancePosition(funds,reported,paid,open);
  if(!v)return <p role="status">Periksa pencairan dan rincian dana kegiatan sebelum menghitung serapan.</p>;
- const {used,net,remaining,gap,available,support}=v;
+ const {used,net,remaining,available,support}=v;
+ const waiting=returns?.waiting??0;
+ const gap=v.gap-waiting;
+ const forecast=funds.balance+waiting-due;
  const check=!!(gap||warnings.length||funds.other||funds.donor-net!==funds.balance);
  const bar=(value:number,color:string)=>({width:Math.min(100,value*100/funds.donor)+'%',background:color});
  return <section className="dyn-control" aria-label="Kontrol advance kegiatan APRIL Dayun">
@@ -846,6 +849,12 @@ function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{fu
  <div className="dyn-track" aria-hidden="true"><span style={bar(used,'#087260')}/><span style={bar(open,'#d58b25')}/></div>
  <div className="dyn-grid"><div>PJUM dilaporkan<b>{money(reported)}</b></div><div>KPB dibayar<b>{money(paid)}</b></div><div className={open?'dyn-warn':''}>UM belum dilaporkan<b>{money(open)}</b></div></div>
  <div className="dyn-grid"><div>Kas kegiatan tersedia<b>{money(available)}</b></div><div className={support?'dyn-warn':''}>Talangan Saving Umum<b>{money(support)}</b></div></div>
+ {!!(waiting||returns?.draft||due)&&<div className="dyn-grid">
+ {waiting>0&&<div>Pengembalian UM menunggu pembukuan<b>{money(waiting)}</b><small>Talangan setelah pengembalian {money(Math.max(0,support-waiting))}</small></div>}
+ {!!returns?.draft&&<div>Potensi pengembalian dari draf PJUM<b>{money(returns.draft)}</b><small>Di luar saldo dan proyeksi</small></div>}
+ {due>0&&<div>KPB proyek belum dibayar<b>{money(due)}</b></div>}
+ {!check&&<div>{forecast<0?'Proyeksi talangan kegiatan':'Proyeksi kas kegiatan'}<b>{money(Math.abs(forecast))}</b><small>Setelah pengembalian teridentifikasi dan KPB aktif</small></div>}
+ </div>}
  {check&&<div role="alert">Periksa rekonsiliasi dana kegiatan sebelum pencairan. {gap!==0&&<>Selisih kas keluar bersih terhadap realisasi dan UM terbuka {money(gap)}. </>}{warnings.join(' ')}</div>}
  <div className="dyn-line dyn-rule"><span>Pagu kegiatan termin berjalan <b>{period!=null?money(period):'—'}</b></span><span>Pagu kegiatan 12 bulan <b>{annual!=null?money(annual):'—'}</b></span></div>
  <details><summary>Perhitungan saldo dan penyerapan</summary>
@@ -854,7 +863,7 @@ function DayunControl({funds,reported,paid,open,period,annual,asOf,warnings}:{fu
  </section>;
 }
 export default function AprilCashflow({view,children}:{view?:ReturnType<typeof useProjectCash>;children?:ReactNode}={}){
- const [summary,,summaryError]=useAprilData<{expenses?:DayunLine[];service?:DayunService;activityFunds?:ActivityFunds;settled:boolean;openActivities:number;reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
+ const [summary,,summaryError]=useAprilData<{expenses?:DayunLine[];service?:DayunService;activityFunds?:ActivityFunds;returns?:{waiting:number;draft:number};settled:boolean;openActivities:number;reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
  const refundIds=new Map(summary?.refunds??[]);
  const [budget,setBudget,error]=useAprilData<any>('/finance/advances/api/project?id=APRIL&timeline=1','Pembaruan anggaran dan klaim belum berhasil. Periksa data sebelum menggunakan proyeksi.');
  const history=useLiveBankHistory(baselineHistory);
@@ -917,7 +926,7 @@ export default function AprilCashflow({view,children}:{view?:ReturnType<typeof u
  {tab===0&&<>
  {view&&(!summaryError&&summary&&funds&&register&&!register.review&&!view.error&&Math.round(funds.balance*100)===register.activities?
  <div className="dyn-pair">
- <DayunControl funds={funds} reported={summary.reported} paid={summary.paid} open={summary.openActivities} period={error?undefined:s?.periodTotal} annual={error?undefined:s?.annualActivitiesTotal} asOf={view.asOf} warnings={summary.warnings}/>
+ <DayunControl funds={funds} returns={summary.returns} due={summary.due} reported={summary.reported} paid={summary.paid} open={summary.openActivities} period={error?undefined:s?.periodTotal} annual={error?undefined:s?.annualActivitiesTotal} asOf={view.asOf} warnings={summary.warnings}/>
  {summary.service&&Math.round(summary.service.funds.balance*100)===register.services?<DayunServices service={summary.service} annual={error?undefined:s?.servicesTotal} asOf={view.asOf}/>:<p role="status">Periksa sinkronisasi saldo jasa.</p>}
  </div>:
  <p role="status">{summaryError||(!view.error&&!summary?'Memeriksa advance kegiatan…':'Periksa sinkronisasi dana kegiatan dengan register sebelum menggunakan angka penyerapan.')}</p>)}
