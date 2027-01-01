@@ -922,8 +922,8 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
  }
  let updated=await mutate(env,row,u,action,changes,{...snapshot,note:changes.note||''},allocation);
  if(ctx&&['report_submit','report_check','report_approve'].includes(action)&&env.FINANCE_DRIVE_FOLDER_ID)
-  ctx.waitUntil(import('./excel-signatures.mjs').then(m=>m.saveSigned(env,'PJUM',id)).catch(()=>console.warn('Periksa arsip TTD PJUM',id)));
- if(action==='report_submit'&&ctx)ctx.waitUntil(syncAdvanceDrive(env,id).catch(()=>console.warn('Retry arsip PJUM',id)));
+  ctx.waitUntil(syncAdvanceDrive(env,id).then(()=>import('./excel-signatures.mjs')).then(m=>m.saveSigned(env,'PJUM',id)).catch(()=>console.warn('Periksa arsip TTD PJUM',id)));
+ if(action==='report_submit'&&ctx&&!env.FINANCE_DRIVE_FOLDER_ID)ctx.waitUntil(syncAdvanceDrive(env,id).catch(()=>console.warn('Retry arsip PJUM',id)));
  if(ctx&&((action==='submit'&&snapshot.archiveUm)||['check','approve'].includes(action)))ctx.waitUntil(syncOfficialUm(env,id).catch(()=>console.warn('Retry arsip UM',id)));
  if(action==='report_approve'&&updated.status==='settlement'){
   await settleApprovedReports(env,(await env.DB.prepare('SELECT * FROM yg_advance_requests ORDER BY seq').all()).results,updated.id);
