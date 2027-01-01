@@ -654,12 +654,20 @@ function fillActivity(){
 $('#project-choice').onchange=()=>run(loadBudget);$('#activity-choice').onchange=fillActivity;$('#overview-project').onchange=()=>run(loadOverview);
 $('#excel').onclick=e=>{if(dirty){e.preventDefault();notice('Simpan perubahan draf sebelum mengunduh Excel.');}};
 
+function priorReceiptVersions(record){
+ const files=record?.files||[],items=record?.report?.items||[];
+ const pdfs=files.filter(f=>f.purpose==='pjum'&&/\.pdf$/i.test(f.filename||''));
+ if(pdfs.length<2||!items.length||!items.every(i=>i.file_id&&files.some(f=>f.id===i.file_id)))return [];
+ const used=new Set(items.map(i=>i.file_id));
+ // A revision is active only if the saved lines actually refer to it.
+ const revised=new Set(pdfs.filter(f=>used.has(f.id)&&/[_ .-]revisi\.pdf$/i.test(f.filename))
+  .map(f=>f.filename.toLowerCase().replace(/[_ .-]revisi\.pdf$/,'.pdf')));
+ return pdfs.filter(f=>!used.has(f.id)&&revised.has(f.filename.toLowerCase()));
+}
 function visibleFiles(record,selectedId){
- const files=record?.files||[];
- // A saved line must keep its actual PDF identifier even if both copies are in use.
+ const files=record?.files||[],prior=new Set(priorReceiptVersions(record));
  const selected=selectedId&&files.find(f=>f.id===selectedId);
- if(selected?.duplicate_of)return files.filter(f=>f===selected||(!f.duplicate_of&&f.id!==selected.duplicate_of));
- return files.filter(f=>!f.duplicate_of);
+ return files.filter(f=>f===selected||(!prior.has(f)&&!f.duplicate_of&&f.id!==selected?.duplicate_of));
 }
 function receiptFile(f){return f.purpose==='pjum'&&['application/pdf','image/jpeg','image/png'].includes(f.mime);}
 function renderChecks(){
@@ -1058,6 +1066,19 @@ function renderPairSummary(){
  const archive=el('section',undefined,{className:'panel'});archive.append(el('h3','Arsip Google Drive'));
  const archived=new Map((current.drive.files||[]).map(f=>[f.file_id,f]));
  for(const file of visibleFiles(current)){const state=archived.get(file.id),line=el('p',file.filename+' — '+(state?.status==='archived'?'Tersimpan di Drive':state?.status==='error'?'Perlu sinkronisasi ulang':'Menunggu penyimpanan Drive'));if(state?.status==='archived'&&state.web_url)line.append(el('a',' Buka di Google Drive',{href:state.web_url,target:'_blank',rel:'noopener'}));archive.append(line);}
+ const prior=[...(current.receipt_history||[]),...priorReceiptVersions(current)];
+ if(prior.length){
+  const history=el('details');
+  history.append(el('summary','Riwayat versi kuitansi ('+prior.length+')'));
+  for(const file of prior){
+   const state=archived.get(file.id);
+   const href=state?.status==='archived'&&state.web_url||api+'/'+current.id+'/files/'+file.id+'?preview=1';
+   const entry=el('p');
+   entry.append(el('a',file.filename,{href,target:'_blank',rel:'noopener'}));
+   history.append(entry);
+  }
+  archive.append(history);
+ }
  const sync=el('button','Sinkronkan arsip Drive',{type:'button',className:'secondary'});sync.onclick=()=>run(async()=>{current=await request('/'+current.id+'/drive','POST',{});render();});archive.append(sync);box.append(archive);
  }
  for(const r of ready.missing)box.append(el('p','Kuitansi '+r.receipt_no+': '+r.issues.join('; '),{className:'note'}));
