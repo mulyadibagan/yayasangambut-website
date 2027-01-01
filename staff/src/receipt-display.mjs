@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 // Display metadata only. Preserve file IDs, original bytes and all OCR references.
 export async function receiptDisplayFiles(files,items,readBytes){
  const sizes=new Map(),groups=new Map(),linked=new Set((items||[]).map(i=>i.file_id));
@@ -12,8 +13,7 @@ export async function receiptDisplayFiles(files,items,readBytes){
    try{
     const bytes=await readBytes(f.id);
     if(!bytes||bytes.byteLength!==Number(f.size))continue;
-    const digest=await crypto.subtle.digest('SHA-256',bytes);
-    const key=new Uint8Array(digest).join(',');
+    const key=createHash('sha256').update(new Uint8Array(bytes)).digest('hex');
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(f);
    }catch{ /* Unverified copies remain visible. */ }
@@ -26,4 +26,17 @@ export async function receiptDisplayFiles(files,items,readBytes){
   for(const f of group)if(f!==primary)copies.set(f.id,primary.id);
  }
  return files.map(f=>copies.has(f.id)?{...f,duplicate_of:copies.get(f.id)}:f);
+}
+
+export async function receiptDetailView(data,readObject){
+ const items=data.report?.items||[];
+ const linked=new Set(items.map(item=>item.file_id));
+ const rows=await receiptDisplayFiles(data.files,items,async id=>{
+  const object=await readObject(id);
+  if(!object)return null;
+  if(object.arrayBuffer)return object.arrayBuffer();
+  return object.body?new Response(object.body).arrayBuffer():null;
+ });
+ // Keep every referenced ID available to line editors, including older clients.
+ return {...data,files:rows.filter(file=>!file.duplicate_of||linked.has(file.id))};
 }
