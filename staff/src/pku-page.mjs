@@ -5,7 +5,7 @@ import {fail,sha} from './core.mjs';
 import {financeProject} from './finance-integration.mjs';
 import {parseMandiriPaste,historyKey} from './finance-bank-import.mjs';
 import {jpikId} from "./jpik-gci.mjs";
-import {jpikReceipt,manualPairs,proposal,statementKey,appendRows} from './pku-ledger.mjs';
+import {decemberBankItem,jpikReceipt,manualPairs,proposal,statementKey,appendRows} from './pku-ledger.mjs';
 import {bookInputs} from './finance-journal.mjs';
 import {today} from './payroll-data.mjs';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -41,7 +41,7 @@ export async function pkuPage(req,env,user,owner){
  const approvedPD=owner?(await pdRows(env)).filter(d=>d.approved&&d.signed&&!d.completed):[];
  const eligiblePD=p=>p?.internalTransfer&&p.debit?.startsWith('1102.02 ')?approvedPD.filter(d=>
   d.amount*100===p.amount&&p.date>=new Date(Date.parse(d.approved)+7*3600000).toISOString().slice(0,10)):[];
- const plan=async r=>(await jpikReceipt(r,entries))??proposal(r,ctx);
+ const plan=async r=>decemberBankItem(r,entries)??(await jpikReceipt(r,entries))??proposal(r,ctx);
  if(post&&!preview){
   let entry=null;
   if(action==='import'){
@@ -60,6 +60,13 @@ export async function pkuPage(req,env,user,owner){
    if(pdId&&pdId!=='other'&&!pd)fail(409,'Form PD tidak sesuai atau sudah dipasangkan.');
    if(p&&await q('SELECT month FROM yg_close WHERE month=?',r.date.slice(0,7)).first())fail(409,'Periode sudah ditutup.');
    if(!p||form.get('digest')!==await sha(JSON.stringify(p)))fail(409,'Pasangan tidak sesuai atau sudah dibukukan.');
+   if(p.kind==='pku-bank-statement'){
+    const url=String(form.get('statementProof')||'').trim();
+    if(await sha(url)!=='cb4b3c803bc9a75c08ba78ce41f7be66a7fb93a0b92807667856430876d88ab5')fail(409,'Gunakan tautan PDF rekening koran Pekanbaru Desember 2026 yang sudah diverifikasi.');
+    r.project='YG';
+    p.url=url;
+    p.reports=[{number:'Rekening koran Pekanbaru · Desember 2026',url}];
+   }
    if(p.claimId){
     const treatment=form.get('treatment');
     if(!['expense','liability'].includes(treatment))fail(400,'Periksa akun KPB.');
@@ -100,13 +107,14 @@ export async function pkuPage(req,env,user,owner){
   const p=!r.source&&await plan(r);
   const confirmPair=x=>(eligiblePD(x).length?'<label>Form PD untuk transfer ini<select name="pdId" required><option value="">Pilih setelah memeriksa bukti</option>'+eligiblePD(x).map(d=>'<option value="'+esc(d.id)+'">'+esc(d.number)+'</option>').join('')+'<option value="other">Transfer lain</option></select></label>':'')+'<label><input required type="checkbox" name="confirmed" value="yes"> Saya sudah memeriksa Bintaro '+esc(x.bankId)+' · '+esc(x.bankReference)+' · '+esc(x.bankDescription||'')+' dan Pekanbaru. Ini transfer internal.</label>';
   const pairs=!p&&!r.source&&owner&&!preview?await Promise.all(manualPairs(r,ctx).map(async x=>start+hidden('key',r.key)+hidden('pair',x.bankId)+hidden('digest',await sha(JSON.stringify(x)))+confirmPair(x)+'<button name="action" value="post">'+esc(x.stage)+' · pasangkan dan bukukan</button></form>')):[];
-  const file=automatic.get('PKU:'+r.key);
+  const postedBank=entries.find(e=>e.kind==='pku-bank-statement'&&e.posted&&e.pkuKey===r.key&&e.source===r.source);
+  const file=postedBank?.reports?.[0]?.url||automatic.get('PKU:'+r.key);
   const proof=proofs.get(r.source);
   const receipt=proof&&proof.e.pkuKey===r.key&&proof.e.date===r.date&&proof.e.amount===Math.round(r.credit*100)&&proof.e.reference===r.reference?
     '<br><a href="'+esc(proof.url)+'" target="_blank" rel="noopener noreferrer">Bukti transfer Mandiri</a>':'';
   const label=r.source?esc(r.source)+receipt+(file&&entries.some(e=>e.posted&&e.source===r.source&&e.date===r.date&&e.amount===Math.round((r.credit||r.debit)*100))?'<br><a href="'+esc(file)+'" target="_blank" rel="noopener noreferrer">Rekening koran · baris cocok</a>':''):p?esc(p.stage+' · '+p.project+(p.advance?' · '+p.advance:'')):'Perlu verifikasi';
   return '<tr id="'+esc(r.source)+'"><td>'+esc(r.postedAt)+'</td><td>'+esc(r.description)+'<br>'+esc(r.reference)+'</td><td>'+money(r.debit)+'</td><td>'+money(r.credit)+'</td><td>'+money(r.balance)+'</td><td>'+label+pairs.join('')+
-   (p&&owner&&!preview?start+hidden('key',r.key)+hidden('digest',await sha(JSON.stringify(p)))+(p.internalTransfer?confirmPair(p):'')+(p.claimId?'<select name="treatment" required><option value="">Pilih akun debit KPB</option><option value="liability">Pelunasan utang penggantian biaya</option><option value="expense">Beban kegiatan program pertama kali</option></select>':'')+'<button name="action" value="post">'+(p.link?'Tautkan tanpa jurnal baru':'Bukukan satu jurnal')+'</button></form>':'')+'</td></tr>';
+   (p&&owner&&!preview?start+hidden('key',r.key)+hidden('digest',await sha(JSON.stringify(p)))+(p.kind==='pku-bank-statement'?'<p>Saving umum YG · Debit '+esc(p.debit)+' · Kredit '+esc(p.credit)+'</p><label>Tautan PDF rekening koran Pekanbaru<input name="statementProof" type="url" required></label>':'')+(p.internalTransfer?confirmPair(p):'')+(p.claimId?'<select name="treatment" required><option value="">Pilih akun debit KPB</option><option value="liability">Pelunasan utang penggantian biaya</option><option value="expense">Beban kegiatan program pertama kali</option></select>':'')+'<button name="action" value="post">'+(p.link?'Tautkan tanpa jurnal baru':'Bukukan satu jurnal')+'</button></form>':'')+'</td></tr>';
  }));
  const book=entries.filter(e=>e.businessAccount||e.pkuKey).reduce((n,e)=>n+(e.debit.startsWith('1102.02 ')?e.amount:-e.amount),0)/100;
  return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mandiri Pekanbaru · YG Finance</title>

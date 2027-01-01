@@ -125,3 +125,16 @@ export function manualPairs(row,ctx){
   return p?.internalTransfer?[{...p,reference:refKey(row.reference),manualPair:true,bankDescription:b.description}]:[];
  });
 }
+
+export function decemberBankItem(r,entries){
+ if(r.source||r.date!=='2026-12-31'||r.time!=='23:59:00'||!['','-'].includes(refKey(r.reference)))return null;
+ const interest=r.description==='Bunga 10803'&&r.credit===5683.29&&r.debit===0&&r.balance===225205683.29;
+ const tax=r.description==='Pajak 10803'&&r.debit===1136.66&&r.credit===0&&r.balance===225204546.63;
+ if(!interest&&!tax||r.key!==[r.date,r.time,cents(r.debit),cents(r.credit),cents(r.balance)].join('|'))return null;
+ const amount=cents(r.credit||r.debit);
+ if(entries.some(e=>e.pkuKey===r.key||(e.date===r.date&&e.amount===amount&&[e.debit,e.credit].includes(businessBank))))return null;
+ return {date:r.date,reference:r.reference,amount,posted:true,pkuKey:r.key,project:'YG',kind:'pku-bank-statement',
+  stage:(interest?'Pendapatan bunga':'Pajak bunga')+' Mandiri Pekanbaru · Desember 2026',
+  debit:interest?businessBank:'6102 · Beban pajak bunga bank',credit:interest?'4311 · Pendapatan bunga bank':businessBank,
+  bankDescription:r.description};
+}
