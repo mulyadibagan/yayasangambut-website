@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {pairedFinanceView,reportingBucket,awaitingApproval} from './paired-finance';
+import {normalizeUmSnapshot,pairedFinanceView,reportingBucket,awaitingApproval} from './paired-finance';
 const money=(v:number|null)=>v===null?'—':new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(v/100);
 const names:Record<string,string>={ARC1:'Aramco Phase 1',ARC2:'Aramco Phase 2',SPM25:'SPM 2025',ARC3:'Aramco Phase 3',SPMCLS:'SPM-CLS',PPCF:'PPCF',PENABULU:'Penabulu',CORE26:'Core Fund 2026',AK_CORE_2025:'Core Fund 2025',RESTO:'Restorasi Imbo Putui',APRIL:'APRIL Dayun',YG:'Operasional Yayasan',MAEARTH:'Ma Earth'};
 const safeLink=(url:string)=>url&&(url.startsWith('/finance/')||/^https:\/\//.test(url))?url:null;
@@ -9,10 +9,13 @@ export default function IntegratedFinance(props:any={}){
  const parentYear=props.year??props.selectedYear;
  useEffect(()=>{const q=new URLSearchParams(location.search);if(!parentYear&&q.has('year'))setYear(q.get('year')||'');const filter=q.get('status');if(['missing','review','processing','approval','complete'].includes(filter||''))setStatus(filter!);},[parentYear]);
  useEffect(()=>{if(parentYear)setYear(String(parentYear));},[parentYear]);
- useEffect(()=>{const controller=new AbortController();let active=true,loading=false;
-  const load=async()=>{if(loading)return;loading=true;try{const r=await fetch('/finance/integration/api',{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('Rekap UM–PJUM belum dapat dimuat.');const body=await r.json();if(!body.projects?.every((p:any)=>p.requests?.every((r:any)=>Array.isArray(r.reports))))throw Error('Data UM–PJUM sedang diperbarui. Silakan muat ulang.');if(active){setData(body);setError('');}}catch(e:any){if(active&&e.name!=='AbortError')setError(e.message);}finally{loading=false;}};
-  load();const focus=()=>{if(!document.hidden)load();};window.addEventListener('focus',focus);document.addEventListener('visibilitychange',focus);const timer=setInterval(focus,60000);
-  return()=>{active=false;controller.abort();clearInterval(timer);window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus);};
+ useEffect(()=>{const controller=new AbortController();let active=true,loading=false,pending=false,hadRows=false;
+  const load=async()=>{if(!active)return;if(loading){pending=true;return;}loading=true;pending=false;try{const r=await fetch('/finance/integration/api',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45000)])});if(!r.ok)throw Error('Rekap UM–PJUM belum dapat dimuat.');const body=normalizeUmSnapshot(await r.json());const hasRows=body.projects.some((p:any)=>p.requests.length);if(hadRows&&!hasRows)throw Error('Register UM kosong. Mencoba kembali otomatis.');hadRows=hasRows;if(!body.projects?.every((p:any)=>p.requests?.every((r:any)=>Array.isArray(r.reports))))throw Error('Data UM–PJUM sedang diperbarui. Sistem akan mencoba lagi.');if(active){setData(body);setError('');}}catch(e:any){if(active&&e.name!=='AbortError')setError(e.message);}finally{loading=false;if(active&&pending&&!document.hidden)queueMicrotask(()=>void load());}};
+  load();const focus=()=>{if(!document.hidden)load();};window.addEventListener('focus',focus);document.addEventListener('visibilitychange',focus);const timer=setInterval(focus,30000);
+  const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('yg-um-status-v1'):null;
+  if(channel)channel.onmessage=focus;
+  window.addEventListener('pageshow',focus);
+  return()=>{active=false;channel?.close();window.removeEventListener('pageshow',focus);controller.abort();clearInterval(timer);window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus);};
  },[]);
  const view=pairedFinanceView(data,{year,project,status,search});
  const queue=pairedFinanceView(data,{year,project,search}).rows;

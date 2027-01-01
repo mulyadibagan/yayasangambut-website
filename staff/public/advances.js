@@ -9,8 +9,8 @@ const money=n=>n===null?'Belum tersedia':new Intl.NumberFormat('id-ID',{style:'c
 const date=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'});
 function el(tag,text,attrs={}){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;Object.assign(e,attrs);return e;}
 function notice(s){$('#notice').textContent=s;}
-async function request(path='',method='GET',data){const response=await fetch(api+path,{method,headers:data?{'Content-Type':'application/json'}:{},...(data?{body:JSON.stringify(data)}:{})});const out=await response.json();if(!response.ok)throw Object.assign(Error(out.error||'Permintaan belum dapat diproses.'),{status:response.status});return out;}
-async function run(fn){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);notice('');try{await fn();}catch(e){notice(e.message);}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);if(current)permissions();const send=$('#send-pjum');if(send)send.disabled=busy||pjumReadiness(current,date()).blocked||dirty||!$('#preview-confirmed')?.checked;}}
+async function request(path='',method='GET',data){const response=await fetch(api+path,{method,...(method==='GET'?{cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(45000)}:{}),headers:data?{'Content-Type':'application/json'}:{},...(data?{body:JSON.stringify(data)}:{})});const out=await response.json();if(!response.ok)throw Object.assign(Error(out.error||'Permintaan belum dapat diproses.'),{status:response.status});if(method!=='GET')umChannel?.postMessage('changed');return out;}
+async function run(fn){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);notice('');try{await fn();}catch(e){notice(e.message);}finally{busy=false;if(repeatSync)queueMicrotask(syncVisibleUm);document.querySelectorAll('button').forEach(b=>b.disabled=false);if(current)permissions();const send=$('#send-pjum');if(send)send.disabled=busy||pjumReadiness(current,date()).blocked||dirty||!$('#preview-confirmed')?.checked;}}
 function own(){return current?.creator===me.id;}
 function editable(){return !current||own()&&['draft','returned'].includes(current.status);}
 function reportEditable(){return current&&own()&&['disbursed','pjum_draft','pjum_returned'].includes(current.status);}
@@ -44,8 +44,8 @@ function renderUmSummary(archiveQueue){
 }
 function pjumQueueLabel(records,mailLinked){
  const active=records.filter(row=>pjumProcessStatuses.has(row.status));
- const waiting=active.filter(row=>['disbursed','pjum_draft'].includes(row.status)&&!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id)).length;
- const drafts=active.filter(row=>row.status==='pjum_draft'&&!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id)).length;
+ const waiting=active.filter(row=>['disbursed','pjum_draft'].includes(row.status)&&(row.integrated||!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id))).length;
+ const drafts=active.filter(row=>row.status==='pjum_draft'&&(row.integrated||!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id))).length;
  const other=active.length-waiting;
  if(drafts)return 'Menunggu laporan PJUM ('+waiting+', termasuk '+drafts+' draf)'+(other?' · Dalam proses ('+other+')':'');
  if(!waiting)return other?'PJUM dalam proses ('+other+')':'Antrean PJUM (0)';
@@ -141,11 +141,11 @@ function list(){
  out.replaceChildren();
  const numberKey=value=>String(value??'').trim().toLowerCase().replace(/\s+/g,'');
  const key=(projectId,number)=>projectId+'|'+numberKey(number);
- const native=new Set(rows.filter(row=>row.number).map(row=>key(row.payload.project_id,row.number)));
+ const native=new Set(rows.filter(row=>row.number&&row.status!=='cancelled').map(row=>key(row.payload.project_id,row.number)+'|'+Math.round(row.total*100)));
  const matches=(projectId,fields)=> (!project||project===projectId)&&fields.join(' ').toLowerCase().includes(term);
  const mailLinked=linkedPjumEmails();
- const needsReport=row=>['disbursed','pjum_draft'].includes(row.status)&&!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id);
- const unreported=request=>request.paid&&!request.emailEvidence&&!request.reports.some(report=>report.submitted||report.approved);
+ const needsReport=row=>['disbursed','pjum_draft'].includes(row.status)&&(row.integrated||!mailLinked.has(row.legacy_id||'UM-WORKFLOW-'+row.id));
+ const unreported=request=>request.paid&&request.amount>0&&reportingBucket(request)==='missing';
  for(const row of rows){
   const missing=needsReport(row);
   if(!allowed.has(row.status)||status&&(status==='unreported'?!missing:row.status!==status)||!matches(row.payload.project_id,[row.number,row.payload.activity,row.payload.project,row.creator_name]))continue;
@@ -167,16 +167,16 @@ function list(){
   }
  }
  const archiveQueue=[];
- const seenArchive=new Set();
+
  for(const {projectId,request:um} of integratedAdvances){
-  if(native.has(key(projectId,um.number))||rows.some(row=>row.legacy_id===um.id||um.url==='/finance/advances?id='+row.id))continue;
-  const missing=unreported(um),completed=um.paid&&um.outstanding===0&&um.reports.some(report=>report.approved)&&um.approved<=um.amount+um.reimbursement;
-  if(um.id&&seenArchive.has(um.id))continue;
-  if(um.id)seenArchive.add(um.id);
-  const archived={status:'disbursed',legacy_id:um.id};
-  if(missing&&(!project||project===projectId))archiveQueue.push(archived);
-  if(!inUm&&!missing)continue;
-  const state=completed?'closed':missing?'disbursed':'archive';
+  if(native.has(key(projectId,um.number)+'|'+um.amount)||rows.some(row=>row.status!=='cancelled'&&(row.legacy_id===um.id||um.id==='UM-WORKFLOW-'+row.id||um.url==='/finance/advances?id='+row.id)))continue;
+  const missing=unreported(um),bucket=reportingBucket(um),completed=um.paid&&bucket==='complete';
+  const active=um.paid&&um.amount>0&&!completed;
+  const state=completed?'closed':missing?(um.draft>0||um.reportingStatus==='Draf PJUM'?'pjum_draft':'disbursed'):
+   active?(awaitingApproval(um)?'pjum_checked':um.reports.some(p=>p.status==='Perlu Revisi')?'pjum_returned':'pjum_submitted'):'archive';
+  const archived={status:state,id:'archive:'+um.id,legacy_id:um.id,integrated:true};
+  if(active&&(!project||project===projectId))archiveQueue.push(archived);
+  if(!inUm&&!active)continue;
   if(status&&(status==='unreported'?!missing:state!==status)||!matches(projectId,[um.number,um.title,projectId,um.submitter]))continue;
   if(!inUm)visibleQueue.push(archived);
   const item=el('article',undefined,{className:'record'});
@@ -192,7 +192,7 @@ function list(){
    }
    if(evidence.remaining)item.append(el('small','Komponen lain perlu diperiksa terpisah · '+money(evidence.remaining)));
   }else item.append(el('strong',um.title),el('small',um.number+' · '+(um.submitter||projectId)),el('small',
-   (completed?'Selesai':missing?'Sudah cair · PJUM belum dilaporkan':um.reportingStatus||um.status)+' · '+money(um.amount/100)));
+   (completed?'Selesai':state==='pjum_draft'?'Draf PJUM':missing?'Sudah cair · PJUM belum dilaporkan':um.reportingStatus||um.status)+' · '+money(um.amount/100)));
   if(!archiveLink(item,'Buka Excel UM',um.workbook)&&um.url)
    item.append(el('a','Buka dokumen UM',{href:um.url,target:'_blank',rel:'noopener'}));
   archiveLink(item,'Cetak PDF UM',um.printPdf);
@@ -204,7 +204,7 @@ function list(){
  renderUmSummary(archiveQueue);
  if(inUm){
   const nativeMissing=rows.filter(row=>needsReport(row)&&(!project||row.payload.project_id===project)).length;
-  const archivedMissing=archiveQueue.length;
+  const archivedMissing=archiveQueue.filter(needsReport).length;
   const card=el('article','Sudah cair, PJUM belum dilaporkan');
   card.append(el('strong',nativeMissing+archivedMissing));
   const linked=integratedAdvances.filter(x=>(!project||project===x.projectId)&&x.request.emailEvidence);
@@ -328,7 +328,89 @@ function permissions(){
  if(current)$('#excel').href=linkedDayunDraft?'https://drive.google.com/uc?export=download&id=1eEe3SyFtocAXLpm98VcdREhFLLceoRpO':api+'/'+current.id+'/excel';
  $('#um-form').querySelectorAll('select').forEach(e=>e.disabled=!edit);if(rep)$('#upload-box').hidden=true;
 }
-async function reload(){rows=await request();integratedPjum=null;integratedAdvances=[];if(me.dashboard){try{const response=await fetch('/finance/integration/api',{cache:'no-store'});if(!response.ok)throw Error('Register UM terintegrasi belum dapat dimuat.');const data=await response.json();integratedPjum=data;integratedAdvances=data.projects.flatMap(project=>project.requests.map(request=>({projectId:project.id,request})));}catch(e){notice(e.message);}}if(me.director||me.finance){try{pjumArchive=await request('/legacy');}catch(e){pjumArchive=[];notice('Arsip UM belum dapat dimuat. '+e.message);}}refreshPjumChoices();renderSubmittedPjum();list();if($('#overview-project').value)await loadOverview();}
+function reportingBucket(row){
+ const sent=(row.reports||[]).filter(p=>p.submitted===true||p.status==='Perlu Revisi');
+ if(!sent.length)return 'missing';
+ if(sent.some(p=>p.workflowStatus&&p.workflowStatus!=='closed'))return 'review';
+ if(row.underReview>0||sent.some(p=>p.status==='Perlu Revisi'||p.approved===false))return 'review';
+ if(sent.every(p=>p.workflowStatus==='closed'))return 'complete';
+ return row.outstanding===0&&row.approved>0?'complete':'review';
+}
+function awaitingApproval(row){
+ const pending=(row.reports||[]).filter(p=>p.submitted&&!p.approved);
+ return pending.length>0&&pending.every(p=>p.workflowStatus==='pjum_checked')&&
+  !row.reports.some(p=>p.status==='Perlu Revisi')&&reportingBucket(row)==='review';
+}
+function normalizeUmSnapshot(data){
+ if(!Array.isArray(data?.projects)||!data.projects.length)throw Error('Register UM belum lengkap.');
+ const seen=new Map();
+ const projects=data.projects.map(project=>{
+  if(!Array.isArray(project.requests))throw Error('Arsip UM belum lengkap.');
+  const requests=project.requests.filter(um=>{
+   if(!um.id||!Array.isArray(um.reports))throw Error('Rincian UM belum lengkap.');
+   const key=JSON.stringify([project.id,um.id]);
+   const signature=JSON.stringify([um.paid,um.amount,um.outstanding,um.reportingStatus,um.reports.map(p=>[p.id,p.status,p.workflowStatus,p.submitted,p.approved,p.amount])]);
+   if(seen.has(key)){
+    if(seen.get(key)!==signature)throw Error('Status UM bertentangan. Sistem akan mencoba lagi.');
+    return false;
+   }
+   seen.set(key,signature);
+   return true;
+  });
+  return {...project,requests};
+ });
+ return {...data,projects};
+}
+let syncVersion=0,refreshing=false,repeatSync=false,lastSnapshot='';
+const umChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('yg-um-status-v1'):null;
+function syncWarning(message){
+ let box=$('#um-sync-warning');
+ if(!box){box=el('p',undefined,{id:'um-sync-warning'});box.setAttribute('role','status');$('#notice').after(box);}
+ box.textContent=message;box.hidden=!message;
+}
+async function reload(background=false){
+ const version=++syncVersion;
+ const valid=()=>version===syncVersion&&(!background||!busy);
+ const register=async()=>{
+  if(!me.dashboard)return null;
+  const response=await fetch('/finance/integration/api',{cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(45000)});
+  if(!response.ok)throw Error('Register UM terintegrasi belum dapat dimuat.');
+  return normalizeUmSnapshot(await response.json());
+ };
+ let next,data,archive;
+ try{
+  [next,data,archive]=await Promise.all([request(),register(),me.director||me.finance?request('/legacy'):Promise.resolve([])]);
+  if(!valid())return;
+  if(!Array.isArray(next)||!Array.isArray(archive)||next.some(r=>!r.id))throw Error('Daftar UM belum lengkap.');
+  next=[...new Map(next.map(r=>[r.id,r])).values()];
+  if(integratedAdvances.length&&!data?.projects.some(p=>p.requests.length))throw Error('Register UM kosong.');
+ }catch(e){
+  if(valid())syncWarning('Sinkronisasi tertunda. '+(lastSnapshot?'Data terakhir tetap ditampilkan. ':'')+'Sistem akan mencoba lagi otomatis.');
+  return;
+ }
+ syncWarning('');
+ const fingerprint=JSON.stringify([next,data?.projects,data?.records,archive]);
+ if(background&&fingerprint===lastSnapshot)return;
+ rows=next;integratedPjum=data;pjumArchive=archive;
+ integratedAdvances=data?data.projects.flatMap(project=>project.requests.map(request=>({projectId:project.id,request}))):[];
+ if(!background||(!dirty&&!pjumSelection&&!document.querySelector('#pair-form input[type=file]')?.files?.length))refreshPjumChoices();
+ renderSubmittedPjum();list();lastSnapshot=fingerprint;
+ if(!background&&$('#overview-project').value)await loadOverview();
+}
+async function syncVisibleUm(){
+ if(!me||document.hidden)return;
+ if(refreshing||busy){repeatSync=true;return;}
+ refreshing=true;repeatSync=false;
+ try{await reload(true);}finally{
+  refreshing=false;
+  if(repeatSync&&!busy)queueMicrotask(syncVisibleUm);
+ }
+}
+if(umChannel)umChannel.onmessage=syncVisibleUm;
+window.addEventListener('focus',syncVisibleUm);
+window.addEventListener('pageshow',syncVisibleUm);
+document.addEventListener('visibilitychange',syncVisibleUm);
+if(typeof setInterval==='function')setInterval(syncVisibleUm,30000);
 async function saveUm(){if(!$('#um-form').reportValidity())return;const form=$('#um-form'),data=Object.fromEntries(['project_id','project','activity','location','start','end','notes','bank','account','account_name'].map(k=>[k,form.elements[k].value]));data.items=items('#um-items');current=await request(current?'/'+current.id:'',current?'PUT':'POST',{...data,...(current?{version:current.version}:{})});dirty=false;await reload();render();notice('Draf UM tersimpan.');}
 function umReviewDraft(row){
  const url=new URL('https://mail.google.com/mail/'),p=row.payload;
@@ -1000,5 +1082,6 @@ function pjumReviewSummary(checks,total){
  if(!total||rows.length!==total)return 'Menunggu hasil pemeriksaan lengkap.';
  const confirmed=rows.filter(r=>r.resolved&&r.manual?.status==='matched'&&!r.issues?.length).length;
  const pending=rows.filter(r=>r.issues?.length||r.manual?.status==='needs_fix'||!(r.resolved&&r.manual?.status==='matched')&&(!r.read||r.result?.error||r.warnings?.length||!r.comparisons?.length||r.comparisons.some(c=>c.status!=='Cocok'))).length;
- return 'Nominal cocok '+rows.filter(r=>r.comparisons?.some(c=>c.field==='amount'&&c.status==='Cocok')).length+'/'+total+' · '+Math.max(pending,checks.unresolved||0)+' kuitansi perlu ditinjau · '+confirmed+' dikonfirmasi pelapor dari '+total+' kuitansi.';
+ const prefix=rows.some(r=>r.comparisons?.some(c=>c.field==='amount'))?'Nominal cocok '+rows.filter(r=>r.comparisons?.some(c=>c.field==='amount'&&c.status==='Cocok')).length+'/'+total+' · ':'';
+ return prefix+Math.max(pending,checks.unresolved||0)+' kuitansi perlu ditinjau · '+confirmed+' dikonfirmasi pelapor dari '+total+' kuitansi.';
 }
