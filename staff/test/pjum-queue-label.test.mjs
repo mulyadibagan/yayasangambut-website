@@ -55,3 +55,17 @@ test('refresh preserves dirty form and last good snapshot, recovers and ignores 
  await api.refresh();release({ok:true,json:async()=>snapshot(sample)});await slow;
  assert.equal(api.value(),300);
 });
+
+test('2025 reconciled UM match Indonesian dates once and leave source rows intact',()=>{
+ const normalize=runInNewContext(sync.split('let syncVersion')[0]+'normalizeUmSnapshot');
+ const make=(id,number,title,date,amount)=>({id,number,title,date,amount,unaccounted:amount,paid:true,submitter:'Riandra Hamdani',reports:[]});
+ const a=make('a','Corefund','Core Funding & Servis Laptop','8 Apr 2025',8810800000);
+ const b=make('b','BPDP','Workshop Agroforestri Kopi Siak & Bengkalis','12 Des 2025',19600000000);
+ const result=normalize(snapshot(a,b,a)).projects[0].requests;
+ assert.equal(result.length,2);
+ assert.equal(result.reduce((sum,r)=>sum+r.reported,0),28410800000);
+ assert.ok(result.every(r=>r.archiveMatch&&r.unaccounted===0));
+ assert.equal(a.unaccounted,8810800000);
+ for(const change of [{date:'8 Apr 2026'},{date:'9 Apr 2025'},{draft:1},{reports:[{id:'existing'}]},{title:'Other'}])
+  assert.ok(!normalize(snapshot({...a,...change})).projects[0].requests[0].archiveMatch);
+});
