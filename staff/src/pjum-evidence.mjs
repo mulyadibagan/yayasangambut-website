@@ -309,7 +309,7 @@ function retailNet(v){
  if(v.document_type!=='retail'||!/^(IDR|RP)$/i.test(field(v.currency)||'')||v.slip_parts!=null)return null;
  const [gross,discount,net,cash,change]=['total_item','total_discount','total_belanja','cash_tendered','change_due'].map(k=>amountIdr(field(v[k])));
  if(!(gross>0&&discount>0&&net>0&&cash>0&&change!=null&&gross-discount===net&&cash-change===net))return null;
- if(field(v.paid_total)&&amountIdr(field(v.paid_total))!==net)return null;
+ if([v.paid_total,v.jumlah].some(x=>field(x)&&amountIdr(field(x))!==net))return null;
  return !field(v.amount)||[net,cash,gross].includes(amountIdr(field(v.amount)))?String(net):null;
 }
 function rentalTotal(v){
@@ -758,7 +758,7 @@ export async function scanReceipt(env,bytes,mime,page,previous=null,document=nul
   if(parts&&reading.currency==='IDR'&&/^IDR$/i.test(field(value.currency)||'')){
    reading.slip_parts=value.slip_parts;
    // Only total separate receipts. A conflicting grand total always needs review.
-   if([value.amount,value.paid_total,value.jumlah].every(x=>x==null||x==='')&&!['rental','lodging'].includes(reading.document_type)){
+   if([value.amount,value.paid_total,value.jumlah,value.total_belanja,value.total_discount,value.cash_tendered,value.change_due].every(x=>x==null||x==='')&&!['rental','lodging'].includes(reading.document_type)){
     reading.amount=parts.sum;
     reading.derived_total=true;
    }else if(reading.amount!==parts.sum)reading.parts_conflict=true;
