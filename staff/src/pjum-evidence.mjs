@@ -304,6 +304,14 @@ function modelFields(response,list=false){
  return v;
 }
 // Only explicit, mutually consistent totals can override a copied daily rate.
+// Accept a printed retail net only when both the discount and tender reconcile.
+function retailNet(v){
+ if(v.document_type!=='retail'||!/^(IDR|RP)$/i.test(field(v.currency)||'')||v.slip_parts!=null)return null;
+ const [gross,discount,net,cash,change]=['total_item','total_discount','total_belanja','cash_tendered','change_due'].map(k=>amountIdr(field(v[k])));
+ if(!(gross>0&&discount>0&&net>0&&cash>0&&change!=null&&gross-discount===net&&cash-change===net))return null;
+ if([v.paid_total,v.jumlah].some(x=>field(x)&&amountIdr(field(x))!==net))return null;
+ return !field(v.amount)||[net,cash,gross].includes(amountIdr(field(v.amount)))?String(net):null;
+}
 function rentalTotal(v){
  const rate=amountIdr(field(v.unit_price)),paid=amountIdr(field(v.paid_total));
  const units=field(v.units)?.match(/^(\d{1,3})(?:\s*(?:hari|days?))?$/i);
@@ -337,6 +345,7 @@ const monthNames=['jan januari january','feb februari february','mar maret march
 function dateId(value){
  if(typeof value!=='string')return null;
  const raw=value.trim().toLowerCase()
+  .replace(/^(senin|selasa|rabu|kamis|jumat|jum'at|sabtu|minggu)\s*\/\s*(?=\d)/,'$1 ')
   .replace(/^(?:senin|selasa|rabu|kamis|jumat|jum'at|sabtu|minggu)\s*,?\s+(?=\d)/,'')
   .replace(/^(\d{1,2}\s+[a-z]+)\s*,\s*(20\d\d)$/,'$1 $2')
   .replace(/^(?:tanggal berangkat|check[ -]?out|tanggal pembayaran)\s*:?\s*/,'').replace(/^(\d{1,2})\s*([./-])\s*(\d{1,2})\s*[./-]\s*(20\d\d)$/,'$1$2$3$2$4');
@@ -363,7 +372,9 @@ export function parseReading(value,wideSlip=false){
  const raw=field(value.amount),total=field(value.paid_total);
  // Only reconcile a rate misread if BOTH printed totals independently support the same value.
  const verifiedRental=rentalTotal(value);
- const original=verifiedRental?total:raw||total;
+ const net=retailNet(value);
+ const original=verifiedRental?total:net||raw||total;
+ const retailConflict=value.document_type==='retail'&&!net&&['total_belanja','total_discount','cash_tendered','change_due'].some(k=>field(value[k]));
  const code=field(value.currency)?.toUpperCase();
  const prefix=original?.match(/^(MYR|RM|USD|SGD|EUR|IDR|RP)\b|^(MYR|RM|USD|SGD|EUR|IDR|RP)(?=\d)/i)?.[0]?.toUpperCase();
  const currency=[prefix,code].find(v=>v&&!['IDR','RP'].includes(v))||
@@ -374,7 +385,7 @@ export function parseReading(value,wideSlip=false){
  const price=amountIdr(field(value.unit_price)),count=Number(field(value.units)?.replace(/\s*(?:hari|days?)$/i,''));
  const paid=amountIdr(field(value.paid_total));
  const unconfirmed=wideSlip&&value.document_type==='rental'&&(!paid||paid!==amountIdr(field(value.jumlah))||price>0&&price===paid&&count!==1);
- const inconsistent=!currency&&(unconfirmed||(value.document_type==='rental'&&field(value.jumlah)&&amountIdr(field(value.jumlah))!==amountIdr(original))||(price>0&&Number.isSafeInteger(count)&&count>1&&amountIdr(original)===price)||
+ const inconsistent=!currency&&(retailConflict||unconfirmed||(value.document_type==='rental'&&field(value.jumlah)&&amountIdr(field(value.jumlah))!==amountIdr(original))||(price>0&&Number.isSafeInteger(count)&&count>1&&amountIdr(original)===price)||
   (paid!=null&&amountIdr(original)!==paid));
  const iso=dateId(value.date),printed=dateId(rawDate);
  const conflict=!!(rawDate&&(!printed||iso&&iso!==printed||payment&&field(value.date_text)&&dateId(field(value.date_text))!==printed));
@@ -727,7 +738,7 @@ export async function scanReceipt(env,bytes,mime,page,previous=null,document=nul
  let reason='Layanan baca gagal merespons';
  try{
   let binary='';for(let i=0;i<input.bytes.length;i+=8192)binary+=String.fromCharCode(...input.bytes.subarray(i,i+8192));
-  const response=await env.AI.run('@cf/google/gemma-4-26b-a4b-it',{messages:[{role:'user',content:[{type:'text',text:(image.fax?'Read this monochrome scan. Two identical copies of a slip count once. Read Total Belanja or Total, never cash tendered, change or discount. Check faint leading digits. ':'')+instruction+(dateOnly?'':' Check handwritten 1 versus 7, leading digits, thousands groups and full year against other glyphs. If uncertain return null. If multiple DISTINCT independent IDR slips on the same page add slip_parts as array of [unique printed reference or distinct vendor plus physical position, final total in integer rupiah] pairs. Use currency IDR for Indonesian rupiah. Inspect top and bottom and both sides. Check handwritten numerals against Terbilang. Never include duplicate crops, summary, transfer proof, change, line items or subtotals. Omit if ambiguous. Do not calculate. For separate slips leave amount null unless an explicit combined total is printed.')},{type:'image_url',image_url:{url:'data:'+image.mime+';base64,'+btoa(binary)}}]}],temperature:0,chat_template_kwargs:{enable_thinking:false},max_completion_tokens:retry?2400:1200});
+  const response=await env.AI.run('@cf/google/gemma-4-26b-a4b-it',{messages:[{role:'user',content:[{type:'text',text:(image.fax?'Read this monochrome scan. Two identical copies of a slip count once. Read Total Belanja or Total, never cash tendered, change or discount. Check faint leading digits. ':'')+instruction+(dateOnly?'':' On retail slips read Total Belanja after discounts once, never Total Item or Tunai. For one discounted IDR receipt with all five lines clearly printed set document_type=retail and transcribe total_item, total_discount (positive magnitude), total_belanja, cash_tendered (Tunai), change_due (Kembalian) as integer rupiah. Never calculate missing lines. For rentals read Uang Sebesar and check Terbilang, never use plate numbers. Check handwritten 1 versus 7, leading digits, thousands groups and full year against other glyphs. If uncertain return null. If multiple DISTINCT independent IDR slips on the same page add slip_parts as array of [unique printed reference or distinct vendor plus physical position, final total in integer rupiah] pairs. Use currency IDR for Indonesian rupiah. Inspect top and bottom and both sides. Check handwritten numerals against Terbilang. Never include duplicate crops, summary, transfer proof, change, line items or subtotals. Omit if ambiguous. Do not calculate. For separate slips leave amount null unless an explicit combined total is printed.')},{type:'image_url',image_url:{url:'data:'+image.mime+';base64,'+btoa(binary)}}]}],temperature:0,chat_template_kwargs:{enable_thinking:false},max_completion_tokens:retry?2400:1200});
   reason=response?.choices?.[0]?.finish_reason==='length'?'Jawaban terpotong':'Format jawaban tidak dapat dibaca';
   const value=modelFields(response);
   reason='Tidak ada data kuitansi terbaca';
@@ -747,7 +758,7 @@ export async function scanReceipt(env,bytes,mime,page,previous=null,document=nul
   if(parts&&reading.currency==='IDR'&&/^IDR$/i.test(field(value.currency)||'')){
    reading.slip_parts=value.slip_parts;
    // Only total separate receipts. A conflicting grand total always needs review.
-   if([value.amount,value.paid_total,value.jumlah].every(x=>x==null||x==='')&&!['rental','lodging'].includes(reading.document_type)){
+   if([value.amount,value.paid_total,value.jumlah,value.total_belanja,value.total_discount,value.cash_tendered,value.change_due].every(x=>x==null||x==='')&&!['rental','lodging'].includes(reading.document_type)){
     reading.amount=parts.sum;
     reading.derived_total=true;
    }else if(reading.amount!==parts.sum)reading.parts_conflict=true;
