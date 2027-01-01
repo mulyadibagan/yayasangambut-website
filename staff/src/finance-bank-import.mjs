@@ -1,4 +1,4 @@
-import {pendingPkuRefunds} from './pku-refunds.mjs';
+import {pendingPkuRefunds,projectRefunds,aprilPostedCash} from './pku-refunds.mjs';
 import {officialClaimSQL} from './report-archive.mjs';
 import {receiptPage,restorePreview,needsPreview} from './receipt-page.mjs';
 import {addArchive,recoverIndex} from './project-receipt-archive.mjs';
@@ -389,7 +389,8 @@ export async function bankImportRoute(req,env,user,payload,ctx){
      asOf:closing.asOf||history.to,pkuDate:last?.date});
    }
    const key=new URL(req.url).searchParams.get('project');
-   const register=overlayProjects(projectRegister(history),await pkuEntries(env));
+   const projectEntries=await pkuEntries(env);
+   const register=overlayProjects(projectRegister(history),projectEntries);
    const project=register.projects.find(p=>p.key===key);
    if(!project)fail(404,'Proyek tidak ada di register aktif.');
    const id=financeProject(key);
@@ -404,9 +405,15 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    const docs=await readIntegratedFinance(env,undefined,{register:history,reconcileAdvances:false,workflowRows:advances.results});
    const requests=docs.projects.find(p=>p.id===id)?.requests||[];
    const claimIds=new Set(claims.results.filter(r=>financeProject(String(r.allocation||'').split('·')[0].trim())===id).map(r=>r.id));
+   const pkuState=await q(env,'SELECT setting_value FROM finance_settings WHERE setting_key=?',statementKey).first();
+   const balances=await projectRefunds(env,JSON.parse(pkuState?.setting_value||'{}').rows||[],projectEntries,history.rows,advances.results,
+    a=>financeProject(JSON.parse(a.payload||'{}').project_id)===id);
    const withReceipts=id!=='APRIL'&&new URL(req.url).searchParams.get("print")!=="1";
+   const openClaims=new Set([...claimIds].filter(k=>!projectEntries.some(e=>e.posted&&e.claimId!=null&&String(e.claimId)===String(k))));
    const summary=activitySummary({withReceipts,project,activities,config,requests,records:docs.records,
-    workflows:advances.results,queue,claimIds,projectId:id,splitPaid});
+    workflows:advances.results,queue,claimIds:openClaims,projectId:id,splitPaid});
+   summary.refundWaiting=Math.round(balances.waiting*100);
+   summary.refundDraft=Math.round(balances.draft*100);
    if(['CORE25','AK_CORE_2025'].includes(key)){
     summary.account117=await read117(env,history,docs);
     summary.cashClosed=project.closed===true && project.balance===0;
@@ -577,7 +584,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    }catch{audit=null;} // Keep balances accessible, never report a failed check as matched.
   }
   const adj=key=>businessDelta(pk,key)/100;
- const funds=dayunFunds(history);
+ const funds=dayunFunds(await aprilPostedCash(env,history,second,pk));
  const displayProjects=[...closing.projects];
  if(pk.some(e=>e.posted&&e.cashKey===jpikId)&&!displayProjects.some(p=>p.key===jpikId))
   displayProjects.push({key:jpikId,name:jpikName,balance:0});
