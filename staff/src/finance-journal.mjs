@@ -1701,7 +1701,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const archivePanel='<p><a href="/finance/controls#arsip-gl">Mutasi dan buku besar 2022–2025 per proyek</a> · Referensi di luar saldo berjalan</p>'+(historic.length?`<details><summary>Referensi PJUM audit 2025 (${historic.length})</summary><p>Arsip ini tidak menambah saldo atau beban tahun berjalan. <a href="${auditUrl}">Buka buku besar audit 2025</a></p><ul>${historic.join('')}</ul></details>`:'');
   const heading = isLedger ? 'Buku Besar' : 'Jurnal Umum';
   if (isLedger) {
-    const eligible = opened ? selected.filter(inYear) : selected;
+    const eligible = opened ? selected.filter(e=>inYear(e)||(!from&&!through&&e.date?.slice(0,4)>year)) : selected;
     const previous = accountLedger(eligible.filter(entry => from && entry.date < from));
     const byName = new Map(accountLedger(eligible).map(account => [account.name,account]));
     const contents = accountOptions.filter(name => (!accountName || name === accountName) && (byName.has(name)||balances.has(name.split(' · ')[0]))).map(name => {

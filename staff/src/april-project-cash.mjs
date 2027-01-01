@@ -238,7 +238,11 @@ export async function aprilProjectCashRoute(req, env, user) {
     const service={funds:groups.services,draft:serviceTotal(['pjum_draft','pjum_returned']),reported:serviceTotal(['pjum_submitted','pjum_checked','settlement','closed']),saving,...(distribution?{distribution}:{})};
     const expenses=um.flatMap(dayunExpenseLines).concat(claimLines);
     if(financeDashboardAccess(user))await aprilDetails(env,expenses,claims,um,settled);
-    return Response.json({expenses,service,returns,activityFunds:groups.activities,settled,openActivities:um.filter(a=>!a.service&&['disbursed','pjum_draft','pjum_returned'].includes(a.status)).reduce((n,a)=>n+a.total,0),reported,due,paid,estimate,projected:projected===null?null:projected+returns.waiting,warnings,
+    const postedRows=rows.filter(r=>r.pkuKey).map(r=>{
+      const entry=entries.find(e=>e.source===r.id&&e.pkuKey===r.pkuKey);
+      return {...r,evidence:entry?.url?[{label:'Dokumen transaksi',url:entry.url}]:[]};
+    });
+    return Response.json({postedRows,expenses,service,returns,activityFunds:groups.activities,settled,openActivities:um.filter(a=>!a.service&&['disbursed','pjum_draft','pjum_returned'].includes(a.status)).reduce((n,a)=>n+a.total,0),reported,due,paid,estimate,projected:projected===null?null:projected+returns.waiting,warnings,
       refunds:rows.filter(r=>r.kind==='refund'&&r.id).map(r=>[r.id,r.credit])},
       {headers:{'Cache-Control':'private, no-store'}});
   }

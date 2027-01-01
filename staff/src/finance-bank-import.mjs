@@ -311,6 +311,18 @@ async function coreReview(env,user,history,request){
  return {ok:true};
 }
 
+async function postedRegister(env,history,entries,evidence){
+ const register=overlayProjects(projectRegister(history,evidence),entries);
+ const project=register.projects.find(p=>p.key==='APRIL');
+ if(project&&entries.some(e=>e.posted&&e.cashKey==='APRIL'&&e.pkuKey)){
+  const stored=await env.DB.prepare('SELECT setting_value FROM finance_settings WHERE setting_key=?').bind(statementKey).first();
+  const rows=JSON.parse(stored?.setting_value||'{}').rows||[];
+  const {entries:lines,...funds}=dayunFunds(await aprilPostedCash(env,history,rows,entries));
+  project.funds=funds;
+  project.fundHistory=lines.map(({date,source,amount,stage})=>({date,source,amount,stage}));
+ }
+ return register;
+}
 export async function bankImportRoute(req,env,user,payload,ctx){
  if(new URL(req.url).searchParams.get('view')==='restore-preview')return restorePreview(req,env,user);
  if(new URL(req.url).searchParams.get('view')==='receipt-page')return receiptPage(req,env,user);
@@ -390,7 +402,7 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    }
    const key=new URL(req.url).searchParams.get('project');
    const projectEntries=await pkuEntries(env);
-   const register=overlayProjects(projectRegister(history),projectEntries);
+   const register=await postedRegister(env,history,projectEntries);
    const project=register.projects.find(p=>p.key===key);
    if(!project)fail(404,'Proyek tidak ada di register aktif.');
    const id=financeProject(key);
@@ -477,13 +489,13 @@ export async function bankImportRoute(req,env,user,payload,ctx){
    if(!financeDashboardAccess(user))fail(403,'Akses keuangan diperlukan.');
    if(new URL(req.url).searchParams.get('summary')==='1'){
     // Same posted balances and status as the detailed view, without evidence lookup or row payloads.
-    const register=overlayProjects(projectRegister(history),await pkuEntries(env));
+    const register=await postedRegister(env,history,await pkuEntries(env));
     return response({asOf:register.asOf,projects:register.projects.map(({rows,fundHistory,...totals})=>totals)});
    }
    const [evidence,entriesPKU]=await Promise.all([
     projectEvidenceIndex(env,history,new URL(req.url)),pkuEntries(env)
    ]);
-   const register=overlayProjects(projectRegister(history,evidence),entriesPKU);
+   const register=await postedRegister(env,history,entriesPKU,evidence);
    if(new URL(req.url).searchParams.get('summary')==='documents')
     return response({asOf:register.asOf,projects:register.projects.map(projectDocumentSummary)});
    return response(register);

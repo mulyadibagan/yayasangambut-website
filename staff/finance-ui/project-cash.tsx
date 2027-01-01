@@ -65,7 +65,7 @@ export function useProjectCash(selection:ReactNode,april:boolean,jpik=false){
   document.addEventListener('visibilitychange',refresh);
   return ()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
  },[]);
- const project=report?.asOf.startsWith(selected.year)&&selected.year?report.projects.find(p=>p.key===selected.key):undefined;
+ const project=report&&selected.year&&(report.asOf.startsWith(selected.year)||(april&&selected.key==='APRIL'&&selected.year==='2026'&&report.asOf.startsWith('2027')))?report.projects.find(p=>p.key===selected.key):undefined;
  return {root,project,portfolio:activeProjectsFirst(report?.projects??[]),asOf:report?.asOf||'',error,...selected};
 }
 type State=ReturnType<typeof useProjectCash>;

@@ -46,6 +46,11 @@ test('Position summary limits the payload only after overlay, with no evidence l
  const route=source.slice(start,source.indexOf("if(view==='salary-reserve')",start));
  assert.ok(route.indexOf('if(!financeDashboardAccess')>=0);
  assert.ok(route.indexOf('if(!financeDashboardAccess')<route.indexOf("get('summary')"));
- assert.ok(route.includes('overlayProjects(projectRegister(history),await pkuEntries(env))'));
+ assert.ok(route.includes('await postedRegister(env,history,await pkuEntries(env))'));
+ const helper=source.slice(source.indexOf('async function postedRegister'),source.indexOf('export async function bankImportRoute'));
+ assert.ok(helper.includes('overlayProjects(projectRegister(history,evidence),entries)'));
+ assert.ok(helper.includes('dayunFunds(await aprilPostedCash(env,history,rows,entries))'));
+ assert.ok(!helper.includes('projectEvidenceIndex'));
+ assert.ok(!route.slice(0,route.indexOf('return response')).includes('projectEvidenceIndex'));
  assert.ok(route.includes('({rows,fundHistory,...totals})=>totals'));
 });
