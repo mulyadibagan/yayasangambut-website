@@ -424,7 +424,7 @@ function page(rows, selected, user) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Penggantian Biaya · YG Finance</title><link rel="stylesheet" href="/advances.css"></head><body>
     <header><a class="brand" href="/finance">YG Finance</a><nav><a href="/finance/advances">UM &amp; PJUM</a></nav></header>
-    <main><h1>Penggantian Biaya</h1><p>Ajukan penggantian atas biaya Yayasan yang sudah dibayar pribadi tanpa uang muka.</p>
+    <main><h1>Penggantian Biaya</h1>${financeOwner(user)?'<p><a href="?signed=current">Arsip tanda tangan · PJUM dan KPB 01/2027</a></p>':''}<p>Ajukan penggantian atas biaya Yayasan yang sudah dibayar pribadi tanpa uang muka.</p>
     <section class="yg-stages" aria-label="Tahapan klaim KPB">${cards}</section>\n    <details class="panel"><summary>Ajukan klaim baru</summary>
     <form method="post" enctype="multipart/form-data" action="${path}">
       <div class="grid"><label>Keperluan<input name="title" maxlength="200" required></label>
@@ -451,6 +451,11 @@ function page(rows, selected, user) {
 export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
   if (!advanceAccess(user)) fail(403, 'Anda tidak memiliki akses ke penggantian biaya.');
   const pathname = new URL(req.url).pathname;
+  if(pathname===path&&new URL(req.url).searchParams.get('signed')==='current'){
+    if(!financeOwner(user))fail(403,'Hanya Direktur.');
+    const {currentCopies}=await import('./excel-signatures.mjs');
+    return currentCopies(req,env,user);
+  }
   const suffix = pathname.slice(path.length);
   const match = suffix.match(/^\/([1-9]\d*)(?:\/files\/(workbook|receipts|payment|revision))?$/);
   const id = suffix === '' ? null : Number(match?.[1]);
@@ -469,6 +474,11 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
     const file = kind==='revision' ? (row && canRevise(row,user,files) && files.revision?.workbook) : row && files[kind];
     const object = file && await env.MEDIA?.get(file.key);
     if (!object) fail(404, 'Lampiran tidak ditemukan.');
+    if(kind==='workbook'&&!new URL(req.url).searchParams.has('original')){
+      const {excelCopy}=await import('./excel-signatures.mjs');
+      const signed=await excelCopy(env,'KPB',id,file.key).catch(()=>null);
+      if(signed)return signed;
+    }
     if((kind==='workbook'||kind==='revision')&&file.archiveV1&&row.claim_number){
       const bytes=new Uint8Array(await object.arrayBuffer());
       try{return new Response(claimCopy(bytes,row.official),{headers:{'Content-Type':file.mime,'Content-Disposition':'attachment; filename="'+claimName(row.official)+'"','Cache-Control':'private, no-store'}});}
@@ -500,6 +510,8 @@ export async function expenseClaimsRoute(req, env, user, readLimited, ctx) {
       if (form.get('action') === 'attach') await addLegacyAttachments(env, user, form, id);
       else await changeClaim(env, user, form, id, ctx);
     }
+    if(ctx&&env.FINANCE_DRIVE_FOLDER_ID&&(id===null||['resubmit','review','approve'].includes(form.get('action'))))
+      ctx.waitUntil(import('./excel-signatures.mjs').then(m=>m.saveSigned(env,'KPB',savedId)).catch(()=>console.warn('Periksa arsip TTD KPB',savedId)));
     if(ctx&&(id===null||form.get('action')==='attach'))ctx.waitUntil(syncClaims(env,savedId).catch(()=>console.warn('Retry arsip KPB',savedId)));
     return new Response(null, {status: 303, headers: {Location: `${path}/${savedId}#rincian`}});
   }
