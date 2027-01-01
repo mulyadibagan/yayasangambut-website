@@ -863,11 +863,13 @@ function DayunControl({funds,returns,due,reported,paid,open,period,annual,asOf,w
  </section>;
 }
 export default function AprilCashflow({view,children}:{view?:ReturnType<typeof useProjectCash>;children?:ReactNode}={}){
- const [summary,,summaryError]=useAprilData<{expenses?:DayunLine[];service?:DayunService;activityFunds?:ActivityFunds;returns?:{waiting:number;draft:number};settled:boolean;openActivities:number;reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
+ const [summary,,summaryError]=useAprilData<{postedRows?:AprilBankRow[];expenses?:DayunLine[];service?:DayunService;activityFunds?:ActivityFunds;returns?:{waiting:number;draft:number};settled:boolean;openActivities:number;reported:number;due:number;paid:number;estimate:boolean;projected:number|null;warnings:string[];refunds:[string,number][]}>('/finance/projects/april/cash?view=summary','Ringkasan kas belum tersinkron. Muat ulang sebelum menggunakan proyeksi.');
  const refundIds=new Map(summary?.refunds??[]);
  const [budget,setBudget,error]=useAprilData<any>('/finance/advances/api/project?id=APRIL&timeline=1','Pembaruan anggaran dan klaim belum berhasil. Periksa data sebelum menggunakan proyeksi.');
  const history=useLiveBankHistory(baselineHistory);
- const bank=aprilCash(history.rows);
+ const seen=new Set(history.rows.map((r:any)=>r.id));
+ const extra=(summary?.postedRows??[]).filter(row=>!seen.has(row.id));
+ const bank=aprilCash([...history.rows,...extra]);
  const cash={...bank,rows:bank.rows.map((row:AprilBankRow)=>withAprilDocuments(row,view?.error?undefined:view?.project))};
  const s=budget?.budgetSummary,rows:ActivityBudget[]=budget?.activities||[];
  const relatedReturns=(history.rows as AprilBankRow[]).filter(row=>
