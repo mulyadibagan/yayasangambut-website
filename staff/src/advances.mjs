@@ -723,7 +723,8 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   const file=await q(env,"SELECT * FROM yg_advance_files WHERE request_id=? AND id=? AND purpose='pjum' AND mime='application/pdf'",id,body.file_id).first();
   const offset=body.offset;
   if(!file||!file.pages||file.pages>100||!Number.isInteger(offset)||offset<0||offset>=file.pages||offset%3)fail(400,'Periksa berkas dan halaman PDF.');
-  const {classifyPages}=await import('./pjum-layout.mjs');
+  const {classifyPages,bundleIndex}=await import('./pjum-layout.mjs');
+  if(offset===0&&body.indexOnly===true)return json({index:await bundleIndex(env,file)});
   return json({kinds:await classifyPages(env,file,offset)});
  }
  // Read-only benchmark. Derive evidence exclusively from the saved report.
