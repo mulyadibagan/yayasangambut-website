@@ -239,7 +239,7 @@ function primaryWorkbook(url){
  return /^https:\/\/docs\.google\.com\/spreadsheets\/d\/1bmn8ajcZ8BRgmELlB8JA6UzBFQElHXJq(?:\/|$)/.test(url||'')
   ?'https://docs.google.com/spreadsheets/d/1cog9vxyqPuqdA87e_rKstW2AiKLmclYA/edit':url;
 }
-import {receiptDisplayFiles} from './receipt-display.mjs';
+import {receiptDetailView} from './receipt-display.mjs';
 async function detail(env,row){const record=await numberedAdvance(env,row);const files=(await q(env,'SELECT id,purpose,filename,mime,size,pages,actor_email,created_at FROM yg_advance_files WHERE request_id=? AND storage_key NOT LIKE \'advance-print/%\' ORDER BY created_at',row.id).all()).results,ocr=(await q(env,'SELECT file_id,page,result,created_at FROM yg_advance_ocr WHERE request_id=?',row.id).all()).results.map(r=>({...r,result:JSON.parse(r.result)}));const drive=await advanceDriveStatus(env,row.id);
  for(const entry of drive?.files||[]){
   const file=files.find(f=>f.id===entry.file_id&&f.purpose==='pjum');
@@ -249,13 +249,7 @@ async function detail(env,row){const record=await numberedAdvance(env,row);const
   }
  }
  const events=(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}));
- const displayFiles=await receiptDisplayFiles(files,record.report?.items,async fid=>{
-  const ref=await q(env,"SELECT storage_key FROM yg_advance_files WHERE request_id=? AND id=? AND purpose='pjum' AND mime='application/pdf'",row.id,fid).first();
-  if(!ref)return null;
-  const object=await env.MEDIA.get(ref.storage_key);
-  return object?.arrayBuffer();
- });
- return {...record,drive,postedRefund:await postedAdvanceRefund(env,record,files,drive),files:displayFiles,ocr,checks:row.report?visualChecks(receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date),record.report,events):null,events};}
+ return {...record,drive,postedRefund:await postedAdvanceRefund(env,record,files,drive),files,ocr,checks:row.report?visualChecks(receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date),record.report,events):null,events};}
 function visualChecks(checks,report,events){
  const latest=new Map();
  for(const {action,snapshot:s} of events)if(action==='ocr_correction')latest.set(s.key+'|'+s.field,s);
@@ -690,7 +684,14 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   }
   return new Response(bytes,{headers:{'Content-Type':workbookMime,'Content-Disposition':'attachment; filename="'+filename+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
  }
- if(!action&&req.method==='GET')return json(await detail(env,row));
+ if(!action&&req.method==='GET'){
+  const data=await detail(env,row);
+  return json(await receiptDetailView(data,async fid=>{
+   const ref=await q(env,'SELECT * FROM yg_advance_files WHERE id=? AND request_id=?',fid,row.id).first();
+   if(!ref||ref.purpose!=='pjum'||ref.mime!=='application/pdf')return null;
+   return env.MEDIA.get(ref.storage_key);
+  }));
+ }
  if(action==='import_excel'&&req.method==='POST'){
   if(!uploadAllowed(u,row,'pjum'))fail(403,'Excel hanya dapat diimpor pengaju pada draf PJUM.');
   if(Number(new URL(req.url).searchParams.get('version'))!==row.version)fail(409,'Pengajuan berubah. Muat ulang.');
