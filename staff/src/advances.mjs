@@ -638,6 +638,11 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
  const sheetPreview=new URL(req.url).searchParams.get('view')==='sheet';
  if(action==='files'&&fileId&&req.method==='GET'){
   const file=await q(env,'SELECT * FROM yg_advance_files WHERE id=? AND request_id=?',fileId,id).first();if(!file)fail(404,'Berkas tidak ditemukan.');const object=await env.MEDIA.get(file.storage_key);if(!object)fail(404,'Berkas belum tersedia.');
+  if(file.storage_key?.startsWith('pjum-sheet/')&&file.purpose==='pjum'&&!sheetPreview&&!new URL(req.url).searchParams.has('recipients')&&!new URL(req.url).searchParams.has('original')){
+   const {excelCopy}=await import('./excel-signatures.mjs');
+   const signed=await excelCopy(env,'PJUM',id,file.id).catch(()=>null);
+   if(signed)return signed;
+  }
   if(sheetPreview){
    if(!['um','pjum'].includes(file.purpose)||file.mime!=='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')fail(400,'File Excel UM atau PJUM tidak tersedia.');
    const {advanceSheetPreview}=await import('./advance-sheet-preview.mjs');
@@ -916,6 +921,8 @@ export async function advancesRoute(req,env,u,ctx,onClosed){
   await proof(env,id,'settlement');if(amount(body.amount)!==Math.abs(row.total-row.actual))fail(400,'Nominal penyelesaian harus sama dengan selisih UM dan realisasi.');const settledDate=date(body.date);if(settledDate>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}))fail(400,'Tanggal penyelesaian tidak boleh di masa depan.');changes.settlement_reference=string(body.reference,160);Object.assign(snapshot,{amount:body.amount,date:settledDate,reference:changes.settlement_reference,direction:row.total>row.actual?'refund':'reimbursement',...(row.actual>row.total?{verifiedPostingV1:true}:{})});
  }
  let updated=await mutate(env,row,u,action,changes,{...snapshot,note:changes.note||''},allocation);
+ if(ctx&&['report_submit','report_check','report_approve'].includes(action)&&env.FINANCE_DRIVE_FOLDER_ID)
+  ctx.waitUntil(import('./excel-signatures.mjs').then(m=>m.saveSigned(env,'PJUM',id)).catch(()=>console.warn('Periksa arsip TTD PJUM',id)));
  if(action==='report_submit'&&ctx)ctx.waitUntil(syncAdvanceDrive(env,id).catch(()=>console.warn('Retry arsip PJUM',id)));
  if(ctx&&((action==='submit'&&snapshot.archiveUm)||['check','approve'].includes(action)))ctx.waitUntil(syncOfficialUm(env,id).catch(()=>console.warn('Retry arsip UM',id)));
  if(action==='report_approve'&&updated.status==='settlement'){
