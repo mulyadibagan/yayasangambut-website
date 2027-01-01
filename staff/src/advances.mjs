@@ -239,6 +239,7 @@ function primaryWorkbook(url){
  return /^https:\/\/docs\.google\.com\/spreadsheets\/d\/1bmn8ajcZ8BRgmELlB8JA6UzBFQElHXJq(?:\/|$)/.test(url||'')
   ?'https://docs.google.com/spreadsheets/d/1cog9vxyqPuqdA87e_rKstW2AiKLmclYA/edit':url;
 }
+import {receiptDisplayFiles} from './receipt-display.mjs';
 async function detail(env,row){const record=await numberedAdvance(env,row);const files=(await q(env,'SELECT id,purpose,filename,mime,size,pages,actor_email,created_at FROM yg_advance_files WHERE request_id=? AND storage_key NOT LIKE \'advance-print/%\' ORDER BY created_at',row.id).all()).results,ocr=(await q(env,'SELECT file_id,page,result,created_at FROM yg_advance_ocr WHERE request_id=?',row.id).all()).results.map(r=>({...r,result:JSON.parse(r.result)}));const drive=await advanceDriveStatus(env,row.id);
  for(const entry of drive?.files||[]){
   const file=files.find(f=>f.id===entry.file_id&&f.purpose==='pjum');
@@ -248,7 +249,13 @@ async function detail(env,row){const record=await numberedAdvance(env,row);const
   }
  }
  const events=(await q(env,'SELECT actor_email,action,version,snapshot,created_at FROM yg_advance_events WHERE request_id=? ORDER BY version',row.id).all()).results.map(r=>({...r,snapshot:JSON.parse(r.snapshot)}));
- return {...record,drive,postedRefund:await postedAdvanceRefund(env,record,files,drive),files,ocr,checks:row.report?visualChecks(receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date),record.report,events):null,events};}
+ const displayFiles=await receiptDisplayFiles(files,record.report?.items,async fid=>{
+  const ref=await q(env,"SELECT storage_key FROM yg_advance_files WHERE request_id=? AND id=? AND purpose='pjum' AND mime='application/pdf'",row.id,fid).first();
+  if(!ref)return null;
+  const object=await env.MEDIA.get(ref.storage_key);
+  return object?.arrayBuffer();
+ });
+ return {...record,drive,postedRefund:await postedAdvanceRefund(env,record,files,drive),files:displayFiles,ocr,checks:row.report?visualChecks(receiptChecks(JSON.parse(row.report),files,ocr,row.paid_date),record.report,events):null,events};}
 function visualChecks(checks,report,events){
  const latest=new Map();
  for(const {action,snapshot:s} of events)if(action==='ocr_correction')latest.set(s.key+'|'+s.field,s);
