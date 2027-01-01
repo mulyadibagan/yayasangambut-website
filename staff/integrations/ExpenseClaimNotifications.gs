@@ -39,8 +39,9 @@ function sendExpenseClaimUpdate_(payload) {
     const approved = decision === 'approve';
     const submitted = decision === 'submit';
     const returned = decision === 'return';
-    const subject = '[YG Finance] ' + number + (approved ? ' disetujui — mohon proses pencairan' : revision ? ' diajukan ulang — mohon pemeriksaan' : submitted ? ' diajukan — mohon pemeriksaan' : returned ? ' dikembalikan' : ' sudah diperiksa — menunggu persetujuan');
-    const body = [
+    const review = submitted ? kpbReviewText_(payload, revision, number, amount, actor, id, marker) : null;
+    const subject = review ? review.subject : '[YG Finance] ' + number + (approved ? ' disetujui — mohon proses pencairan' : revision ? ' diajukan ulang — mohon pemeriksaan' : submitted ? ' diajukan — mohon pemeriksaan' : returned ? ' dikembalikan' : ' sudah diperiksa — menunggu persetujuan');
+    const body = review ? review.body : [
       recipient === 'rienaprasiddha@yayasangambut.org' ? 'Yth. Bu Riena,' : '',
       submitted ? '' : number + (approved ? ' telah disetujui oleh ' : revision ? ' diajukan ulang oleh ' : submitted ? ' diajukan oleh ' : returned ? ' dikembalikan oleh ' : ' sudah diperiksa oleh ') + actor + '.',
       (submitted ? 'Mohon periksa ' + number + ' senilai Rp' : 'Nominal klaim: Rp') + String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (submitted ? '.' : ''),
@@ -55,4 +56,28 @@ function sendExpenseClaimUpdate_(payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function kpbReviewText_(p, revision, number, amount, actor, id, marker) {
+  const clean = v => String(v || '').replace(/[\s\u0000-\u001f\u007f]+/g,' ').trim();
+  const allocation = clean(p.allocation);
+  const project = allocation.split(/\s*[·|]\s*/)[0].replace(/^(?:dana )?proyek\s*[:\-]?\s+/i,'').trim();
+  const saving = /^(?:dana\s+)?saving\s+umum\b/i.test(project);
+  const source = saving ? 'Saving Umum YG' : project;
+  const subject = '[YG Finance] Pengajuan ' + (revision ? 'Ulang ' : '') + number + (source ? ' – ' + source : '');
+  const cost = saving ? ' pada Saving Umum YG' : source ? ' pada anggaran ' + (/^(operasional|pos |dana |saving )/i.test(source) ? '' : 'proyek ') + source : '';
+  const purpose = clean(p.purpose).replace(/\.+$/,'');
+  const body = [
+    'Yth. Bu Riena,',
+    'Mohon periksa pengajuan ' + number + ' oleh ' + (clean(p.applicantName) || actor) + ' sebesar Rp' +
+      String(amount).replace(/\B(?=(\d{3})+(?!\d))/g,'.') + (purpose ? ' untuk ' + purpose : '') +
+      (cost ? ', yang dibebankan' + cost : '') + '.',
+    'Mohon pastikan rincian pengeluaran dan nominal di Excel sesuai dengan kuitansi terlampir.',
+    'Apabila sudah sesuai, silakan klik Selesai diperiksa. Pengajuan akan otomatis diteruskan kepada Direktur untuk mendapatkan persetujuan sebelum proses pembayaran.',
+    'Buka dan Periksa KPB\nhttps://finance.yayasangambut.org/finance/advances/claims/' + id + '#rincian',
+    'Terima kasih.',
+    'Salam,\nYG Finance System\nYayasan Gambut',
+    'Referensi notifikasi: ' + marker
+  ].join('\n\n');
+  return {subject, body};
 }
