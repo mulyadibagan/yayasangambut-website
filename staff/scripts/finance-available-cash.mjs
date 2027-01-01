@@ -35,5 +35,7 @@ export function directorStatus(bank,cash){
  }
  if(advances.reduce((n,p)=>n+cents(p.amount),0)!==cents(cash.projectAdvance))return unavailable;
  advances.sort((a,b)=>b.amount-a.amount);
- return {valid:true,difference:(cents(bank.combinedBank)-cents(cash.totalCash))/100,advances,review};
+ const refund=bank.refundPending?.amount;
+ const waiting=Number.isFinite(refund)&&refund>0&&refund<=bank.pekanbaruBalance?cents(refund):0;
+ return {valid:true,difference:(cents(bank.combinedBank)-cents(cash.totalCash)-waiting)/100,advances,review,...(waiting?{refundPending:waiting/100}:{})};
 }
