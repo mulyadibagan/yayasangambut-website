@@ -356,7 +356,7 @@ function reviewedGroup(um,reports,history,list,project,total,issues){
  return sum===total?result:reject('Total realisasi dan setoran berbeda dari nilai debit.');
 }
 
-export function integrateFinance(archive,workflows,history,approvalEvents=[],decisions=new Map()){
+export function integrateFinance(archive,workflows,history,approvalEvents=[],decisions=new Map(),invoiceMail=new Map()){
  const approvalDates=new Map(approvalEvents.map(event=>[event.request_id,event.created_at]));
  const records=new Map(archive.filter(r=>!externalArchive(r)).map(raw=>{const r=financeRecord(raw);return [r.id,r];})),warnings=[];
  const official=new Map(),redirect=new Map(),linkedSources=new Set(workflows.map(r=>r.legacy_id).filter(Boolean));
@@ -437,7 +437,7 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
  applyCorrections(records,financeProject);
  const correspondence=[];
  for(const r of records.values()){
-  const evidence=evidenceReply(r,records);
+  const evidence=evidenceReply(r,records)||invoiceCorrespondence(r,invoiceMail);
   if(!evidence)continue;
   correspondence.push(evidence);
 
@@ -700,7 +700,18 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
    if(d?.report&&d.actor&&d.at)decisions.set(d.report,d);
   }
  }
- const data=integrateFinance(combined,workflows,history,events,decisions);
+ const invoiceMail=new Map();
+ if(combined.some(r=>r.type==='PJUM'&&/^MAIL-/.test(r.id)&&!r.parentUmId)){
+  const verified=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_riena_documents_v1'").first();
+  if(verified?.setting_value){
+   const invoices=(await env.DB.prepare('SELECT id,number FROM yg_invoices').all()).results;
+   for(const [mail,row] of Object.entries(JSON.parse(verified.setting_value))){
+    const match=invoices.find(i=>row.targets?.length===1&&row.targets[0].id==='INVOICE:'+i.id&&row.targets[0].key==='INVOICE:'+i.number.toUpperCase());
+    if(match)invoiceMail.set(mail,match);
+   }
+  }
+ }
+ const data=integrateFinance(combined,workflows,history,events,decisions,invoiceMail);
  if(data.auditedAcer){
   const evidence=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'um_report_evidence:*'").all();
   attachEmailEvidence(data.projects,evidence.results);
@@ -795,4 +806,11 @@ export function reviewedCorrespondence(r){
  if(r.sourceEmailId!==entry[0]&&(r.sourceEmailId||!exactLink))return null;
  if(isApproved(r))return null;
  return {id:r.id,note:entry[1],claim:r.id==='MAIL-1A25BBA2C98F977A'};
+}
+
+export function invoiceCorrespondence(r,verified){
+ const mail=r.sourceEmailId||String(r.documentUrl||'').match(/^https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/([a-f0-9]{16})$/)?.[1];
+ if(!mail||!verified.has(mail)||r.id!=='MAIL-'+mail.toUpperCase()||r.type!=='PJUM'||r.workflowId||r.parentUmId||r.archiveCopyOf||isApproved(r)||r.bankReference)return null;
+ const invoice=verified.get(mail);
+ return {id:r.id,mail,target:'INVOICE:'+invoice.id,note:'Korespondensi invoice '+invoice.number,claim:false};
 }
