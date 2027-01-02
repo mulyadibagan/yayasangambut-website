@@ -1647,7 +1647,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   // Use one approved baseline. A later snapshot replaces, never adds to, its predecessor.
   const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year);
   const anchor=scopedOpening?await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'journal_opening_active:[0-9][0-9][0-9][0-9]' AND setting_key<=? ORDER BY setting_key DESC LIMIT 1").bind('journal_opening_active:'+year).first():null;
-  const openingRaw=anchor?.setting_value,anchorYear=anchor?.setting_key.slice(-4);
+  const openingRaw=anchor?.setting_value,anchorYear=anchor?.setting_key?.slice(-4)||year;
   const balances = new Map();
   const effectiveOpening=preciseOpening(openingRaw ? JSON.parse(openingRaw) : null);
   for (const row of effectiveOpening?.rows ?? []) {
