@@ -14,11 +14,18 @@ export function awaitingApproval(row){
  return pending.length>0&&pending.every(p=>p.workflowStatus==='pjum_checked')&&
   !row.reports.some(p=>p.status==='Perlu Revisi')&&reportingBucket(row)==='review';
 }
-export function pairedFinanceView(data,{year='',project='',status='',search=''}={}){
+export function carryInPeriod(r,year){
+ const origin=recordYear(r);
+ if(!origin||origin>=year)return false;
+ if(year===financeYear()&&reportingBucket(r)!=='complete')return true;
+ return (r.reports||[]).some(p=>p.submitted&&(recordYear(p)===year||recordYear({date:p.approvalDate})===year))||
+  (r.settlements||[]).some(s=>recordYear(s)===year);
+}
+export function pairedFinanceView(data,{year='',includeCarry=false,project='',status='',search=''}={}){
  const needle=search.toLocaleLowerCase('id-ID');
  const all=(data?.projects||[]).flatMap(p=>p.requests.map(r=>({...r,projectId:p.id,reportingStatus:r.archiveMatch?r.reportingStatus:awaitingApproval(r)?'Menunggu Persetujuan':r.reports.some(report=>report.status==='Perlu Revisi')?'Perlu revisi':reportingBucket(r)==='review'&&r.reports.every(report=>report.workflowStatus===null)?'Dalam pemeriksaan':r.reports.some(report=>report.autoApproval)?'PJUM disetujui otomatis (arsip)':reportingBucket(r)==='complete'&&r.reports.every(report=>report.workflowStatus===null)?'Selesai (arsip)':r.reportingStatus}))).filter(r=>r.paid&&r.amount>0);
 
- const rows=all.filter(r=>(!year||recordYear(r)===String(year))&&(!project||r.projectId===project)&&(!needle||[r.number,r.title,r.submitter,...(r.reports||[]).map(p=>p.number)].join(' ').toLocaleLowerCase('id-ID').includes(needle))&&(!status||(status==='missing'||status==='review'?reportingBucket(r)===status:umGroup(r)===status)));
+ const rows=all.filter(r=>(!year||recordYear(r)===String(year)||(includeCarry&&carryInPeriod(r,String(year))))&&(!project||r.projectId===project)&&(!needle||[r.number,r.title,r.submitter,...(r.reports||[]).map(p=>p.number)].join(' ').toLocaleLowerCase('id-ID').includes(needle))&&(!status||(status==='missing'||status==='review'?reportingBucket(r)===status:umGroup(r)===status)));
  const totals=rows.reduce((n,r)=>{for(const k of ['amount','reported','approved','underReview','draft','refund','unaccounted'])n[k]+=r[k]||0;return n;},{amount:0,reported:0,approved:0,underReview:0,draft:0,refund:0,unaccounted:0});
  return {rows,totals,years:[...new Set(all.map(recordYear).filter(Boolean))].sort().reverse(),projects:[...new Set(all.map(r=>r.projectId))].sort()};
 }
@@ -33,7 +40,7 @@ export function normalizeUmSnapshot(data){
   const requests=project.requests.filter(um=>{
    if(!um.id||!Array.isArray(um.reports))throw Error('Rincian UM belum lengkap.');
    const key=JSON.stringify([project.id,um.id]);
-   const signature=JSON.stringify([um.paid,um.amount,um.outstanding,um.reportingStatus,um.reports.map(p=>[p.id,p.status,p.workflowStatus,p.submitted,p.approved,p.amount])]);
+   const signature=JSON.stringify([um.paid,um.amount,um.refund,um.reported,um.unaccounted,um.approved,um.underReview,um.outstanding,um.reportingStatus,um.reports.map(p=>[p.id,p.status,p.workflowStatus,p.submitted,p.approved,p.amount])]);
    if(seen.has(key)){
     if(seen.get(key)!==signature)throw Error('Status UM bertentangan. Sistem akan mencoba lagi.');
     return false;
