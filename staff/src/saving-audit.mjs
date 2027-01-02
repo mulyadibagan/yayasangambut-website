@@ -22,18 +22,20 @@ export function savingAudit(c,report,source,staffKey,journal,projects,pending,se
   }
   ids.add(t.id);
   transfers.push({from:t.from,value:t.value});
+  const originalYear=Number(String(t.date||c.asOf).slice(0,4));
+  if(source.savingYear&&originalYear<Number(source.savingYear))continue;
   for(const item of t.items){
    const key=staffKey(item.name),id=t.id+':'+key;
    const rows=source.rows.filter(row=>row.savingId===id);
    if(legs.has(id)||rows.length!==1||staffKey(rows[0].staff)!==key||
-      sen(rows[0].claimAmount)!==sen(item.amount)||Number(rows[0].year)!==Number(c.asOf.slice(0,4)))
+      sen(rows[0].claimAmount)!==sen(item.amount)||Number(rows[0].year)!==originalYear)
      problems.push('Periksa alokasi staf dari '+t.from+'.');
    legs.add(id);
   }
  }
  for(const row of source.rows){
-  if(row.postedInternal&&Number(row.year)===Number(c.asOf.slice(0,4))&&
-     /^(ARC3:5\.1:|YG:reserve:|SPMCLS:MGT:)/.test(row.savingId)&&!legs.has(row.savingId))
+  if(row.postedInternal&&Number(row.year)>=Number(source.savingYear||c.asOf.slice(0,4))&&
+     (row.transferId||row.savingId?.includes(':staff:'))&&!legs.has(row.savingId))
     problems.push('Alokasi staf tidak tertaut ke transfer internal.');
  }
  const staff=sum(report.staff,r=>Math.max(0,sen(r.position)));

@@ -1,3 +1,4 @@
+import {scope as mailScope,participant} from './finance-scoped-mail.mjs';
 import {receiptIndex,applyTransferReviews} from './pd-receipt.mjs';
 import {reviewedMail} from './review-links.mjs';
 import {checkSupport,linkKey} from './support-review.mjs';
@@ -161,7 +162,7 @@ export function gmailSearch(t){
  const {ref,amounts}=markers(t);
  const key=t.clue;
  const term=key?(key.kind==='cek'?key.number:'"Donasi '+key.kind+' '+key.number+'"'):ref||'"'+amounts[1].replace(/,00$/,'')+'"';
- return 'https://mail.google.com/mail/u/0/#search/'+encodeURIComponent('has:attachment '+term);
+ return 'https://mail.google.com/mail/u/0/#search/'+encodeURIComponent(mailScope+' has:attachment '+term);
 }
 const folderType='application/vnd.google-apps.folder';
 export async function descendants(folder,criteria,listPage){
@@ -340,12 +341,15 @@ export async function directMail(env,t,connect=bankMailboxToken,request=fetch){
   }
   return res.json();
  };
- const query=byAmount?'has:attachment after:'+(day-7*86400)+' before:'+(day+8*86400)+' {'+amounts.map(x=>'"'+x+'"').join(' ')+'}':decodeURIComponent(gmailSearch(t).split('#search/')[1]);
+ const query=byAmount?mailScope+' has:attachment after:'+(day-7*86400)+' before:'+(day+8*86400)+' {'+amounts.map(x=>'"'+x+'"').join(' ')+'}':decodeURIComponent(gmailSearch(t).split('#search/')[1]);
  const list=await get('?'+new URLSearchParams({q:query,maxResults:'5'}));
  let partial=!!list.nextPageToken,reads=0;
  for(const {id} of list.messages||[]){
   if(!/^[a-f0-9]{12,32}$/i.test(id))continue;
-  const message=await get('/'+id+'?format=full&fields=snippet,internalDate,payload(parts,filename,mimeType,body)');
+  const meta=await get('/'+id+'?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&fields=payload(headers)');
+  if(!participant(meta.payload?.headers))continue;
+  const message=await get('/'+id+'?format=full&fields=snippet,internalDate,payload(headers,parts,filename,mimeType,body)');
+  if(!participant(message.payload?.headers))continue;
   const pending=[message.payload],matches=[];
   while(pending.length){
    const p=pending.pop();

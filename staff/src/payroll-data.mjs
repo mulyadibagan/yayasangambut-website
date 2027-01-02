@@ -21,8 +21,28 @@ export async function readPayrollBase(env,u){
  return data;
 }
 
+// The bank snapshot and the year of the original allocation may differ.
+export function staffMoves(live){
+ const moves=[],seen=new Set();
+ for(const m of live.liveTransfers||[]){
+  if(m.to!=='STAFF')continue;
+  const posted=(live.transfers||[]).filter(x=>x.id===m.id);
+  const names=new Set();
+  if(!m.id||seen.has(m.id)||posted.length!==1||!m.from||posted[0].from!==m.from||posted[0].to!==m.to||
+    posted[0].date!==m.date||posted[0].value!==m.value||!m.date||dateKey(m.date)!==m.date||
+    !Number.isFinite(m.recovered)||m.recovered<0||m.recovered>m.value||!Array.isArray(m.items)||!m.items.length||
+    !Array.isArray(posted[0].items)||posted[0].items.length!==m.items.length||
+    m.items.some((item,i)=>{
+     if(!item?.name||!Number.isSafeInteger(item.amount)||item.amount<=0||names.has(staffKey(item.name)))return true;
+     names.add(staffKey(item.name));
+     return posted[0].items[i]?.name!==item.name||posted[0].items[i]?.amount!==item.amount;
+    })||m.items.reduce((n,i)=>n+i.amount,0)!==m.value)fail(409,'Transfer saving gaji tidak cocok atau berulang. Periksa sumber dan rincian staf.');
+  seen.add(m.id);moves.push(m);
+ }
+ return moves;
+}
 export async function payrollSource(env,u,period=today().slice(0,7),dashboard){
- const data=dashboard?await dashboard.base:await readPayrollBase(env,u);
+ const data=dashboard?structuredClone(await dashboard.base):await readPayrollBase(env,u);
  if(!data)fail(503,'Sumber alokasi gaji belum tersedia.');
  // Independent, read-only lookups after source validation. Keep the same
  // calculation order and do not retain staff data between requests.
@@ -40,15 +60,19 @@ export async function payrollSource(env,u,period=today().slice(0,7),dashboard){
  const live=dashboard?dashboard.closing:(bank?JSON.parse(bank):null);
  if(Array.isArray(live?.entries)&&live.asOf>=data.asOf&&(live.entries.length>data.entries.length||(live.liveTransfers?.length&&live.entries.length===data.entries.length))&&(live.asOf.slice(0,4)===data.savingYear||data.entries.every((e,i)=>{const x=live.entries[i];return x&&dateKey(e.date)===dateKey(x.date)&&e.index===x.index&&Number(e.debit)===Number(x.debit)&&Number(e.credit)===Number(x.credit)&&String(e.reference)===String(x.reference)}))){
   data.entries=live.entries;data.asOf=live.asOf;data.bank.closing=live.bankClosing;data.generalSaving=live.ygCash;
-  for(const move of live.liveTransfers||[]){
-   if(move.to!=='STAFF'||!['ARC3:5.1:2026-H2','YG:reserve:2026:four-months:riena','SPMCLS:MGT:2026-09--11'].includes(move.id))continue;
+  for(const move of staffMoves(live)){
+   if(Number(move.date.slice(0,4))<Number(data.savingYear))continue;
    const reserve=()=>[...baseStaff(data).values()].reduce((n,r)=>n+Math.max(0,r.position),0);
    const before=reserve();
    let added=0;
    for(const item of move.items){
     const savingId=move.id+':'+staffKey(item.name);
-    if(data.rows.some(r=>r.savingId===savingId))continue;
-    data.rows.push({savingId,year:Number(move.date.slice(0,4)),expenseDate:move.date,postedInternal:true,project:move.reason,staff:item.name,
+    const existing=data.rows.filter(r=>r.savingId===savingId);
+    if(existing.length){
+     if(existing.length!==1||existing[0].claimAmount!==item.amount||staffKey(existing[0].staff)!==staffKey(item.name))fail(409,'Rincian saving gaji tidak konsisten.');
+     continue;
+    }
+    data.rows.push({savingId,transferId:move.id,year:Number(move.date.slice(0,4)),expenseDate:move.date,postedInternal:true,project:move.reason,staff:item.name,
      claimAmount:item.amount,carryForward:0,paidAmount:0,usageAmount:0,status:'AVAILABLE',currency:'IDR',sourceDescription:move.reason});
     added+=item.amount;
    }
@@ -66,7 +90,7 @@ export async function payrollSource(env,u,period=today().slice(0,7),dashboard){
 function baseStaff(source){
  const result=new Map();for(const [name,p] of Object.entries(source.policy))result.set(staffKey(name),{id:staffKey(name),name:displayStaffName(name),active:p.active,monthlySalary:p.monthlySalary,effectiveMonth:p.effectiveMonth,fundingSource:p.fundingSource,fundingStatus:p.fundingStatus,notes:p.notes,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]});
  const sourceYear=Number(source.savingYear||source.asOf.slice(0,4));
- for(const r of source.rows){if((Number(r.year)!==sourceYear&&!(r.postedInternal&&Number(r.year)>sourceYear&&dateKey(r.expenseDate)<=source.asOf))||(!r.postedInternal&&dateKey(r.expenseDate)>source.asOf))continue;const id=staffKey(r.staff),s=result.get(id)||{id,name:displayStaffName(r.staff),active:false,monthlySalary:null,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]};s.opening+=Number(r.carryForward||0);s.allocation+=Number(r.claimAmount||0);s.paid+=Number(r.paidAmount||0);s.usage+=Number(r.usageAmount||0);if(r.claimAmount||r.carryForward)s.sources.push({id:r.savingId,date:r.expenseDate,program:r.project,amount:Number(r.claimAmount||r.carryForward),url:r.sourceUrl||''});result.set(id,s);}
+ for(const r of source.rows){if((Number(r.year)!==sourceYear&&!(r.postedInternal&&Number(r.year)>sourceYear&&dateKey(r.expenseDate)<=(r.transferId?today():source.asOf)))||(!r.postedInternal&&dateKey(r.expenseDate)>source.asOf))continue;const id=staffKey(r.staff),s=result.get(id)||{id,name:displayStaffName(r.staff),active:false,monthlySalary:null,opening:0,allocation:0,paid:0,usage:0,position:0,sources:[]};s.opening+=Number(r.carryForward||0);s.allocation+=Number(r.claimAmount||0);s.paid+=Number(r.paidAmount||0);s.usage+=Number(r.usageAmount||0);if(r.claimAmount||r.carryForward)s.sources.push({id:r.savingId,date:r.expenseDate,program:r.project,amount:Number(r.claimAmount||r.carryForward),url:r.sourceUrl||''});result.set(id,s);}
  for(const r of result.values())r.position=r.opening+r.allocation-r.paid-r.usage;return result;
 }
 export const bankId=(source,e)=>'bank:'+(dateKey(e.date)||source.asOf).slice(0,4)+':'+e.index;

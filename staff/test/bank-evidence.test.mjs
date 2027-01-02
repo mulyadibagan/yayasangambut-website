@@ -117,17 +117,18 @@ test('read-only Gmail lookup retrieves the selected attachment and checks conten
   assert.equal(u.hostname,'gmail.googleapis.com');
   calls.push(u);
   if(calls.length===1)return Response.json({messages:[{id}]});
-  if(calls.length===2)return Response.json({payload:{parts:[{filename:'Receipt Donasi Anggota 122 SPM CLS.jpg',mimeType:'image/jpeg',body:{size:3,attachmentId:'photo'}}]}});
+  if(calls.length===2||calls.length===3)return Response.json({payload:{headers:[{name:'Cc',value:'rienaprasiddha@yayasangambut.org'}],parts:[{filename:'Receipt Donasi Anggota 122 SPM CLS.jpg',mimeType:'image/jpeg',body:{size:3,attachmentId:'photo'}}]}});
   return Response.json({data:'YWJj'});
  };
  const r=await directMail(env,task,async()=>'test',request);
- assert.equal(calls.length,3);
+ assert.equal(calls.length,4);
  assert.match(calls[0].searchParams.get('q'),/DONASI ANGGOTA 122/i);
- assert.match(calls[2].pathname,/attachments\/photo$/);
+ assert.equal(calls[1].searchParams.get('format'),'metadata');
+ assert.match(calls[3].pathname,/attachments\/photo$/);
  assert.equal(r.docs.length,1);
  assert.match(r.docs[0].reading,/selisih 103 detik/);
  assert.equal((await directMail(env,task,async()=>null,request)).missing,true);
- assert.equal(calls.length,3);
+ assert.equal(calls.length,4);
 });
 
 test('Gmail redirects never forward authorization and never produce a match',async()=>{
@@ -247,7 +248,7 @@ test('Gmail fallback uses date and amount, outgoing PDF stays a candidate only',
  const result=await directMail({GOOGLE_CLIENT_ID:'test'},task,async()=>'access',async url=>{
   const q=new URL(url).searchParams.get('q');
   if(q){assert.match(q,/after:.*before:.*250.000/);return Response.json({messages:[{id:'abcdef1234567890'}]})}
-  return Response.json({snippet:'Rp 250.000',internalDate:String(Date.parse(task.date)),payload:{parts:[{filename:'Bukti transfer.pdf',mimeType:'application/pdf',body:{size:3}}]}});
+  return Response.json({snippet:'Rp 250.000',internalDate:String(Date.parse(task.date)),payload:{headers:[{name:'From',value:'rienaprasiddha@yayasangambut.org'}],parts:[{filename:'Bukti transfer.pdf',mimeType:'application/pdf',body:{size:3}}]}});
  });
  assert.equal(result.docs.length,1);
  assert.equal(decide(task,result.docs).verified,false);
