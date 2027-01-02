@@ -138,3 +138,15 @@ export function decemberBankItem(r,entries){
   debit:interest?businessBank:'6102 · Beban pajak bunga bank',credit:interest?'4311 · Pendapatan bunga bank':businessBank,
   bankDescription:r.description};
 }
+
+export function administrationFee(row,entries,day){
+ const {key,date,time,credit,debit,balance,description,source,reference}=row;
+ if(source||date>day||credit!==0||!(debit>0)||!Number.isSafeInteger(cents(debit))||
+    !/^Biaya Adm 10803$/i.test(description)||!['','-'].includes(refKey(reference))||
+    key!==[date,time,cents(debit),0,cents(balance)].join('|'))return null;
+ const amount=cents(debit);
+ if(entries.some(e=>e.pkuKey===key||e.date===date&&e.amount===amount&&e.credit===businessBank))return null;
+ return {kind:'pku-admin',date,reference,posted:true,amount,pkuKey:key,project:'YG',
+  debit:'6101 · Biaya administrasi bank',credit:businessBank,bankDescription:description,
+  stage:'Biaya administrasi Mandiri Pekanbaru · Saving Umum YG'};
+}
