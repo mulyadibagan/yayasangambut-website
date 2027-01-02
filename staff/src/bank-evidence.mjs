@@ -346,6 +346,8 @@ export async function directMail(env,t,connect=bankMailboxToken,request=fetch){
  let partial=!!list.nextPageToken,reads=0;
  for(const {id} of list.messages||[]){
   if(!/^[a-f0-9]{12,32}$/i.test(id))continue;
+  const meta=await get('/'+id+'?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&fields=payload(headers)');
+  if(!participant(meta.payload?.headers))continue;
   const message=await get('/'+id+'?format=full&fields=snippet,internalDate,payload(headers,parts,filename,mimeType,body)');
   if(!participant(message.payload?.headers))continue;
   const pending=[message.payload],matches=[];
