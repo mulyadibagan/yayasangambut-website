@@ -9,13 +9,32 @@ export async function refundPlans(env,rows,entries,bank,register,buckets){
  const matches=[],plans=new Map(),reasons=new Map();
  await pendingPkuRefunds(env,rows,entries,bank,(a,r)=>matches.push([a,r]));
  for(const [a,r] of matches){
-  const row=await env.DB.prepare("SELECT * FROM yg_advance_requests WHERE id=? AND status='settlement'").bind(a.id).first();
+  const row=await env.DB.prepare("SELECT * FROM yg_advance_requests WHERE id=? AND status IN ('pjum_submitted','pjum_checked','settlement')").bind(a.id).first();
   if(!row||row.settlement_reference||r.date>today())continue;
   const data=await pjumDetail(env,row);
   const project=financeProject(a.project),id=row.legacy_id||'UM-WORKFLOW-'+a.id;
   const requests=register.projects.filter(p=>p.id===project).flatMap(p=>p.requests).filter(u=>u.id===id);
   const u=requests[0],report=u?.reports?.[0];
   const hold=reason=>reasons.set(r,reason);
+  // A bank receipt is independent of approval and program expense recognition.
+  if(['pjum_submitted','pjum_checked'].includes(row.status)){
+   const amount=Math.round(r.credit*100);
+   const paid=entries.filter(e=>e.posted&&e.requestId===id&&e.project===project&&e.stage==='Pencairan UM'&&e.debit.startsWith('117 ')&&e.credit.startsWith('1102'));
+   const proof=data.files.filter(f=>f.purpose==='settlement').flatMap(f=>data.drive?.files?.filter(x=>x.file_id===f.id&&x.status==='archived'&&x.web_url)||[]);
+   if(!buckets.has(project)||requests.length!==1||!u.paid||u.amount!==row.total*100||u.reports.length!==1||
+      !report.submitted||report.approved||report.id!=='PJUM-WORKFLOW-'+a.id||report.number!==a.number||
+      report.amount!==row.actual*100||row.total-row.actual!==r.credit||!row.payment_reference||row.paid_date>r.date||
+      data.report.items.reduce((n,i)=>n+i.subtotal,0)!==row.actual||proof.length!==1||
+      paid.length!==1||paid[0].amount!==u.amount||paid[0].date>r.date||
+      entries.some(e=>e.date===r.date&&e.amount===amount&&e.debit?.startsWith('1102')||
+       [id,a.id].includes(e.requestId)&&e.credit?.startsWith('117 '))){
+     hold('Periksa bukti, pencairan, dan jurnal pengembalian');continue;
+   }
+   plans.set(r,{kind:'pku-cash-return',requestId:a.id,workflowId:id,version:row.version,project,advance:u.number,
+    date:r.date,reference:'PKU:'+r.key,posted:true,pkuKey:r.key,amount,debit:businessBank,credit:'117 · Uang muka kegiatan',
+    stage:'Pengembalian UM · '+a.number,url:report.url,reports:[{number:'Bukti pengembalian',url:proof[0].web_url}]});
+   continue;
+  }
   if(!buckets.has(project)||requests.length!==1||!u.paid||u.amount!==row.total*100||u.approved!==row.actual*100||
      u.reports.length!==1||!report.approved||report.id!=='PJUM-WORKFLOW-'+a.id||report.number!==a.number||
      row.total-row.actual!==r.credit||!row.payment_reference||row.paid_date>r.date){hold('Periksa register dan persetujuan PJUM');continue;}
