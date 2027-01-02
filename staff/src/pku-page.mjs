@@ -6,7 +6,7 @@ import {fail,sha} from './core.mjs';
 import {financeProject} from './finance-integration.mjs';
 import {parseMandiriPaste,historyKey} from './finance-bank-import.mjs';
 import {jpikId} from "./jpik-gci.mjs";
-import {decemberBankItem,jpikReceipt,manualPairs,proposal,statementKey,appendRows} from './pku-ledger.mjs';
+import {administrationFee,decemberBankItem,jpikReceipt,manualPairs,proposal,statementKey,appendRows} from './pku-ledger.mjs';
 import {bookInputs} from './finance-journal.mjs';
 import {today} from './payroll-data.mjs';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -45,7 +45,7 @@ export async function pkuPage(req,env,user,owner){
  const eligiblePD=p=>p?.internalTransfer&&p.debit?.startsWith('1102.02 ')?approvedPD.filter(d=>
   d.amount*100===p.amount&&p.date>=new Date(Date.parse(d.approved)+7*3600000).toISOString().slice(0,10)):[];
  const {plans,reasons}=owner&&!preview&&action!=='import'?await refundPlans(env,rows,entries,bank,register,buckets):{plans:new Map(),reasons:new Map()};
- const plan=async r=>plans.get(r)??decemberBankItem(r,entries)??(await jpikReceipt(r,entries))??proposal(r,ctx);
+ const plan=async r=>plans.get(r)??administrationFee(r,entries,today())??decemberBankItem(r,entries)??(await jpikReceipt(r,entries))??proposal(r,ctx);
  if(post&&!preview){
   let entry=null;
   if(action==='import'){
@@ -79,7 +79,11 @@ export async function pkuPage(req,env,user,owner){
    if(p.link)r.source=p.link;
    else{
     r.source='JV-PKU-'+(await sha(r.key)).slice(0,24);
-    if(p.kind==='pku-refund')r.project=p.project;
+    if(['pku-refund','pku-admin','pku-cash-return'].includes(p.kind))r.project=p.project;
+    if(p.kind==='pku-admin'){
+     p.url=path+'#'+r.source;
+     p.reports=[{number:'Mutasi Pekanbaru · '+r.description,url:p.url}];
+    }
     if(p.kind==='jpik-termin-1'){
      r.project=p.project;
      p.url=path+'#'+r.source;
@@ -93,15 +97,22 @@ export async function pkuPage(req,env,user,owner){
   const refund=entry?.kind==='pku-refund';
   const line=entry?.realization;
   if(refund)delete entry.realization;
+  const receipt=entry?.kind==='pku-cash-return',fee=entry?.kind==='pku-admin';
+  const checkCash=(receipt||fee)?` AND NOT EXISTS(SELECT 1 FROM yg_close WHERE month=?)
+   AND NOT EXISTS(SELECT 1 FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*' AND
+    (json_extract(setting_value,'$.pkuKey')=? OR (json_extract(setting_value,'$.date')=? AND json_extract(setting_value,'$.amount')=? AND json_extract(setting_value,'${fee?'$.credit':'$.debit'}') LIKE '1102%')))`
+   +(receipt?" AND EXISTS(SELECT 1 FROM yg_advance_requests WHERE id=? AND version=? AND status IN ('pjum_submitted','pjum_checked') AND COALESCE(settlement_reference,'')='')":""):'';
   const guard=refund?` AND EXISTS(SELECT 1 FROM yg_advance_requests WHERE id=? AND status='settlement' AND version=? AND COALESCE(settlement_reference,'')='')
    AND NOT EXISTS(SELECT 1 FROM yg_advance_requests WHERE settlement_reference=?)
    AND NOT EXISTS(SELECT 1 FROM yg_close WHERE month IN (?,?))
    AND NOT EXISTS(SELECT 1 FROM finance_settings WHERE setting_key GLOB 'journal_bank_posting:*' AND
      (json_extract(setting_value,'$.pkuKey')=? OR (json_extract(setting_value,'$.date')=? AND json_extract(setting_value,'$.amount')=? AND json_extract(setting_value,'$.debit') LIKE '1102%')))`:'';
   const args=refund?[entry.requestId,entry.version,entry.reference,entry.date.slice(0,7),line.date.slice(0,7),entry.pkuKey,entry.date,entry.amount]:[];
+  if(receipt||fee)args.push(entry.date.slice(0,7),entry.pkuKey,entry.date,entry.amount);
+  if(receipt)args.push(entry.requestId,entry.version);
   const ops=[q(`INSERT INTO finance_settings(setting_key,setting_value) SELECT ?,? WHERE
     COALESCE((SELECT setting_value FROM finance_settings WHERE setting_key=?),'')=? AND
-    (SELECT setting_value FROM finance_settings WHERE setting_key=?)=?${guard}
+    (SELECT setting_value FROM finance_settings WHERE setting_key=?)=?${guard}${checkCash}
     ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value`,
     statementKey,JSON.stringify(state),statementKey,raw||'',historyKey,history,...args)];
   if(entry)ops.push(q('INSERT INTO finance_settings(setting_key,setting_value) SELECT ?,? WHERE changes()=1',
@@ -140,7 +151,7 @@ export async function pkuPage(req,env,user,owner){
     '<br><a href="'+esc(proof.url)+'" target="_blank" rel="noopener noreferrer">Bukti transfer Mandiri</a>':'';
   const label=r.source?esc(r.source)+receipt+(file&&entries.some(e=>e.posted&&e.source===r.source&&e.date===r.date&&e.amount===Math.round((r.credit||r.debit)*100))?'<br><a href="'+esc(file)+'" target="_blank" rel="noopener noreferrer">Rekening koran · baris cocok</a>':''):p?esc(p.stage+' · '+p.project+(p.advance?' · '+p.advance:'')):esc(reasons.get(r)||refunds.get(r)||'Perlu verifikasi');
   return '<tr id="'+esc(r.source)+'"><td>'+esc(r.postedAt)+'</td><td>'+esc(r.description)+'<br>'+esc(r.reference)+'</td><td>'+money(r.debit)+'</td><td>'+money(r.credit)+'</td><td>'+money(r.balance)+'</td><td>'+label+pairs.join('')+
-   (p&&owner&&!preview?start+hidden('key',r.key)+hidden('digest',await sha(JSON.stringify(p)))+(p.kind==='pku-refund'?'<p>'+esc(p.reports[0].number)+' · '+esc(p.debit)+' → '+esc(p.credit)+' · realisasi '+money(p.realization.amount/100)+'</p>':'')+(p.kind==='pku-bank-statement'?'<p>Saving umum YG · Debit '+esc(p.debit)+' · Kredit '+esc(p.credit)+'</p><label>Tautan PDF rekening koran Pekanbaru<input name="statementProof" type="url" required></label>':'')+(p.internalTransfer?confirmPair(p):'')+(p.claimId?'<select name="treatment" required><option value="">Pilih akun debit KPB</option><option value="liability">Pelunasan utang penggantian biaya</option><option value="expense">Beban kegiatan program pertama kali</option></select>':'')+'<button name="action" value="post">'+(p.kind==='pku-refund'?'Bukukan pengembalian dan realisasi, tutup UM':p.link?'Tautkan tanpa jurnal baru':'Bukukan satu jurnal')+'</button></form>':'')+'</td></tr>';
+   (p&&owner&&!preview?start+hidden('key',r.key)+hidden('digest',await sha(JSON.stringify(p)))+(['pku-admin','pku-cash-return'].includes(p.kind)?'<p>Debit '+esc(p.debit)+' · Kredit '+esc(p.credit)+'</p>':'')+(p.kind==='pku-refund'?'<p>'+esc(p.reports[0].number)+' · '+esc(p.debit)+' → '+esc(p.credit)+' · realisasi '+money(p.realization.amount/100)+'</p>':'')+(p.kind==='pku-bank-statement'?'<p>Saving umum YG · Debit '+esc(p.debit)+' · Kredit '+esc(p.credit)+'</p><label>Tautan PDF rekening koran Pekanbaru<input name="statementProof" type="url" required></label>':'')+(p.internalTransfer?confirmPair(p):'')+(p.claimId?'<select name="treatment" required><option value="">Pilih akun debit KPB</option><option value="liability">Pelunasan utang penggantian biaya</option><option value="expense">Beban kegiatan program pertama kali</option></select>':'')+'<button name="action" value="post">'+(p.kind==='pku-cash-return'?'Bukukan pengembalian saja, PJUM tetap dalam pemeriksaan':p.kind==='pku-admin'?'Bukukan biaya admin ke Saving Umum YG':p.kind==='pku-refund'?'Bukukan pengembalian dan realisasi, tutup UM':p.link?'Tautkan tanpa jurnal baru':'Bukukan satu jurnal')+'</button></form>':'')+'</td></tr>';
  }));
  const book=entries.filter(e=>e.businessAccount||e.pkuKey).reduce((n,e)=>n+(e.debit.startsWith('1102.02 ')?e.amount:-e.amount),0)/100;
  return new Response(`<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mandiri Pekanbaru · YG Finance</title>
