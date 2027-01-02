@@ -1351,7 +1351,7 @@ export async function bookInputs(env,url){
     readIntegratedFinance(env,undefined,{reconcileAdvances:false,includeApprovalEvents:true})]);
   const evidence=await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'um_report_evidence:*'").all();
   attachEmailEvidence(register.projects,evidence.results);
-  register.opening=JSON.parse(await repaymentSetting(env,'journal_opening_active:2026')||'null');
+  register.opening=JSON.parse(await repaymentSetting(env,'journal_opening_active:'+(history.coverage?.at(-1)?.year||dateWib.format(new Date()).slice(0,4)))||'null');
   register.claims=(await env.DB.prepare("SELECT id,claim_number,allocation,amount,status,payment_reference,payment_date,payment_url FROM yg_expense_claims WHERE claim_number IS NOT NULL").all()).results;
   return {rows,entries,register,documents:bankDocumentIndex(rows,entries,url).byEntry,project:financeProject};
 }
@@ -1644,9 +1644,10 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   for (const entry of [...settlements,...manual,...postedPjum]) if(entry.bankId) used.add(bankIdentity(entry.bankId));
   const entries = [...postedEntries, ...internal.entries, ...advanceEntries, ...pendingRefunds(proposed,postedEntries)].sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999'));
   const year = (from || through || data.bankAsOf || dateWib.format(new Date())).slice(0,4);
-  const inYear = entry => entry.date?.slice(0,4) === year;
-  const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year) && (!through || through.startsWith(year+'-'));
-  const openingRaw = scopedOpening ? await repaymentSetting(env, 'journal_opening_active:'+year) : null;
+  // Use one approved baseline. A later snapshot replaces, never adds to, its predecessor.
+  const scopedOpening = isLedger && !projectId && /^\d{4}$/.test(year);
+  const anchor=scopedOpening?await env.DB.prepare("SELECT setting_key,setting_value FROM finance_settings WHERE setting_key GLOB 'journal_opening_active:[0-9][0-9][0-9][0-9]' AND setting_key<=? ORDER BY setting_key DESC LIMIT 1").bind('journal_opening_active:'+year).first():null;
+  const openingRaw=anchor?.setting_value,anchorYear=anchor?.setting_key.slice(-4);
   const balances = new Map();
   const effectiveOpening=preciseOpening(openingRaw ? JSON.parse(openingRaw) : null);
   for (const row of effectiveOpening?.rows ?? []) {
@@ -1701,7 +1702,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
   const archivePanel='<p><a href="/finance/controls#arsip-gl">Mutasi dan buku besar 2022–2025 per proyek</a> · Referensi di luar saldo berjalan</p>'+(historic.length?`<details><summary>Referensi PJUM audit 2025 (${historic.length})</summary><p>Arsip ini tidak menambah saldo atau beban tahun berjalan. <a href="${auditUrl}">Buka buku besar audit 2025</a></p><ul>${historic.join('')}</ul></details>`:'');
   const heading = isLedger ? 'Buku Besar' : 'Jurnal Umum';
   if (isLedger) {
-    const eligible = opened ? selected.filter(e=>inYear(e)||(!from&&!through&&e.date?.slice(0,4)>year)) : selected;
+    const eligible = selected.filter(e=>e.posted&&(!opened||e.date?.slice(0,4)>=anchorYear));
     const previous = accountLedger(eligible.filter(entry => from && entry.date < from));
     const byName = new Map(accountLedger(eligible).map(account => [account.name,account]));
     const contents = accountOptions.filter(name => (!accountName || name === accountName) && (byName.has(name)||balances.has(name.split(' · ')[0]))).map(name => {
@@ -1723,7 +1724,7 @@ async function renderJournalWorkspace(env, data, url, view, canPost, user) {
       <tbody><tr><th colspan="5" scope="row">${opened ? 'Saldo awal periode' : 'Mutasi sebelum periode'}</th><td>${opening}</td></tr>${rows}</tbody>
       <tfoot><tr><th colspan="5" scope="row">${opened ? 'Saldo akhir berdasarkan jurnal dibukukan' : 'Mutasi kumulatif akhir periode'}</th><td>${netMovement(debit,credit)}</td></tr></tfoot></table></div></details>`;
     }).join('');
-    return `<section><h2>${heading}</h2>${archivePanel}${effectiveOpening?.precisionNote ? "<p>"+escape(effectiveOpening.precisionNote)+"</p>" : ""}<p class="note">${opened ? 'Saldo awal '+escape(year)+' digabungkan dengan jurnal yang sudah dibukukan. Lihat <a href="?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a> untuk membandingkan saldo bank.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
+    return `<section><h2>${heading}</h2>${archivePanel}${effectiveOpening?.precisionNote ? "<p>"+escape(effectiveOpening.precisionNote)+"</p>" : ""}<p class="note">${opened ? 'Saldo awal '+escape(anchorYear)+' digabungkan dengan jurnal yang sudah dibukukan. Lihat <a href="?view=rekonsiliasi-bank">Rekonsiliasi Mandiri</a> untuk membandingkan saldo bank.' : projectId ? 'Saldo awal tersedia pada tampilan semua proyek. Tabel ini menampilkan mutasi proyek.' : 'Saldo awal pembukuan belum tersedia untuk pilihan periode ini. Tabel menampilkan mutasi jurnal yang sudah dibukukan.'}</p>
       ${filter}${transferNote}${contents || '<p class="note">Belum ada jurnal dibukukan untuk pilihan ini.</p>'}</section>`;
   }
   const batchRows = shown.filter(entry => entry.staffBatch);
