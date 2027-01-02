@@ -43,7 +43,7 @@ test('private assets and APIs require owner and writes require same origin',asyn
  assert.equal((await worker.fetch(valid,e)).status,200);assert.equal(calls,4);
 });
 
-test('email sync keeps owner and origin checks and forwards only the existing intake operation',async()=>{
+test('email sync enforces access and origin without forwarding broad intake',async()=>{
  const path='/finance/email-sync',owner={id:'owner',email:'mulyadi@yayasangambut.org',role:'admin'};
  assert.equal((await worker.fetch(request(path,false),env(null))).status,401);
  assert.equal((await worker.fetch(request(path),env({...owner,role:'staff'}))).status,403);
@@ -51,22 +51,18 @@ test('email sync keeps owner and origin checks and forwards only the existing in
  e.FINANCE={async fetch(req){calls.push(req);return Response.json({sync:{status:'success',scannedCount:2,imported:1,error:'secret'},candidates:[{title:'<script>bad</script>',amount:10}]});}};
  let r=await worker.fetch(request(path),e);const html=await r.text();
  assert.equal(r.status,200);assert.equal(calls[0].url,origin+'/finance/api/email-intake');
- assert.ok(html.includes('&lt;script&gt;'));assert.ok(!html.includes('secret'));
+ assert.equal(r.status,200);assert.match(html,/Sinkronisasi transaksi/);
  const post=site=>new Request(origin+path,{method:'POST',headers:{Cookie:'__Host-yg-session=test',Origin:site}});
- assert.equal((await worker.fetch(post('https://evil.example'),e)).status,403);assert.equal(calls.length,1);
- r=await worker.fetch(post(origin),e);assert.equal(r.status,200);
- assert.equal(calls[1].url,origin+'/finance/api/email-intake?scan=1');
- assert.equal(calls[1].method,'GET');assert.equal(calls[1].headers.get('cookie'),null);
- assert.equal(calls[1].headers.get('oai-authenticated-user-email'),owner.email);
+ assert.equal((await worker.fetch(post('https://evil.example'),e)).status,403);assert.equal(calls.length,0);
+ r=await worker.fetch(post(origin),e);assert.equal(r.status,303);assert.equal(calls.length,0);
 });
-
-test('sync page distinguishes zero-result execution and stale status from archive coverage',async()=>{
- const e=env({id:'owner',email:'mulyadi@yayasangambut.org',role:'admin'});let calls=0;
- e.FINANCE={async fetch(){calls++;return Response.json({sync:{status:'success',scannedCount:0,lastSuccess:'2020-01-01T00:00:00Z'},candidates:[]});}};
- const html=await (await worker.fetch(request('/finance/email-sync'),e)).text();
- assert.match(html,/Eksekusi integrasi berhasil/);assert.match(html,/0 pesan dipindai/);assert.match(html,/lebih dari 7 hari/);assert.match(html,/Periode email yang tercakup belum dilaporkan/);assert.match(html,/Belum dikonfirmasi integrasi/);assert.match(html,/Belum dilaporkan/);assert.equal(calls,1);
+test('sync page escapes subjects and shows stale and zero counts separately',async()=>{
+ const {financeEmailSync}=await import('../src/finance-email-sync.mjs');
+ const state={completed:1600000000,checked:0,records:[{id:'abcdef123456',title:'<script>'}]};
+ const db={prepare(){return this},bind(){return this},first(){return {setting_value:JSON.stringify(state)}}};
+ const html=await (await financeEmailSync(request('/finance/email-sync'),{DB:db})).text();
+ assert.match(html,/&lt;script&gt;/);assert.match(html,/lebih dari 7 hari/);assert.match(html,/halaman terakhir<\/dt><dd>0/);
 });
-
 test('Riena reaches Finance pages and APIs with her own trusted identity',async()=>{
  const user={id:'finance',email:'rienaprasiddha@yayasangambut.org',role:'staff'};
  const e=env(user);e.FINANCE={async fetch(req){assert.equal(req.headers.get('oai-authenticated-user-email'),user.email);assert.equal(req.headers.get('cookie'),null);return new Response('ok');}};
