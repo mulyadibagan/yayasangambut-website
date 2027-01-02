@@ -64,6 +64,20 @@ export function evidenceReply(r,records){
      Number(um.amount)!==total||Number(report.actualAmount)!==actual)return null;
   return {id:r.id,mail,target,note:'Notifikasi pemeriksaan PJUM '+report.documentNumber+' · UM '+um.documentNumber,claim:false};
  }
+ // Match future portal notices only to one existing workflow. Preserve ambiguous mail for review.
+ const subject=String(r.title||r.subject||'').trim().match(/^\[YG Finance\] Mohon pemeriksaan PJUM - (\S+)$/i);
+ if(subject&&!r.documentName&&!r.bankAmount&&!r.approvalDate){
+  const matches=[...records.values()].filter(x=>x.type==='PJUM'&&x.workflowId&&x.id==='PJUM-WORKFLOW-'+x.workflowId&&
+   x.documentNumber===subject[1]&&x.submissionVerified&&!x.archiveCopyOf);
+  const report=matches[0],um=records.get(report?.parentUmId);
+  if(matches.length===1&&um?.type==='UM'&&um.workflowId===report.workflowId&&um.workflowPaid&&
+    um.project===report.project&&(!r.project||r.project===report.project)&&(!r.documentNumber||r.documentNumber===report.documentNumber)&&
+    report.actualAmount>0&&report.advanceAmount===um.amount&&
+    (!r.advanceAmount||Number(r.advanceAmount)===um.amount)&&(!r.actualAmount||Number(r.actualAmount)===report.actualAmount)&&
+    (!r.amount||Number(r.amount)===report.actualAmount)){
+   return {id:r.id,mail,target:report.id,note:'Notifikasi pemeriksaan PJUM '+report.documentNumber+' · UM '+um.documentNumber,claim:false};
+  }
+ }
  const note=evidenceReplies.get(mail);
  const bundle=mail==='1a2ccc4c2a1cfcfd';
  if(!note){
