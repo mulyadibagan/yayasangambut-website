@@ -10,7 +10,10 @@ export function invoiceLanguage(d){const en=d.language==='en',locale=en?'en-GB':
  date:value=>new Date(value+'T12:00:00+07:00').toLocaleDateString(locale,{day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Jakarta'}),
  words:n=>currency==='IDR'?(en?englishWords(n)+' Indonesian rupiah.':numberWords(n)+' rupiah.'):numberWords(Math.floor(n/scale))+' '+(en&&Math.floor(n/scale)===1?unit.replace('dollars','dollar'):unit)+(n%scale?(en?' and ':' dan ')+numberWords(n%scale)+(en?(n%scale===1?' cent':' cents'):' sen'):'')+'.',
  draft:en?'DRAFT - NOT ISSUED':'DRAFT - BELUM DITERBITKAN',to:en?'Bill to:':'Kepada:',dateLabel:en?'DATE: ':'TANGGAL: ',contract:en?'Contract / PO: ':'Kontrak / PO: ',remarks:en?'REMARKS':'URAIAN',continued:en?' (continued)':' (lanjutan)',
- billingDetail:()=>d.billing_basis==='final_balance'
+ billingDetail:()=>d.billing_basis==='activity_balance'
+  ? (en?'Activity expenses: ':'Realisasi kegiatan: ')+invoiceFormat(invoiceMinor(d.actual_expenditure,currency),currency,locale,true)
+    +(en?'. Less advance received: ':'. Dikurangi uang muka diterima: ')+invoiceFormat(invoiceMinor(d.prior_payments,currency),currency,locale,true)+'.'
+  : d.billing_basis==='final_balance'
   ? (en?'Final payment based on actual expenditure less prior payments.':'Pembayaran akhir berdasarkan realisasi dikurangi pembayaran sebelumnya.')
     + ' ' + (en?'Contract ceiling: ':'Pagu kontrak: ') + invoiceFormat(invoiceMinor(d.contract_amount,currency),currency,locale,true)
     + '. ' + (en?'Actual expenditure: ':'Realisasi: ') + invoiceFormat(invoiceMinor(d.actual_expenditure,currency),currency,locale,true)
