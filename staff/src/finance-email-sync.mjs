@@ -20,6 +20,7 @@ export async function financeEmailSync(req,env,identityHeaders){
  <p>Hanya tautan, tanggal dan subjek. Tidak mengirim pesan, membuat pengajuan, atau membukukan transaksi. Pemeriksaan pertama mencakup 30 hari terakhir. Pemindaian berikutnya mencakup ulang satu hari untuk menghindari pesan terlewat.</p>
  <form method="post" action="/finance/email-sync"><button type="submit">${state.next?'Lanjutkan halaman berikutnya':'Periksa email transaksi dengan Bu Riena'}</button></form>
  ${state.next?'<p class="error">Pemindaian sebagian. Masih ada halaman berikutnya.</p>':''}
+ ${state.completed&&Date.now()/1000-state.completed>604800?'<p>Terakhir selesai lebih dari 7 hari lalu.</p>':''}
  <dl><dt>Terakhir selesai sampai</dt><dd>${escape(displayDate(state.completed?new Date(state.completed*1000).toISOString():null))}</dd>
  <dt>Pesan diperiksa pada halaman terakhir</dt><dd>${state.checked??0}</dd><dt>Sesuai filter</dt><dd>${state.matched??0}</dd><dt>Tautan baru</dt><dd>${state.added??0}</dd></dl>
  <h2>Referensi transaksi unik (${state.records.length})</h2><div class="table"><table><thead><tr><th>Tanggal</th><th>Pesan sumber</th></tr></thead><tbody>${rows}</tbody></table></div>
