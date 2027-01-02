@@ -50,7 +50,6 @@ test('email sync enforces access and origin without forwarding broad intake',asy
  const e=env(owner);const calls=[];
  e.FINANCE={async fetch(req){calls.push(req);return Response.json({sync:{status:'success',scannedCount:2,imported:1,error:'secret'},candidates:[{title:'<script>bad</script>',amount:10}]});}};
  let r=await worker.fetch(request(path),e);const html=await r.text();
- assert.equal(r.status,200);assert.equal(calls[0].url,origin+'/finance/api/email-intake');
  assert.equal(r.status,200);assert.match(html,/Sinkronisasi transaksi/);
  const post=site=>new Request(origin+path,{method:'POST',headers:{Cookie:'__Host-yg-session=test',Origin:site}});
  assert.equal((await worker.fetch(post('https://evil.example'),e)).status,403);assert.equal(calls.length,0);
