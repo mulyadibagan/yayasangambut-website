@@ -438,6 +438,8 @@ async function route(req,env,ctx){
     if(url.pathname==='/finance/journal/bank-note')return postBankNote(req,env,u);
     if(url.pathname==='/finance/journal')return financeScreen(req,u,financeJournalRoute(req,env,{canPost:financeOwner(u),user:u}));
     if(url.pathname==='/finance/integration/api')return financeIntegrationRoute(req,env,u);
+    if(url.pathname==='/finance/api/email-intake'&&url.searchParams.has('scan'))fail(403,'Gunakan sinkronisasi terbatas di menu Finance.');
+    if(url.pathname==='/finance/email-sync'&&!financeOwner(u))fail(403,'Sinkronisasi email hanya untuk Direktur.');
     if(url.pathname==='/finance/email-sync')return financeScreen(req,u,financeEmailSync(req,env,headers));
     const response=await env.FINANCE.fetch(new Request(req,{headers}));
     if(req.method==='GET'&&url.pathname==='/finance/api/requests'&&response.ok&&response.headers.get('Content-Type')?.includes('application/json')){
