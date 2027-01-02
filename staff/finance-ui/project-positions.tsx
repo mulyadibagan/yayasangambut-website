@@ -90,6 +90,7 @@ export default function ProjectPositions({children}:{children:ReactNode}){
       <td>{doc?<a href={doc.href}>{doc.label}</a>:<a href={key==='APRIL'?`/finance/${aprilRoute}`:"/finance/#kas-proyek"}>Arus kas</a>}</td></tr>;
     })}</tbody>
    </table>}
+  <a href="/finance/journal/pekanbaru#tahun">Kontrol pergantian tahun</a>
   {archiveYear&&<details><summary>Arsip dokumen {archiveYear}</summary>{children}</details>}
  </div>;
 }
