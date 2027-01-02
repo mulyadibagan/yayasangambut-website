@@ -12,7 +12,15 @@ async function load(){state=await api();list();}
 function suggest(){if(current)return;const y=Number(form.elements.date.value.slice(0,4));if(!y)return;const n=(state.sequences.find(s=>s.year===y)?.last_no||0)+1;form.elements.number.value=n+'/YG-'+form.elements.customer_code.value.toUpperCase()+'/'+String(y).slice(-2);}
 function amounts(){
  const {currency,contract_amount,percentage,billing_basis,actual_expenditure,prior_payments}=form.elements;
- const code=currency.value||'IDR', final=billing_basis.value==='final_balance';
+ const code=currency.value||'IDR', activity=billing_basis.value==='activity_balance', final=activity||billing_basis.value==='final_balance';
+ for(const field of [contract_amount,form.elements.contract_ref])field.closest('label').hidden=activity;
+ contract_amount.required=!activity;
+ prior_payments.closest('label').firstChild.textContent=activity?'Uang muka diterima':'Pembayaran sebelumnya';
+ $('#contract-help').hidden=activity;
+ $('#activity-help').hidden=!activity;
+ const purpose=$('#purpose');
+ purpose.querySelector('[value=contract]').disabled=activity;
+ if(activity)purpose.value='other';
  $('#installment-fields').hidden=final;
  $('#final-balance-fields').hidden=!final;
  $('#base-label').textContent=final?'Saldo akhir':'Nilai termin';
@@ -20,7 +28,11 @@ function amounts(){
  actual_expenditure.required=prior_payments.required=final;
  for(const input of [contract_amount,actual_expenditure,prior_payments]) input.step=code==='IDR'?'1':'0.01';
  try{
- const a=final?invoiceFinalBalance(Number(contract_amount.value),Number(actual_expenditure.value),Number(prior_payments.value),code):invoiceInstallment(Number(contract_amount.value),Number(percentage.value),code);$('#amount').textContent=money(a,code);$('#total').textContent=money(a+(form.elements.tax_mode.value==='added'?invoiceMinor(Number(form.elements.vat.value),code):0)-invoiceMinor(Number(form.elements.withholding.value),code),code);}catch{$('#amount').textContent='-';$('#total').textContent='-';}}
+ let a;
+ if(activity){
+  a=invoiceMinor(actual_expenditure.valueAsNumber,code)-invoiceMinor(prior_payments.valueAsNumber,code);
+  if(a<=0)throw Error('Saldo kegiatan harus positif.');
+ }else a=final?invoiceFinalBalance(Number(contract_amount.value),Number(actual_expenditure.value),Number(prior_payments.value),code):invoiceInstallment(Number(contract_amount.value),Number(percentage.value),code);$('#amount').textContent=money(a,code);$('#total').textContent=money(a+(form.elements.tax_mode.value==='added'?invoiceMinor(Number(form.elements.vat.value),code):0)-invoiceMinor(Number(form.elements.withholding.value),code),code);}catch{$('#amount').textContent='-';$('#total').textContent='-';}}
 function previewLink(){if(!current)return;$('#pdf').href='/finance/invoices/print/'+current.id+'?version='+current.version+(current.status==='issued'?'&choose=1':'&signature='+$('#signature-mode').value);}
 function pekanbaruBank(){return {
   account_name:'YAYASAN GAMBUT',account:state.businessAccount,bank:'PT Bank Mandiri (Persero) Tbk - KCP Pekanbaru Nangka (10803)',
