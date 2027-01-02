@@ -11,13 +11,27 @@ export function invoiceInput(b){
  const scale=invoiceScale(currency),d={language,currency};for(const [k,n,required] of [['date',10,true],['customer',200,true],['customer_code',16,true],['customer_address',1000],['contract_ref',200],['description',5000,true],['tax_note',1500],['npwp',40],['organization_address',700],['organization_contact',300],['bank',160],['bank_address',300],['swift',16],['account',80],['account_name',160],['notes',2000]])d[k]=txt(b,k,n,required);
  if(!/^20\d{2}-\d{2}-\d{2}$/.test(d.date)||!Number.isFinite(Date.parse(d.date+'T12:00:00Z'))||new Date(d.date+'T12:00:00Z').toISOString().slice(0,10)!==d.date)fail(400,'Tanggal invoice tidak valid.');
  d.customer_code=d.customer_code.toUpperCase();if(!/^[A-Z0-9]{2,16}$/.test(d.customer_code))fail(400,'Kode pelanggan harus 2–16 huruf/angka.');
- const contractMinor=amount(b,'contract_amount',currency);d.contract_amount=contractMinor/scale;if(!contractMinor)fail(400,'Isi nilai kontrak.');
+ const activity=b.billing_basis==='activity_balance';
+ if(activity){
+  d.contract_ref=''; d.contract_amount=null;
+ }else{
+  const contractMinor=amount(b,'contract_amount',currency);
+  if(!contractMinor)fail(400,'Isi nilai kontrak.');
+  d.contract_amount=contractMinor/scale;
+ }
  d.billing_basis=b.billing_basis??'installment';
- if(!['installment','final_balance'].includes(d.billing_basis))fail(400,'Pilih dasar tagihan yang valid.');
+ if(!['installment','final_balance','activity_balance'].includes(d.billing_basis))fail(400,'Pilih dasar tagihan yang valid.');
  d.percentage=d.billing_basis==='installment'?b.percentage:null;
  let base;
  try {
-  if(d.billing_basis==='final_balance'){
+  if(activity){
+   const spent=invoiceMinor(b.actual_expenditure,currency);
+   const advance=invoiceMinor(b.prior_payments,currency);
+   if(spent<=advance)throw Error('Realisasi kegiatan harus melebihi uang muka yang diterima.');
+   d.actual_expenditure=spent/scale;
+   d.prior_payments=advance/scale;
+   base=spent-advance;
+  }else if(d.billing_basis==='final_balance'){
    base=invoiceFinalBalance(d.contract_amount,b.actual_expenditure,b.prior_payments,currency);
    d.actual_expenditure=invoiceMinor(b.actual_expenditure,currency)/scale;
    d.prior_payments=invoiceMinor(b.prior_payments,currency)/scale;
@@ -42,7 +56,7 @@ export function invoiceChecks(r,files=[]){
  if(!d.number_reviewed)issues.push('Cocokkan nomor dengan arsip invoice sebelum penerbitan final.');
  if(!r.number||!r.seq)issues.push('Nomor invoice belum dialokasikan.');
  if(!d.customer_address)issues.push('Lengkapi alamat pelanggan.');
- if(!files.some(f=>f.purpose==='contract'))issues.push('Lampirkan dokumen kontrak/PO. Nomor kontrak boleh dikosongkan jika belum tersedia.');
+ if(d.billing_basis!=='activity_balance'&&!files.some(f=>f.purpose==='contract'))issues.push('Lampirkan dokumen kontrak/PO. Nomor kontrak boleh dikosongkan jika belum tersedia.');
  if(!d.organization_address||!d.organization_contact)issues.push('Lengkapi alamat dan kontak pada kop YG.');
  if(!d.bank||!d.account||!d.account_name)issues.push('Lengkapi bank, nomor rekening, dan nama pemilik rekening.');
  if(!d.design_reviewed)issues.push('Tinjau desain cetak terhadap invoice referensi.');
