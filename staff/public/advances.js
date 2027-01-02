@@ -355,7 +355,7 @@ function normalizeUmSnapshot(data){
   const requests=project.requests.filter(um=>{
    if(!um.id||!Array.isArray(um.reports))throw Error('Rincian UM belum lengkap.');
    const key=JSON.stringify([project.id,um.id]);
-   const signature=JSON.stringify([um.paid,um.amount,um.outstanding,um.reportingStatus,um.reports.map(p=>[p.id,p.status,p.workflowStatus,p.submitted,p.approved,p.amount])]);
+   const signature=JSON.stringify([um.paid,um.amount,um.refund,um.reported,um.unaccounted,um.approved,um.underReview,um.outstanding,um.reportingStatus,um.reports.map(p=>[p.id,p.status,p.workflowStatus,p.submitted,p.approved,p.amount])]);
    if(seen.has(key)){
     if(seen.get(key)!==signature)throw Error('Status UM bertentangan. Sistem akan mencoba lagi.');
     return false;
