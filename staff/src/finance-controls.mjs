@@ -112,9 +112,45 @@ export function inspect(rows,entries,documents,project=x=>x,register={}){
 
 const posted="(NEW.setting_key GLOB 'journal_bank_posting:*' OR NEW.setting_key GLOB 'journal_manual:*' OR NEW.setting_key GLOB 'journal_pjum_posting:*' OR NEW.setting_key GLOB 'journal_staff_repayments_*')";
 const lines="json_each(CASE json_type(NEW.setting_value) WHEN 'array' THEN NEW.setting_value ELSE coalesce(json_extract(NEW.setting_value,'$.rows'),json_array(json(NEW.setting_value))) END)";
+export function inspectPekanbaru(rows,entries){
+ const issues=[],seen=new Set(),sources=new Set();
+ let balance=0;
+ for(const r of rows){
+  const date=String(r.date||''),d=Math.round(r.debit*100),c=Math.round(r.credit*100);
+  const fail=reason=>issues.push({month:date.slice(0,7),year:date.slice(0,4),id:'PKU '+(r.postedAt||date),reason});
+  const hits=entries.filter(e=>r.source&&e.source===r.source);
+  if(!r.key||seen.has(r.key)||r.source&&sources.has(r.source))fail('Potensi duplikasi mutasi atau jurnal Pekanbaru');
+  seen.add(r.key);
+  if(r.source)sources.add(r.source);
+  if(![d,c].every(x=>Number.isSafeInteger(x)&&x>=0)||!!d===!!c||balance+c-d!==Math.round(r.balance*100))
+   fail('Periksa arah dan saldo berjalan Pekanbaru');
+  balance=Math.round(r.balance*100);
+  const e=hits[0];
+  if(hits.length!==1||e.amount!==c+d||e.date!==date||(e.pkuKey&&e.pkuKey!==r.key)||
+    !(c?e.debit:e.credit)?.startsWith('1102.02 ')||(c?e.credit:e.debit)?.startsWith('1102.02 '))
+   fail('Mutasi Pekanbaru belum cocok dengan jurnal');
+ }
+ for(const e of entries)if((e.businessAccount||e.pkuKey)&&!sources.has(e.source))
+  issues.push({month:String(e.date||'').slice(0,7),year:String(e.date||'').slice(0,4),id:e.source,reason:'Menunggu mutasi Pekanbaru'});
+ return issues;
+}
+
 export const schema=[
  'CREATE TABLE IF NOT EXISTS yg_close(month TEXT PRIMARY KEY,actor TEXT,stamp TEXT DEFAULT CURRENT_TIMESTAMP,total INTEGER)',
  'CREATE TABLE IF NOT EXISTS yg_book_log(seq INTEGER PRIMARY KEY,stamp TEXT DEFAULT CURRENT_TIMESTAMP,actor TEXT,ref TEXT,operation TEXT,before_value TEXT,after_value TEXT)',
+ // Protect old rows as well as incoming rows, including removal and key changes.
+ `CREATE TRIGGER IF NOT EXISTS yg_pku_preserve_locked BEFORE UPDATE ON finance_settings
+ WHEN OLD.setting_key='pku_statement_v1' AND EXISTS(SELECT 1 FROM yg_close) BEGIN
+ SELECT RAISE(ABORT,'YG_LOCK') WHERE NEW.setting_key<>OLD.setting_key OR
+ (SELECT json_group_array(json(r.value)) FROM json_each(OLD.setting_value,'$.rows') r JOIN yg_close c ON c.month=substr(r.value->>'$.date',1,7))
+ <> (SELECT json_group_array(json(r.value)) FROM json_each(NEW.setting_value,'$.rows') r JOIN yg_close c ON c.month=substr(r.value->>'$.date',1,7)); END`,
+ `CREATE TRIGGER IF NOT EXISTS yg_pku_preserve_register BEFORE DELETE ON finance_settings
+ WHEN OLD.setting_key='pku_statement_v1' BEGIN SELECT RAISE(ABORT,'YG_LOCK'); END`,
+ `CREATE TRIGGER IF NOT EXISTS yg_pku_unique_posting BEFORE INSERT ON finance_settings
+ WHEN NEW.setting_key GLOB 'journal_bank_posting:*' AND NEW.setting_value->>'$.pkuKey' IS NOT NULL BEGIN
+ SELECT RAISE(ABORT,'YG_DUP') WHERE EXISTS(SELECT 1 FROM finance_settings f
+ WHERE f.setting_key GLOB 'journal_bank_posting:*' AND f.setting_key<>NEW.setting_key AND
+ f.setting_value->>'$.pkuKey'=NEW.setting_value->>'$.pkuKey'); END`,
  ...['INSERT','UPDATE'].map(op=>`CREATE TRIGGER IF NOT EXISTS yg_pku_guard_${op} BEFORE ${op} ON finance_settings WHEN NEW.setting_key='pku_statement_v1' BEGIN
  SELECT RAISE(ABORT,'YG_LOCK') WHERE EXISTS(SELECT 1 FROM json_each(NEW.setting_value,'$.rows') r JOIN yg_close c ON c.month=substr(r.value->>'$.date',1,7)
  WHERE NOT EXISTS (SELECT 1 FROM finance_settings f,json_each(f.setting_value,'$.rows') x WHERE f.setting_key=NEW.setting_key AND x.value=r.value));
@@ -263,10 +299,7 @@ export async function controls(req,env,user,owner,read){
  const reviews=reviewReports(input);
  const {issues,count}=inspect(rows,entries,documents,project,register);
  const pku=JSON.parse((await db.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='pku_statement_v1'").first())?.setting_value||'{"rows":[]}').rows;
- for(const r of pku)if(!r.source||!entries.some(e=>e.source===r.source&&e.amount===Math.round((r.debit+r.credit)*100)))
-  issues.push({month:r.date.slice(0,7),year:r.date.slice(0,4),id:'PKU '+r.postedAt,reason:'Mutasi Pekanbaru belum cocok dengan jurnal'});
- for(const e of entries)if((e.businessAccount||e.pkuKey)&&!pku.some(r=>r.source===e.source))
-  issues.push({month:e.date.slice(0,7),year:e.date.slice(0,4),id:e.source,reason:'Menunggu mutasi Pekanbaru'});
+ issues.push(...inspectPekanbaru(pku,entries));
  const months=[...new Set([...rows,...pku].map(r=>r.date?.slice(0,7)).filter(m=>/^20\d\d-(0[1-9]|1[012])$/.test(m)))].sort().reverse();
  const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date()).slice(0,7);
  const closed=(await db.prepare('SELECT * FROM yg_close ORDER BY month DESC').all()).results;
@@ -370,7 +403,7 @@ export async function controls(req,env,user,owner,read){
  .controls button{background:#00584c;color:white;border:0}
  .controls section{max-width:100%;overflow:auto}
  </style></head><body><main class="controls">
- <h1>Kontrol pembukuan YG</h1>${owner?'<p><a href="/finance/controls?archive=list">Arsip lampiran</a></p>':''}<a href="#pjums">Pencocokan PJUM dan arsip terkait</a><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
+ <h1>Kontrol pembukuan YG</h1>${owner?'<p><a href="/finance/controls?archive=list">Arsip lampiran</a></p>':''}<a href="#pjums">Pencocokan PJUM dan arsip terkait</a><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p><p>Register Pekanbaru · ${pku.length} mutasi · pemeriksaan identitas, tanggal, nominal, arah dan saldo berjalan</p>
  ${managerQueue(register,visible,waiting)}
  ${[String(Number(current.slice(0,4))-1),current.slice(0,4)].map(year=>closingOverview({year,months,closed,eligible,current,issues,due,rows,entries,documents,register})).join('')}
  ${waiting.length?`<section id="tenggat-pjum"><h2>Pemeriksaan PJUM</h2>
