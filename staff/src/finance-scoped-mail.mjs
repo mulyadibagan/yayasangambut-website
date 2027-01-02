@@ -2,8 +2,8 @@ import {bankMailboxToken} from './agenda-drive.mjs';
 const address='rienaprasiddha@yayasangambut.org';
 export const scope='{from:'+address+' to:'+address+' cc:'+address+'}';
 const key='finance_riena_index_v1';
-const terms='UM PJUM KPB invoice tagihan pencairan pembayaran donasi transfer payroll gaji kuitansi kwitansi pengembalian "uang muka" pemindahbukuan "bukti bayar" "laporan keuangan" "laporan finance" "Form PD" "klaim" PPh "mutasi rekening"';
-const transaction=/\b(?:UM|PJUM|KPB|invoice|tagihan|pencairan|pembayaran|donasi|transfer|payroll|gaji|kuitansi|kwitansi|pengembalian|uang\s+muka|pemindahbukuan|bukti\s+bayar|laporan\s+(?:keuangan|finance)|form\s+PD|klaim|PPh\s*\d*|mutasi\s+rekening)\b/i;
+const terms='UM PJUM KPB realisasi honor termin SPJ pengeluaran "pengajuan dana" "penerimaan dana" invoice tagihan pencairan pembayaran donasi transfer payroll gaji kuitansi kwitansi pengembalian "uang muka" pemindahbukuan "bukti bayar" "laporan keuangan" "laporan finance" "Form PD" "klaim" PPh "mutasi rekening"';
+const transaction=/\b(?:UM|PJUM|KPB|realisasi|honor|termin|SPJ|pengeluaran|(?:pengajuan|penerimaan)\s+dana|invoice|tagihan|pencairan|pembayaran|donasi|transfer|payroll|gaji|kuitansi|kwitansi|pengembalian|uang\s+muka|pemindahbukuan|bukti\s+bayar|laporan\s+(?:keuangan|finance)|form\s+PD|klaim|PPh\s*\d*|mutasi\s+rekening)\b/i;
 export function participant(headers=[]){
  return headers.some(h=>/^(from|to|cc)$/i.test(h.name)&&String(h.value).replace(/"(?:\\.|[^"\\])*"/g,'').split(',').some(raw=>{
   const v=raw.trim().toLowerCase();
