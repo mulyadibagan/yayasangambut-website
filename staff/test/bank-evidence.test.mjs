@@ -117,7 +117,7 @@ test('read-only Gmail lookup retrieves the selected attachment and checks conten
   assert.equal(u.hostname,'gmail.googleapis.com');
   calls.push(u);
   if(calls.length===1)return Response.json({messages:[{id}]});
-  if(calls.length===2)return Response.json({payload:{parts:[{filename:'Receipt Donasi Anggota 122 SPM CLS.jpg',mimeType:'image/jpeg',body:{size:3,attachmentId:'photo'}}]}});
+  if(calls.length===2)return Response.json({payload:{headers:[{name:'Cc',value:'rienaprasiddha@yayasangambut.org'}],parts:[{filename:'Receipt Donasi Anggota 122 SPM CLS.jpg',mimeType:'image/jpeg',body:{size:3,attachmentId:'photo'}}]}});
   return Response.json({data:'YWJj'});
  };
  const r=await directMail(env,task,async()=>'test',request);
@@ -247,7 +247,7 @@ test('Gmail fallback uses date and amount, outgoing PDF stays a candidate only',
  const result=await directMail({GOOGLE_CLIENT_ID:'test'},task,async()=>'access',async url=>{
   const q=new URL(url).searchParams.get('q');
   if(q){assert.match(q,/after:.*before:.*250.000/);return Response.json({messages:[{id:'abcdef1234567890'}]})}
-  return Response.json({snippet:'Rp 250.000',internalDate:String(Date.parse(task.date)),payload:{parts:[{filename:'Bukti transfer.pdf',mimeType:'application/pdf',body:{size:3}}]}});
+  return Response.json({snippet:'Rp 250.000',internalDate:String(Date.parse(task.date)),payload:{headers:[{name:'From',value:'rienaprasiddha@yayasangambut.org'}],parts:[{filename:'Bukti transfer.pdf',mimeType:'application/pdf',body:{size:3}}]}});
  });
  assert.equal(result.docs.length,1);
  assert.equal(decide(task,result.docs).verified,false);
