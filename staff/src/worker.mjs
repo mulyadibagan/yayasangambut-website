@@ -440,7 +440,7 @@ async function route(req,env,ctx){
     if(url.pathname==='/finance/integration/api')return financeIntegrationRoute(req,env,u);
     if(url.pathname==='/finance/api/email-intake'&&url.searchParams.has('scan'))fail(403,'Gunakan sinkronisasi terbatas di menu Finance.');
     if(url.pathname==='/finance/email-sync'&&req.method!=='GET'&&!financeOwner(u))fail(403,'Sinkronisasi email hanya untuk Direktur.');
-    if(url.pathname==='/finance/email-sync')return financeScreen(req,u,financeEmailSync(req,env,headers));
+    if(url.pathname==='/finance/email-sync')return financeScreen(req,u,financeEmailSync(req,env,headers,financeOwner(u)));
     const response=await env.FINANCE.fetch(new Request(req,{headers}));
     if(req.method==='GET'&&url.pathname==='/finance/api/requests'&&response.ok&&response.headers.get('Content-Type')?.includes('application/json')){
       const data=await response.json();if(!Array.isArray(data.requests))fail(503,'Arsip Finance belum dapat dibaca.');
