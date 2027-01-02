@@ -41,7 +41,12 @@ const reviewedMail=new Map([
  ['MAIL-1A25BBA2C98F977A',['1a25bba2c98f977a','Revisi laporan APRIL Dayun · bukti KPB 2, bukan realisasi UM 01']]
 ]);
 // Reviewed source messages are evidence only. Never assign the combined file to a UM.
+const reviewedNotices=new Map([
+ ['1a2d0a0a869417b0',['23763bf4-7376-4219-87fd-b783fe1858a1','01','01',27200000,21564000]],
+ ['1a2d2d87a152437c',['7b2e3f59-f74a-4e0e-9196-1822e5d67f79','02','04',25650000,23186700]]
+]);
 const evidenceReplies=new Map([
+ ['1a2d11740d2f75f9','Konfirmasi penerimaan revisi kuitansi 03 · Penabulu 02/YG_PPR/06/26'],
  ['1a2caa019085bff3','Permintaan revisi kuitansi 03 dan nota · Penabulu'],
  ['1a2cae6d5caa1003','Balasan Riandra · kuitansi dan nota revisi · Penabulu'],
  ['1a2ccc4c2a1cfcfd','Excel gabungan APRIL Dayun · 1.2 sesi 1 sudah dibukukan. Cocokkan sesi 2 dengan UM 04, 1.3 dengan bukti pendampingan dan 3.1 dengan KPB sebelum digunakan.']
@@ -50,6 +55,15 @@ export function evidenceReply(r,records){
  const mail=r.sourceEmailId||String(r.documentUrl||'').match(/^https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/([a-f0-9]{16})$/)?.[1];
  if(!mail||!/^([a-f0-9]{16})$/.test(mail)||r.id!=='MAIL-'+mail.toUpperCase()||
     r.type!=='PJUM'||r.workflowId||r.parentUmId||r.archiveCopyOf||isApproved(r)||r.bankReference)return null;
+ const notice=reviewedNotices.get(mail);
+ if(notice){
+  const [workflow,num,origin,total,actual]=notice;
+  const target='PJUM-WORKFLOW-'+workflow,report=records.get(target),um=records.get(report?.parentUmId);
+  if(report?.type!=='PJUM'||report.workflowId!==workflow||report.archiveCopyOf||um?.type!=='UM'||um.workflowId!==workflow||
+     report.documentNumber!==num+'/YG-APRDYN/01/2027'||!um.documentNumber?.startsWith(origin+'/YG-APRDYN/')||
+     Number(um.amount)!==total||Number(report.actualAmount)!==actual)return null;
+  return {id:r.id,mail,target,note:'Notifikasi pemeriksaan PJUM '+report.documentNumber+' · UM '+um.documentNumber,claim:false};
+ }
  const note=evidenceReplies.get(mail);
  const bundle=mail==='1a2ccc4c2a1cfcfd';
  if(!note){
