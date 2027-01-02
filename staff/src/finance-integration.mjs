@@ -464,6 +464,16 @@ export function integrateFinance(archive,workflows,history,approvalEvents=[],dec
     else warnings.push({id:r.id,reason:'Pelunasan kekurangan belum cocok dengan mutasi bank.'});
    }
    const expected=linkedGroup.get(r.id)?.credit??Math.max(0,cents(r.advanceAmount??um.amount)-cents(r.actualAmount??r.amount));if(!expected)continue;
+   // Bank settlement is independent of review and never changes approval.
+   if(r.workflowId&&r.workflowId===um.workflowId&&reports.length===1&&isPaid(um)){
+    const cash=(history?.pkuReceipts||[]).filter(e=>e.requestId===r.workflowId&&e.workflowId===um.id&&e.amount===expected&&e.project===g.id);
+    if(cash.length===1&&!usedRefunds.has(cash[0].source)){
+     const receipt=cash[0];
+     usedRefunds.add(receipt.source);
+     addSettlement('refund',r,expected,receipt.date,receipt.reference);
+     continue;
+    }
+   }
    if(r.id==='PJUM-2025-015B'&&r.auditSplit&&expected===1000000&&g.id==='SPM25'){
     addSettlement('refund',r,expected,'2025-11-19',r.bankReference||'GL_2025 · 123');
     continue;
@@ -627,8 +637,16 @@ export async function readIntegratedFinance(env,archive,{includeApprovalEvents=f
  const sourceMetadata=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key='finance_archive_metadata_v1'").first();
  const history=await archiveView(register===undefined?(setting?JSON.parse(setting.setting_value):null):structuredClone(register));
  if(history){
-  const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE (setting_key GLOB 'journal_bank_note:*' AND (json_type(setting_value, '$.parts')='array' OR json_extract(setting_value,'$.text') LIKE 'Setoran PJUM gabungan | %')) OR (setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.kind') IN ('opening-return','manual-bank'))").first();
+  const notes=await env.DB.prepare("SELECT json_group_array(setting_value) AS allocations FROM finance_settings WHERE (setting_key GLOB 'journal_bank_note:*' AND (json_type(setting_value, '$.parts')='array' OR json_extract(setting_value,'$.text') LIKE 'Setoran PJUM gabungan | %')) OR (setting_key GLOB 'journal_bank_posting:*' AND json_extract(setting_value,'$.kind') IN ('opening-return','manual-bank','pku-cash-return','pku-refund'))").first();
   const bankNotes=JSON.parse(notes?.allocations||'[]').map(n=>JSON.parse(n));
+  const receipts=bankNotes.filter(n=>['pku-cash-return','pku-refund'].includes(n?.kind)&&n.posted===true&&
+   n.requestId&&n.workflowId&&n.pkuKey&&n.source&&n.reference==='PKU:'+n.pkuKey&&n.debit?.startsWith('1102.02 ')&&n.credit?.startsWith('117 '));
+  if(receipts.length){
+   const statement=await env.DB.prepare("SELECT setting_value FROM finance_settings WHERE setting_key=?").bind('pku_statement_v1').first();
+   const bank=JSON.parse(statement?.setting_value||'{"rows":[]}').rows;
+   history.pkuReceipts=receipts.filter(e=>bank.filter(b=>b.key===e.pkuKey&&b.source===e.source&&b.date===e.date&&
+    !b.debit&&b.credit>0&&Math.round(b.credit*100)===e.amount&&b.project===e.project).length===1);
+  }
   history.workflowRefundJournals=bankNotes.filter(n=>n?.kind==='manual-bank'&&n.posted===true&&bankIdentity(n.bankId)&&
    n.debit==='1102 · Bank'&&/^117(?:\s|$)/.test(n.credit)&&/^(?:Pengembalian sisa UM|Setoran sisa UM 2025)\b/i.test(n.stage));
   history.openingReturns=bankNotes.filter(n=>n?.kind==='opening-return'&&n.posted===true);

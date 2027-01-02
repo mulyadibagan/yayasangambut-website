@@ -180,8 +180,8 @@ export async function install(db){
 
 const escape=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const revision='SELECT coalesce(max(seq),0) AS rev FROM yg_book_log';
-function closingOverview({months,closed,eligible,current,issues,due,rows,entries,documents,register}){
- const year='2026',periods=Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0'));
+function closingOverview({year,months,closed,eligible,current,issues,due,rows,entries,documents,register}){
+ const periods=Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0'));
  const relevant=issues.filter(x=>!x.year||x.year===year);
  const locked=new Set(closed.map(x=>x.month));
  const ready=periods.filter(eligible).length;
@@ -219,14 +219,14 @@ function closingOverview({months,closed,eligible,current,issues,due,rows,entries
  }
  const detail=ids=>ids.length?'<details><summary>'+ids.length+' · lihat</summary>'+ids.map(escape).join('<br>')+'</details>':'0';
  const list=[...projects].sort((a,b)=>b[1].missing.length+b[1].um.length-a[1].missing.length-a[1].um.length);
- return `<section aria-label="Kesiapan tutup buku 2026"><h2>Kesiapan tutup buku 2026</h2>
+ return `<section aria-label="Kesiapan tutup buku ${year}"><h2>Kesiapan tutup buku ${year}</h2>
  <p><b>${periods.filter(m=>locked.has(m)).length} bulan terkunci · ${ready} memenuhi syarat sistem</b><br>${relevant.length} temuan termasuk ${relevant.filter(x=>!x.year).length} tanpa tahun. Temuan tanpa bulan dapat memengaruhi beberapa periode.</p>
  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:8px">${cards}</div>
  <h3>Kelengkapan per proyek</h3>
- <p>Hitungan berdasarkan baris jurnal berreferensi bank dan UM cair tahun 2026. Buka angka untuk melihat referensi. Pemeriksaan ini tidak mengunci periode atau memvalidasi isi bukti.</p>
+ <p>Hitungan berdasarkan baris jurnal berreferensi bank dan UM cair tahun ${year}. Buka angka untuk melihat referensi. Pemeriksaan ini tidak mengunci periode atau memvalidasi isi bukti.</p>
  <div style="overflow:auto"><table><thead><tr><th>Proyek</th><th>Baris bank</th><th>Tanpa tautan bukti</th><th>UM tanpa PJUM terkirim</th></tr></thead>
  <tbody>${list.map(([id,g])=>'<tr><th scope="row">'+escape(id)+'</th><td>'+g.count+'</td><td>'+detail(g.missing)+'</td><td>'+detail(g.um)+'</td></tr>').join('')}</tbody></table></div>
- <p><a href="?tahun=2026#temuan-yg">Temuan 2026</a> · <a href="?#temuan-yg">Semua temuan termasuk tanpa tahun</a></p></section>`;
+ <p><a href="?tahun=${year}#temuan-yg">Temuan ${year}</a> · <a href="?#temuan-yg">Semua temuan termasuk tanpa tahun</a></p></section>`;
 }
 function managerQueue(register,issues,waiting,now=Date.now()){
  const requests=register.projects?.flatMap(p=>p.requests).filter(r=>r.paid&&r.amount>0&&Array.isArray(r.reports)&&!r.reports.some(x=>x.submitted||x.status==='Perlu Revisi'));
@@ -372,7 +372,7 @@ export async function controls(req,env,user,owner,read){
  </style></head><body><main class="controls">
  <h1>Kontrol pembukuan YG</h1>${owner?'<p><a href="/finance/controls?archive=list">Arsip lampiran</a></p>':''}<a href="#pjums">Pencocokan PJUM dan arsip terkait</a><p>${count} mutasi · ${entries.length} baris jurnal · ${issues.length} temuan</p>
  ${managerQueue(register,visible,waiting)}
- ${closingOverview({months,closed,eligible,current,issues,due,rows,entries,documents,register})}
+ ${[String(Number(current.slice(0,4))-1),current.slice(0,4)].map(year=>closingOverview({year,months,closed,eligible,current,issues,due,rows,entries,documents,register})).join('')}
  ${waiting.length?`<section id="tenggat-pjum"><h2>Pemeriksaan PJUM</h2>
  <p>Pengingat dikirim sekali setelah 24 jam. Setelah 48 jam sistem memeriksa bukti, mutasi, akun dan duplikasi sebelum menyetujui dan membukukan realisasi.</p>
  <table><tr><th>Laporan</th><th>Menunggu</th><th>Pengingat Riena</th><th>Tahap</th></tr>${waiting.map(w=>{
